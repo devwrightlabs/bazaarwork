@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { Search, Bell, Menu, X, ChevronDown } from 'lucide-react'
+import { Search, Bell, Menu, X } from 'lucide-react'
 
 export default function Navbar() {
   const [menuOpen, setMenuOpen] = useState(false)
@@ -11,8 +11,11 @@ export default function Navbar() {
     e.preventDefault()
     if (searchQuery.trim()) {
       navigate(`/browse?q=${encodeURIComponent(searchQuery.trim())}`)
+      setMenuOpen(false)
     }
   }
+
+  const categories = ['Development', 'Design', 'Writing', 'Marketing', 'Video & Audio', 'Translation', 'Business', 'Consulting']
 
   return (
     <nav style={{
@@ -23,7 +26,7 @@ export default function Navbar() {
       top: 0,
       zIndex: 100,
     }}>
-      <div className="container" style={{ display: 'flex', alignItems: 'center', gap: 16, height: 64 }}>
+      <div className="container navbar-inner">
         {/* Logo */}
         <Link to="/" style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
           <div style={{
@@ -46,7 +49,7 @@ export default function Navbar() {
         </Link>
 
         {/* Search */}
-        <form onSubmit={handleSearch} style={{ flex: 1, maxWidth: 520, display: 'flex' }}>
+        <form onSubmit={handleSearch} className="nav-search">
           <div style={{
             display: 'flex',
             alignItems: 'center',
@@ -55,11 +58,7 @@ export default function Navbar() {
             borderRadius: 'var(--radius-sm)',
             flex: 1,
             overflow: 'hidden',
-            transition: 'border-color 0.2s',
-          }}
-          onFocus={(e) => (e.currentTarget.style.borderColor = 'var(--primary)')}
-          onBlur={(e) => (e.currentTarget.style.borderColor = 'var(--border)')}
-          >
+          }}>
             <Search size={16} style={{ marginLeft: 12, color: 'var(--text-muted)', flexShrink: 0 }} />
             <input
               value={searchQuery}
@@ -74,6 +73,7 @@ export default function Navbar() {
                 padding: '10px 12px',
                 flex: 1,
                 width: '100%',
+                minWidth: 0,
               }}
             />
             <button type="submit" className="btn btn-primary" style={{ borderRadius: 0, padding: '10px 16px', fontSize: 13 }}>
@@ -82,8 +82,8 @@ export default function Navbar() {
           </div>
         </form>
 
-        {/* Nav links */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexShrink: 0 }}>
+        {/* Desktop nav links */}
+        <div className="nav-actions">
           <Link to="/browse" className="btn btn-ghost" style={{ fontSize: 14, padding: '8px 14px' }}>
             Browse
           </Link>
@@ -103,21 +103,72 @@ export default function Navbar() {
 
         {/* Mobile menu toggle */}
         <button
-          className="btn btn-ghost"
-          style={{ display: 'none', padding: '8px 10px' }}
+          className="btn btn-ghost nav-mobile-toggle"
+          style={{ padding: '8px 10px', marginLeft: 'auto' }}
           onClick={() => setMenuOpen(!menuOpen)}
+          aria-label="Toggle menu"
         >
           {menuOpen ? <X size={20} /> : <Menu size={20} />}
         </button>
       </div>
+
+      {/* Mobile menu */}
+      {menuOpen && (
+        <div className="nav-mobile-menu">
+          <form onSubmit={handleSearch} style={{ display: 'flex', marginBottom: 6 }}>
+            <div style={{
+              display: 'flex',
+              alignItems: 'center',
+              background: 'var(--bg-card)',
+              border: '1px solid var(--border)',
+              borderRadius: 'var(--radius-sm)',
+              flex: 1,
+              overflow: 'hidden',
+            }}>
+              <Search size={16} style={{ marginLeft: 12, color: 'var(--text-muted)', flexShrink: 0 }} />
+              <input
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search for any service..."
+                style={{
+                  background: 'none',
+                  border: 'none',
+                  outline: 'none',
+                  color: 'var(--text-primary)',
+                  fontSize: 14,
+                  padding: '11px 12px',
+                  flex: 1,
+                  width: '100%',
+                  minWidth: 0,
+                }}
+              />
+              <button type="submit" className="btn btn-primary" style={{ borderRadius: 0, padding: '11px 16px', fontSize: 13 }}>
+                Go
+              </button>
+            </div>
+          </form>
+          <Link to="/browse" className="btn btn-ghost" style={{ justifyContent: 'flex-start', fontSize: 14 }} onClick={() => setMenuOpen(false)}>
+            Browse Gigs
+          </Link>
+          <Link to="/post-gig" className="btn btn-ghost" style={{ justifyContent: 'flex-start', fontSize: 14 }} onClick={() => setMenuOpen(false)}>
+            Sell a Service
+          </Link>
+          <Link to="/dashboard" className="btn btn-outline" style={{ justifyContent: 'center', fontSize: 14 }} onClick={() => setMenuOpen(false)}>
+            Dashboard
+          </Link>
+          <button className="btn btn-primary" style={{ justifyContent: 'center', fontSize: 14 }} onClick={() => setMenuOpen(false)}>
+            <span className="pi-symbol">π</span> Connect Wallet
+          </button>
+        </div>
+      )}
 
       {/* Category bar */}
       <div style={{
         borderTop: '1px solid rgba(255,255,255,0.04)',
         background: 'rgba(17, 18, 36, 0.8)',
       }}>
-        <div className="container" style={{ display: 'flex', gap: 4, overflowX: 'auto', padding: '8px 24px', scrollbarWidth: 'none' }}>
-          {['Development', 'Design', 'Writing', 'Marketing', 'Video & Audio', 'Translation', 'Business', 'Consulting'].map((cat) => (
+        <div className="container nav-categories">
+          {categories.map((cat) => (
             <Link
               key={cat}
               to={`/browse/${cat.toLowerCase().replace(/\s+/g, '-')}`}

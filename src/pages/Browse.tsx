@@ -52,7 +52,7 @@ export default function Browse() {
   const categoryData = categories.find(c => c.slug === category)
 
   return (
-    <div className="container" style={{ padding: '32px 24px' }}>
+    <div className="container" style={{ paddingTop: 32, paddingBottom: 32 }}>
       {/* Header */}
       <div style={{ marginBottom: 24 }}>
         {query ? (
@@ -71,7 +71,7 @@ export default function Browse() {
         </p>
       </div>
 
-      <div style={{ display: 'grid', gridTemplateColumns: '240px 1fr', gap: 28 }}>
+      <div className="layout-browse">
         {/* Sidebar Filters */}
         <aside>
           <div style={{
@@ -79,9 +79,7 @@ export default function Browse() {
             border: '1px solid var(--border)',
             borderRadius: 'var(--radius-md)',
             padding: 20,
-            position: 'sticky',
-            top: 120,
-          }}>
+          }} className="sticky-panel">
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 20 }}>
               <SlidersHorizontal size={16} color="var(--primary-light)" />
               <h3 style={{ fontSize: 15, fontWeight: 600 }}>Filters</h3>

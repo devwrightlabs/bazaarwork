@@ -17,9 +17,9 @@ export default function GigDetail() {
   const pkg = packages[selectedPackage as keyof typeof packages]
 
   return (
-    <div className="container" style={{ padding: '32px 24px' }}>
+    <div className="container" style={{ paddingTop: 32, paddingBottom: 32 }}>
       {/* Breadcrumb */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 24, fontSize: 13, color: 'var(--text-muted)' }}>
+      <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 6, marginBottom: 24, fontSize: 13, color: 'var(--text-muted)' }}>
         <Link to="/" style={{ color: 'var(--text-muted)' }}>Home</Link>
         <ChevronRight size={12} />
         <Link to="/browse" style={{ color: 'var(--text-muted)' }}>Browse</Link>
@@ -29,7 +29,7 @@ export default function GigDetail() {
         <span style={{ color: 'var(--text-primary)' }}>{gig.title.slice(0, 40)}...</span>
       </div>
 
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 340px', gap: 40 }}>
+      <div className="layout-gig">
         {/* Left */}
         <div>
           <h1 style={{ fontSize: 26, lineHeight: 1.3, marginBottom: 16 }}>{gig.title}</h1>
@@ -56,6 +56,7 @@ export default function GigDetail() {
           <div style={{
             display: 'flex',
             alignItems: 'center',
+            flexWrap: 'wrap',
             gap: 16,
             padding: '12px 16px',
             background: 'var(--bg-card)',
@@ -191,9 +192,7 @@ export default function GigDetail() {
             border: '1px solid var(--border)',
             borderRadius: 'var(--radius-lg)',
             overflow: 'hidden',
-            position: 'sticky',
-            top: 120,
-          }}>
+          }} className="sticky-panel">
             {/* Package tabs */}
             <div style={{ display: 'flex', borderBottom: '1px solid var(--border)' }}>
               {(['basic', 'standard', 'premium'] as const).map((p) => (

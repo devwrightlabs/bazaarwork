@@ -45,14 +45,15 @@ export default function PostGig() {
   }
 
   return (
-    <div className="container" style={{ padding: '32px 24px', maxWidth: 760 }}>
+    <div className="container" style={{ paddingTop: 32, paddingBottom: 32, maxWidth: 760 }}>
       <h1 style={{ fontSize: 26, marginBottom: 8 }}>Create a New Gig</h1>
       <p style={{ color: 'var(--text-secondary)', marginBottom: 32, fontSize: 14 }}>
         Offer your skills to the Pi Network community
       </p>
 
       {/* Steps */}
-      <div style={{ display: 'flex', gap: 0, marginBottom: 40 }}>
+      <div className="scroll-row" style={{ marginBottom: 40 }}>
+        <div style={{ display: 'flex', gap: 0, minWidth: 520 }}>
         {STEPS.map((s, i) => (
           <div key={s} style={{ display: 'flex', alignItems: 'center', flex: i < STEPS.length - 1 ? 1 : undefined }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -85,6 +86,7 @@ export default function PostGig() {
             )}
           </div>
         ))}
+        </div>
       </div>
 
       <div style={{
@@ -226,7 +228,7 @@ export default function PostGig() {
             <p style={{ color: 'var(--text-secondary)', fontSize: 14, marginBottom: 24 }}>
               All prices are in Pi (π). Offer up to three packages.
             </p>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 16 }}>
+            <div className="grid-price-3">
               {[
                 { key: 'basic', label: 'Basic', color: 'var(--text-secondary)' },
                 { key: 'standard', label: 'Standard', color: 'var(--primary-light)' },

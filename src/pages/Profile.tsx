@@ -9,8 +9,8 @@ export default function Profile() {
   const sellerGigs = gigs.filter(g => g.seller.id === seller.id)
 
   return (
-    <div className="container" style={{ padding: '32px 24px' }}>
-      <div style={{ display: 'grid', gridTemplateColumns: '300px 1fr', gap: 32 }}>
+    <div className="container" style={{ paddingTop: 32, paddingBottom: 32 }}>
+      <div className="layout-profile">
         {/* Sidebar */}
         <aside>
           <div style={{
@@ -19,9 +19,7 @@ export default function Profile() {
             borderRadius: 'var(--radius-lg)',
             padding: 28,
             textAlign: 'center',
-            position: 'sticky',
-            top: 120,
-          }}>
+          }} className="sticky-panel">
             <img
               src={seller.avatar}
               alt={seller.name}
@@ -82,12 +80,7 @@ export default function Profile() {
         {/* Main content */}
         <div>
           {/* Stats row */}
-          <div style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(4, 1fr)',
-            gap: 12,
-            marginBottom: 32,
-          }}>
+          <div className="grid-stats-4" style={{ marginBottom: 32 }}>
             {[
               { label: 'Orders Completed', value: seller.completedOrders, icon: <CheckCircle size={18} color="var(--success)" /> },
               { label: 'Average Rating', value: `${seller.rating.toFixed(1)} / 5.0`, icon: <Star size={18} color="var(--accent)" fill="var(--accent)" /> },

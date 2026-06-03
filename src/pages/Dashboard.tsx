@@ -35,8 +35,8 @@ export default function Dashboard() {
   const avgRating = 4.85
 
   return (
-    <div className="container" style={{ padding: '32px 24px' }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 32 }}>
+    <div className="container" style={{ paddingTop: 32, paddingBottom: 32 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 32, gap: 16, flexWrap: 'wrap' }}>
         <div>
           <h1 style={{ fontSize: 26, marginBottom: 4 }}>My Dashboard</h1>
           <p style={{ color: 'var(--text-secondary)', fontSize: 14 }}>Manage your orders, gigs, and earnings</p>
@@ -47,7 +47,7 @@ export default function Dashboard() {
       </div>
 
       {/* Stats */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 16, marginBottom: 32 }}>
+      <div className="grid-stats-4" style={{ marginBottom: 32 }}>
         {[
           { label: 'Total Earned', value: `π ${totalEarned}`, icon: <TrendingUp size={20} color="var(--success)" />, change: '+12%' },
           { label: 'Active Orders', value: activeOrders, icon: <ShoppingBag size={20} color="var(--primary-light)" />, change: '' },
@@ -77,7 +77,7 @@ export default function Dashboard() {
       </div>
 
       {/* Tabs */}
-      <div style={{ display: 'flex', gap: 4, borderBottom: '1px solid var(--border)', marginBottom: 28 }}>
+      <div className="scroll-row" style={{ display: 'flex', gap: 4, borderBottom: '1px solid var(--border)', marginBottom: 28 }}>
         {(['overview', 'orders', 'gigs', 'earnings'] as Tab[]).map(t => (
           <button
             key={t}
@@ -93,6 +93,8 @@ export default function Dashboard() {
               cursor: 'pointer',
               textTransform: 'capitalize',
               transition: 'all 0.2s',
+              whiteSpace: 'nowrap',
+              flexShrink: 0,
             }}
           >
             {t}
@@ -104,13 +106,12 @@ export default function Dashboard() {
       {(tab === 'overview' || tab === 'orders') && (
         <div>
           <h2 style={{ fontSize: 18, marginBottom: 16 }}>Recent Orders</h2>
-          <div style={{
+          <div className="table-wrap" style={{
             background: 'var(--bg-card)',
             border: '1px solid var(--border)',
             borderRadius: 'var(--radius-md)',
-            overflow: 'hidden',
           }}>
-            <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+            <table className="data-table">
               <thead>
                 <tr style={{ borderBottom: '1px solid var(--border)' }}>
                   {['Gig', 'Buyer', 'Status', 'Price', 'Date', ''].map(h => (
@@ -200,7 +201,7 @@ export default function Dashboard() {
       {tab === 'earnings' && (
         <div>
           <h2 style={{ fontSize: 18, marginBottom: 16 }}>Earnings Overview</h2>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 20 }}>
+          <div className="grid-earnings-2">
             <div style={{
               background: 'var(--bg-card)',
               border: '1px solid var(--border)',

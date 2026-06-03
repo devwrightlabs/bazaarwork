@@ -219,7 +219,7 @@ export default function Home() {
       {/* Why Pi */}
       <section style={{ padding: '64px 0', background: 'rgba(17,18,36,0.5)' }}>
         <div className="container">
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 60, alignItems: 'center' }}>
+          <div className="grid-two">
             <div>
               <h2 className="section-title" style={{ marginBottom: 16 }}>Why Pay with Pi?</h2>
               <p style={{ color: 'var(--text-secondary)', marginBottom: 32, lineHeight: 1.7 }}>

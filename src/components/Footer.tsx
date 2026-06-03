@@ -10,7 +10,7 @@ export default function Footer() {
       marginTop: 80,
     }}>
       <div className="container">
-        <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr 1fr 1fr', gap: 40, marginBottom: 48 }}>
+        <div className="footer-grid">
           {/* Brand */}
           <div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12 }}>
@@ -84,7 +84,7 @@ export default function Footer() {
 
         <div className="divider" style={{ marginBottom: 24 }} />
 
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 16, flexWrap: 'wrap' }}>
           <p style={{ color: 'var(--text-muted)', fontSize: 13 }}>
             © 2024 BazaarWork. All rights reserved.
           </p>
