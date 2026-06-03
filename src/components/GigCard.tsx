@@ -1,0 +1,131 @@
+import { Link } from 'react-router-dom'
+import { Star, Clock, Heart } from 'lucide-react'
+import type { Gig } from '../types'
+
+interface Props {
+  gig: Gig
+}
+
+const levelColors: Record<string, string> = {
+  'New': 'var(--text-secondary)',
+  'Rising': '#10B981',
+  'Top Rated': '#F59E0B',
+  'Pro': '#8B5CF6',
+}
+
+export default function GigCard({ gig }: Props) {
+  return (
+    <Link to={`/gig/${gig.id}`} style={{ display: 'block' }}>
+      <div className="card" style={{ cursor: 'pointer' }}>
+        {/* Image */}
+        <div style={{ position: 'relative', height: 180, overflow: 'hidden' }}>
+          <img
+            src={gig.image}
+            alt={gig.title}
+            style={{ width: '100%', height: '100%', objectFit: 'cover', transition: 'transform 0.3s ease' }}
+            onMouseEnter={(e) => (e.currentTarget.style.transform = 'scale(1.05)')}
+            onMouseLeave={(e) => (e.currentTarget.style.transform = 'scale(1)')}
+          />
+          {gig.featured && (
+            <span className="badge badge-gold" style={{ position: 'absolute', top: 10, left: 10 }}>
+              Featured
+            </span>
+          )}
+          <button
+            style={{
+              position: 'absolute',
+              top: 10,
+              right: 10,
+              background: 'rgba(0,0,0,0.5)',
+              border: 'none',
+              borderRadius: '50%',
+              width: 32,
+              height: 32,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              cursor: 'pointer',
+              backdropFilter: 'blur(4px)',
+              transition: 'background 0.2s',
+            }}
+            onClick={(e) => e.preventDefault()}
+            onMouseEnter={(e) => (e.currentTarget.style.background = 'rgba(108,60,225,0.7)')}
+            onMouseLeave={(e) => (e.currentTarget.style.background = 'rgba(0,0,0,0.5)')}
+          >
+            <Heart size={14} color="white" />
+          </button>
+        </div>
+
+        {/* Seller info */}
+        <div style={{ padding: '14px 14px 0' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <img
+              src={gig.seller.avatar}
+              alt={gig.seller.name}
+              style={{ width: 28, height: 28, borderRadius: '50%', background: 'var(--bg-hover)' }}
+            />
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <span style={{ fontSize: 13, fontWeight: 500 }}>{gig.seller.name}</span>
+              <span
+                className="badge"
+                style={{
+                  marginLeft: 6,
+                  fontSize: 11,
+                  padding: '1px 6px',
+                  color: levelColors[gig.seller.level],
+                  background: 'rgba(255,255,255,0.05)',
+                  border: '1px solid rgba(255,255,255,0.08)',
+                }}
+              >
+                {gig.seller.level}
+              </span>
+            </div>
+          </div>
+        </div>
+
+        {/* Title */}
+        <div style={{ padding: '10px 14px' }}>
+          <p style={{
+            fontSize: 14,
+            lineHeight: 1.5,
+            display: '-webkit-box',
+            WebkitLineClamp: 2,
+            WebkitBoxOrient: 'vertical',
+            overflow: 'hidden',
+            color: 'var(--text-primary)',
+          }}>
+            {gig.title}
+          </p>
+        </div>
+
+        {/* Rating */}
+        <div style={{ padding: '0 14px', display: 'flex', alignItems: 'center', gap: 4 }}>
+          <Star size={13} fill="var(--accent)" color="var(--accent)" />
+          <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--accent)' }}>{gig.rating.toFixed(1)}</span>
+          <span style={{ fontSize: 13, color: 'var(--text-muted)' }}>({gig.reviewCount})</span>
+        </div>
+
+        {/* Price & delivery */}
+        <div style={{
+          padding: '12px 14px',
+          marginTop: 10,
+          borderTop: '1px solid var(--border)',
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+        }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 4, color: 'var(--text-muted)', fontSize: 12 }}>
+            <Clock size={12} />
+            <span>{gig.deliveryDays}d delivery</span>
+          </div>
+          <div style={{ textAlign: 'right' }}>
+            <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>From </span>
+            <span style={{ fontSize: 16, fontWeight: 700, color: 'var(--primary-light)' }}>
+              <span className="pi-symbol">π</span> {gig.price}
+            </span>
+          </div>
+        </div>
+      </div>
+    </Link>
+  )
+}
