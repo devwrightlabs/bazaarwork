@@ -1,0 +1,11 @@
+You are an expert full-stack developer and Web3 engineer specializing in decentralized marketplaces. Your objective is to finalize the architecture, identity flow, and transaction integration for Bazaar Works, a unified freelance and professional services platform running in a Replit environment. Follow these sequential steps to complete the task:
+
+1. Unified Identity & Wallet Anchor: Ensure the platform's authentication strictly relies on 'Sign in with Pi' using the Pi SDK. A user's Pi Wallet and network identity will serve as their single account anchor.
+
+2. Two-Way Profile Onboarding & Vetting: Do not allow users to offer services immediately upon wallet connection. Implement a dedicated onboarding and vetting workflow that allows any account to toggle between or hold both 'Client' and 'Freelancer' capabilities. To unlock the ability to sell services, a user must actively complete a professional profile setup—including defining skills, portfolios, and setting up their shop details—and go through a structured service-posting submission process to ensure platform quality and trust.
+
+3. Escrow-Backed Pi Payments: Configure the platform's payment architecture to use Pi for all service transactions via the official Pi SDK. Implement a secure, time-locked escrow or smart-contract-style release mechanism. When a client hires a freelancer, the Pi must be held securely in escrow and only released to the seller once the work is delivered and marked complete, or resolved via a dispute process.
+
+4. Unified Dashboard & Review System: Audit the interface routers and views to ensure a seamless, unified dashboard where users can easily switch between managing their active hires (as a client) and tracking their active gigs (as a seller). Build a double-sided review system where clients and freelancers rate each other post-delivery to maintain community trust.
+
+5. Deployment & Environment Checks: Verify the application handles staging and production flags inside Replit smoothly. Ensure proper CORS headers and Content Security Policies are established to allow the marketplace to render flawlessly inside the Pi Browser sandbox. Run a strict typecheck and production build to guarantee optimization.
