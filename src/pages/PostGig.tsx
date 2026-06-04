@@ -1,407 +1,319 @@
-import { useState } from 'react'
-import { useNavigate } from 'react-router-dom'
-import { Upload, Plus, X, ChevronRight } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { Link, useNavigate } from 'react-router-dom'
+import { Plus, X, ChevronRight, ChevronLeft, Check, ShieldAlert } from 'lucide-react'
+import { useAuth } from '../context/AuthContext'
+import { api, ApiError } from '../lib/api'
+import type { Category } from '../types'
 
-const CATEGORIES = ['Development', 'Design', 'Writing', 'Marketing', 'Video & Audio', 'Translation', 'Business', 'Consulting']
+type Tier = 'basic' | 'standard' | 'premium'
+type PackageForm = {
+  name: string
+  description: string
+  price: string
+  deliveryDays: string
+  revisions: string
+  features: string[]
+}
 
-const STEPS = ['Overview', 'Pricing', 'Description', 'Publish']
+const emptyPackage = (name: string): PackageForm => ({
+  name,
+  description: '',
+  price: '',
+  deliveryDays: '',
+  revisions: '',
+  features: [],
+})
+
+const STEPS = ['Overview', 'Packages', 'Description', 'Review']
 
 export default function PostGig() {
   const navigate = useNavigate()
+  const { user } = useAuth()
+  const [categories, setCategories] = useState<Category[]>([])
   const [step, setStep] = useState(0)
-  const [form, setForm] = useState({
-    title: '',
-    category: '',
-    tags: [] as string[],
-    tagInput: '',
-    basicPrice: '',
-    basicDays: '',
-    standardPrice: '',
-    standardDays: '',
-    premiumPrice: '',
-    premiumDays: '',
-    description: '',
-    requirements: '',
-  })
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
 
-  const update = (field: string, value: unknown) => setForm(f => ({ ...f, [field]: value }))
+  const [title, setTitle] = useState('')
+  const [category, setCategory] = useState('')
+  const [image, setImage] = useState('')
+  const [tags, setTags] = useState<string[]>([])
+  const [tagInput, setTagInput] = useState('')
+  const [description, setDescription] = useState('')
+  const [packages, setPackages] = useState<Record<Tier, PackageForm>>({
+    basic: emptyPackage('Basic'),
+    standard: emptyPackage('Standard'),
+    premium: emptyPackage('Premium'),
+  })
+  const [activeTier, setActiveTier] = useState<Tier>('basic')
+  const [featureInput, setFeatureInput] = useState('')
+
+  useEffect(() => {
+    api.categories().then(setCategories).catch(() => {})
+  }, [])
+
+  if (user && user.freelancerStatus !== 'approved') {
+    return (
+      <div className="container" style={{ paddingTop: 64, paddingBottom: 64, maxWidth: 520, textAlign: 'center' }}>
+        <div style={{ width: 72, height: 72, borderRadius: '50%', background: 'var(--primary-glow)', border: '1px solid rgba(108,60,225,0.3)', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 20px' }}>
+          <ShieldAlert size={34} color="var(--primary-light)" />
+        </div>
+        <h1 style={{ fontSize: 24, marginBottom: 10 }}>Get verified to post gigs</h1>
+        <p style={{ color: 'var(--text-secondary)', marginBottom: 28, lineHeight: 1.7 }}>
+          You need to complete your freelancer profile and pass vetting before you can publish gigs.
+        </p>
+        <Link to="/onboarding" className="btn btn-primary" style={{ padding: '12px 28px' }}>Become a Freelancer</Link>
+      </div>
+    )
+  }
+
+  const updatePkg = (tier: Tier, patch: Partial<PackageForm>) =>
+    setPackages((prev) => ({ ...prev, [tier]: { ...prev[tier], ...patch } }))
 
   const addTag = () => {
-    if (form.tagInput.trim() && form.tags.length < 5) {
-      update('tags', [...form.tags, form.tagInput.trim()])
-      update('tagInput', '')
+    const v = tagInput.trim()
+    if (v && tags.length < 8 && !tags.includes(v)) {
+      setTags([...tags, v])
+      setTagInput('')
     }
   }
 
-  const canProceed = () => {
-    if (step === 0) return form.title.length > 10 && form.category
-    if (step === 1) return form.basicPrice && form.basicDays
-    if (step === 2) return form.description.length > 50
-    return true
+  const addFeature = () => {
+    const v = featureInput.trim()
+    if (v) {
+      updatePkg(activeTier, { features: [...packages[activeTier].features, v] })
+      setFeatureInput('')
+    }
   }
 
-  const handleSubmit = () => {
-    navigate('/dashboard')
+  const step0Valid = title.trim().length >= 10 && category && image.trim()
+  const step1Valid = (['basic', 'standard', 'premium'] as Tier[]).every(
+    (t) => packages[t].name.trim() && +packages[t].price > 0 && +packages[t].deliveryDays > 0,
+  )
+  const step2Valid = description.trim().length >= 50
+
+  const handleSubmit = async () => {
+    setBusy(true)
+    setError('')
+    try {
+      const buildPkg = (p: PackageForm) => ({
+        name: p.name.trim(),
+        description: p.description.trim(),
+        price: Number(p.price),
+        deliveryDays: Number(p.deliveryDays),
+        revisions: Number(p.revisions) || 0,
+        features: p.features,
+      })
+      const res = await api.createGig({
+        title: title.trim(),
+        description: description.trim(),
+        category,
+        image: image.trim(),
+        tags,
+        deliveryDays: Number(packages.basic.deliveryDays),
+        packages: {
+          basic: buildPkg(packages.basic),
+          standard: buildPkg(packages.standard),
+          premium: buildPkg(packages.premium),
+        },
+      })
+      navigate(`/gig/${res.gig.id}`)
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Could not create gig')
+    } finally {
+      setBusy(false)
+    }
   }
+
+  const canAdvance = step === 0 ? step0Valid : step === 1 ? step1Valid : step === 2 ? step2Valid : true
 
   return (
-    <div className="container" style={{ paddingTop: 32, paddingBottom: 32, maxWidth: 760 }}>
-      <h1 style={{ fontSize: 26, marginBottom: 8 }}>Create a New Gig</h1>
-      <p style={{ color: 'var(--text-secondary)', marginBottom: 32, fontSize: 14 }}>
-        Offer your skills to the Pi Network community
-      </p>
+    <div className="container" style={{ paddingTop: 32, paddingBottom: 48, maxWidth: 720 }}>
+      <h1 style={{ fontSize: 26, marginBottom: 6 }}>Create a New Gig</h1>
+      <p style={{ color: 'var(--text-secondary)', fontSize: 14, marginBottom: 28 }}>Publish a service and start earning Pi</p>
 
-      {/* Steps */}
-      <div className="scroll-row" style={{ marginBottom: 40 }}>
-        <div style={{ display: 'flex', gap: 0, minWidth: 520 }}>
-        {STEPS.map((s, i) => (
-          <div key={s} style={{ display: 'flex', alignItems: 'center', flex: i < STEPS.length - 1 ? 1 : undefined }}>
+      {/* Stepper */}
+      <div style={{ display: 'flex', alignItems: 'center', marginBottom: 32 }}>
+        {STEPS.map((label, i) => (
+          <div key={label} style={{ display: 'flex', alignItems: 'center', flex: i < STEPS.length - 1 ? 1 : 'none' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              <div style={{
-                width: 32,
-                height: 32,
-                borderRadius: '50%',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                fontSize: 14,
-                fontWeight: 600,
-                background: i <= step ? 'var(--primary)' : 'var(--bg-card)',
-                color: i <= step ? 'white' : 'var(--text-muted)',
-                border: i === step ? '2px solid var(--primary-light)' : '2px solid var(--border)',
-                flexShrink: 0,
-              }}>
-                {i + 1}
+              <div style={{ width: 28, height: 28, borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 13, fontWeight: 600, background: i <= step ? 'var(--primary)' : 'var(--bg-surface)', border: i <= step ? 'none' : '1px solid var(--border)', color: i <= step ? 'white' : 'var(--text-muted)' }}>
+                {i < step ? <Check size={14} /> : i + 1}
               </div>
-              <span style={{
-                fontSize: 13,
-                fontWeight: i === step ? 600 : 400,
-                color: i === step ? 'var(--primary-light)' : i < step ? 'var(--text-secondary)' : 'var(--text-muted)',
-              }}>
-                {s}
-              </span>
+              <span style={{ fontSize: 13, color: i <= step ? 'var(--text-primary)' : 'var(--text-muted)' }} className="hide-mobile">{label}</span>
             </div>
-            {i < STEPS.length - 1 && (
-              <div style={{ flex: 1, height: 1, background: i < step ? 'var(--primary)' : 'var(--border)', margin: '0 12px' }} />
-            )}
+            {i < STEPS.length - 1 && <div style={{ flex: 1, height: 1, background: i < step ? 'var(--primary)' : 'var(--border)', margin: '0 12px' }} />}
           </div>
         ))}
-        </div>
       </div>
 
-      <div style={{
-        background: 'var(--bg-card)',
-        border: '1px solid var(--border)',
-        borderRadius: 'var(--radius-lg)',
-        padding: 32,
-      }}>
-        {/* Step 1: Overview */}
+      {error && (
+        <div style={{ background: 'rgba(239,68,68,0.1)', border: '1px solid rgba(239,68,68,0.3)', color: 'var(--error)', borderRadius: 'var(--radius-sm)', padding: '10px 14px', fontSize: 13, marginBottom: 20 }}>
+          {error}
+        </div>
+      )}
+
+      <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 'var(--radius-lg)', padding: 28 }}>
         {step === 0 && (
-          <div>
-            <h2 style={{ fontSize: 20, marginBottom: 24 }}>Gig Overview</h2>
-
-            <div style={{ marginBottom: 20 }}>
-              <label style={{ display: 'block', fontSize: 14, fontWeight: 500, marginBottom: 8 }}>
-                Gig Title <span style={{ color: 'var(--error)' }}>*</span>
-              </label>
-              <input
-                value={form.title}
-                onChange={e => update('title', e.target.value)}
-                placeholder="I will build a Pi Network dApp..."
-                maxLength={80}
-                style={{
-                  width: '100%',
-                  background: 'var(--bg-surface)',
-                  border: '1px solid var(--border)',
-                  borderRadius: 'var(--radius-sm)',
-                  color: 'var(--text-primary)',
-                  padding: '12px 14px',
-                  fontSize: 14,
-                  outline: 'none',
-                }}
-                onFocus={e => (e.target.style.borderColor = 'var(--primary)')}
-                onBlur={e => (e.target.style.borderColor = 'var(--border)')}
-              />
-              <p style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 6, textAlign: 'right' }}>
-                {form.title.length}/80
-              </p>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
+            <div>
+              <label style={labelStyle}>Gig Title <span style={{ color: 'var(--error)' }}>*</span></label>
+              <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="I will build a full-stack Pi Network dApp..." style={inputStyle} />
+              <p style={hintStyle}>Start with "I will" — minimum 10 characters</p>
             </div>
-
-            <div style={{ marginBottom: 20 }}>
-              <label style={{ display: 'block', fontSize: 14, fontWeight: 500, marginBottom: 8 }}>
-                Category <span style={{ color: 'var(--error)' }}>*</span>
-              </label>
-              <select
-                value={form.category}
-                onChange={e => update('category', e.target.value)}
-                style={{
-                  width: '100%',
-                  background: 'var(--bg-surface)',
-                  border: '1px solid var(--border)',
-                  borderRadius: 'var(--radius-sm)',
-                  color: form.category ? 'var(--text-primary)' : 'var(--text-muted)',
-                  padding: '12px 14px',
-                  fontSize: 14,
-                  outline: 'none',
-                  cursor: 'pointer',
-                }}
-              >
-                <option value="">Select a category...</option>
-                {CATEGORIES.map(c => <option key={c} value={c}>{c}</option>)}
+            <div>
+              <label style={labelStyle}>Category <span style={{ color: 'var(--error)' }}>*</span></label>
+              <select value={category} onChange={(e) => setCategory(e.target.value)} style={{ ...inputStyle, appearance: 'none', cursor: 'pointer' }}>
+                <option value="">Select a category</option>
+                {categories.map((c) => (
+                  <option key={c.id} value={c.slug}>{c.icon} {c.name}</option>
+                ))}
               </select>
             </div>
-
-            <div style={{ marginBottom: 20 }}>
-              <label style={{ display: 'block', fontSize: 14, fontWeight: 500, marginBottom: 8 }}>
-                Tags (up to 5)
-              </label>
+            <div>
+              <label style={labelStyle}>Cover Image URL <span style={{ color: 'var(--error)' }}>*</span></label>
+              <input value={image} onChange={(e) => setImage(e.target.value)} placeholder="https://images.unsplash.com/..." style={inputStyle} />
+              {image && <img src={image} alt="preview" style={{ width: '100%', height: 160, objectFit: 'cover', borderRadius: 'var(--radius-sm)', marginTop: 12 }} onError={(e) => { (e.currentTarget.style.display = 'none') }} />}
+            </div>
+            <div>
+              <label style={labelStyle}>Tags</label>
               <div style={{ display: 'flex', gap: 8, marginBottom: 10 }}>
-                <input
-                  value={form.tagInput}
-                  onChange={e => update('tagInput', e.target.value)}
-                  onKeyDown={e => e.key === 'Enter' && addTag()}
-                  placeholder="Add a tag..."
-                  style={{
-                    flex: 1,
-                    background: 'var(--bg-surface)',
-                    border: '1px solid var(--border)',
-                    borderRadius: 'var(--radius-sm)',
-                    color: 'var(--text-primary)',
-                    padding: '10px 14px',
-                    fontSize: 14,
-                    outline: 'none',
-                  }}
-                />
-                <button onClick={addTag} className="btn btn-ghost" style={{ padding: '10px 14px' }}>
-                  <Plus size={16} />
-                </button>
+                <input value={tagInput} onChange={(e) => setTagInput(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && (e.preventDefault(), addTag())} placeholder="Add a tag..." style={{ ...inputStyle, flex: 1 }} />
+                <button onClick={addTag} className="btn btn-ghost" style={{ padding: '10px 14px' }}><Plus size={16} /></button>
               </div>
               <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                {form.tags.map(tag => (
-                  <span key={tag} style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: 6,
-                    padding: '4px 10px',
-                    background: 'var(--primary-glow)',
-                    border: '1px solid rgba(108,60,225,0.3)',
-                    borderRadius: 999,
-                    fontSize: 13,
-                    color: 'var(--primary-light)',
-                  }}>
-                    {tag}
-                    <button onClick={() => update('tags', form.tags.filter(t => t !== tag))} style={{ background: 'none', border: 'none', cursor: 'pointer', display: 'flex' }}>
-                      <X size={12} color="var(--primary-light)" />
-                    </button>
-                  </span>
+                {tags.map((t) => (
+                  <span key={t} style={tagStyle}>{t}<button onClick={() => setTags(tags.filter((x) => x !== t))} style={tagBtnStyle}><X size={12} color="var(--primary-light)" /></button></span>
                 ))}
-              </div>
-            </div>
-
-            <div style={{ marginBottom: 0 }}>
-              <label style={{ display: 'block', fontSize: 14, fontWeight: 500, marginBottom: 8 }}>
-                Gig Image
-              </label>
-              <div style={{
-                border: '2px dashed var(--border)',
-                borderRadius: 'var(--radius-md)',
-                padding: 32,
-                textAlign: 'center',
-                cursor: 'pointer',
-                transition: 'border-color 0.2s',
-              }}
-              onMouseEnter={e => (e.currentTarget.style.borderColor = 'var(--primary)')}
-              onMouseLeave={e => (e.currentTarget.style.borderColor = 'var(--border)')}
-              >
-                <Upload size={28} color="var(--text-muted)" style={{ margin: '0 auto 10px' }} />
-                <p style={{ fontSize: 14, color: 'var(--text-secondary)', marginBottom: 4 }}>Drag & drop or click to upload</p>
-                <p style={{ fontSize: 12, color: 'var(--text-muted)' }}>PNG, JPG up to 10MB</p>
               </div>
             </div>
           </div>
         )}
 
-        {/* Step 2: Pricing */}
         {step === 1 && (
           <div>
-            <h2 style={{ fontSize: 20, marginBottom: 8 }}>Set Your Pricing</h2>
-            <p style={{ color: 'var(--text-secondary)', fontSize: 14, marginBottom: 24 }}>
-              All prices are in Pi (π). Offer up to three packages.
-            </p>
+            <div style={{ display: 'flex', borderBottom: '1px solid var(--border)', marginBottom: 20 }}>
+              {(['basic', 'standard', 'premium'] as Tier[]).map((t) => (
+                <button key={t} onClick={() => setActiveTier(t)} style={{ flex: 1, padding: '12px', fontSize: 13, fontWeight: 600, textTransform: 'capitalize', background: activeTier === t ? 'var(--primary-glow)' : 'none', color: activeTier === t ? 'var(--primary-light)' : 'var(--text-secondary)', borderBottom: activeTier === t ? '2px solid var(--primary)' : '2px solid transparent', cursor: 'pointer' }}>
+                  {t}
+                </button>
+              ))}
+            </div>
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+              <div>
+                <label style={labelStyle}>Package Name <span style={{ color: 'var(--error)' }}>*</span></label>
+                <input value={packages[activeTier].name} onChange={(e) => updatePkg(activeTier, { name: e.target.value })} placeholder="e.g. Starter" style={inputStyle} />
+              </div>
+              <div>
+                <label style={labelStyle}>Description</label>
+                <textarea value={packages[activeTier].description} onChange={(e) => updatePkg(activeTier, { description: e.target.value })} placeholder="What's included in this package..." rows={2} style={{ ...inputStyle, resize: 'vertical' }} />
+              </div>
+              <div className="grid-price-3">
+                <div>
+                  <label style={labelStyle}>Price (π) <span style={{ color: 'var(--error)' }}>*</span></label>
+                  <input type="number" min="1" value={packages[activeTier].price} onChange={(e) => updatePkg(activeTier, { price: e.target.value })} placeholder="50" style={inputStyle} />
+                </div>
+                <div>
+                  <label style={labelStyle}>Delivery (days) <span style={{ color: 'var(--error)' }}>*</span></label>
+                  <input type="number" min="1" value={packages[activeTier].deliveryDays} onChange={(e) => updatePkg(activeTier, { deliveryDays: e.target.value })} placeholder="7" style={inputStyle} />
+                </div>
+                <div>
+                  <label style={labelStyle}>Revisions</label>
+                  <input type="number" min="0" value={packages[activeTier].revisions} onChange={(e) => updatePkg(activeTier, { revisions: e.target.value })} placeholder="2" style={inputStyle} />
+                </div>
+              </div>
+              <div>
+                <label style={labelStyle}>Features</label>
+                <div style={{ display: 'flex', gap: 8, marginBottom: 10 }}>
+                  <input value={featureInput} onChange={(e) => setFeatureInput(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && (e.preventDefault(), addFeature())} placeholder="Add a feature..." style={{ ...inputStyle, flex: 1 }} />
+                  <button onClick={addFeature} className="btn btn-ghost" style={{ padding: '10px 14px' }}><Plus size={16} /></button>
+                </div>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                  {packages[activeTier].features.map((f, i) => (
+                    <div key={i} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '8px 12px', background: 'var(--bg-surface)', borderRadius: 6, fontSize: 13 }}>
+                      <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}><Check size={13} color="var(--success)" /> {f}</span>
+                      <button onClick={() => updatePkg(activeTier, { features: packages[activeTier].features.filter((_, idx) => idx !== i) })} style={{ background: 'none', border: 'none', cursor: 'pointer', display: 'flex' }}><X size={14} color="var(--text-muted)" /></button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {step === 2 && (
+          <div>
+            <label style={labelStyle}>Gig Description <span style={{ color: 'var(--error)' }}>*</span></label>
+            <textarea value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Describe your service in detail. What will you deliver? What makes you the right freelancer? (min 50 characters)" rows={10} style={{ ...inputStyle, resize: 'vertical', lineHeight: 1.7 }} />
+            <p style={hintStyle}>{description.length} characters</p>
+          </div>
+        )}
+
+        {step === 3 && (
+          <div>
+            <h3 style={{ fontSize: 17, marginBottom: 16 }}>Review your gig</h3>
+            {image && <img src={image} alt={title} style={{ width: '100%', height: 180, objectFit: 'cover', borderRadius: 'var(--radius-sm)', marginBottom: 16 }} />}
+            <p style={{ fontSize: 18, fontWeight: 600, marginBottom: 8 }}>{title}</p>
+            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 16 }}>
+              {tags.map((t) => <span key={t} className="badge badge-primary">{t}</span>)}
+            </div>
+            <p style={{ color: 'var(--text-secondary)', fontSize: 14, lineHeight: 1.7, marginBottom: 20, whiteSpace: 'pre-wrap' }}>{description}</p>
             <div className="grid-price-3">
-              {[
-                { key: 'basic', label: 'Basic', color: 'var(--text-secondary)' },
-                { key: 'standard', label: 'Standard', color: 'var(--primary-light)' },
-                { key: 'premium', label: 'Premium', color: 'var(--accent)' },
-              ].map(pkg => (
-                <div key={pkg.key} style={{
-                  background: 'var(--bg-surface)',
-                  border: '1px solid var(--border)',
-                  borderRadius: 'var(--radius-md)',
-                  padding: 20,
-                }}>
-                  <p style={{ fontSize: 14, fontWeight: 700, marginBottom: 16, color: pkg.color }}>{pkg.label}</p>
-                  <div style={{ marginBottom: 12 }}>
-                    <label style={{ fontSize: 12, color: 'var(--text-muted)', marginBottom: 6, display: 'block' }}>Price (π)</label>
-                    <input
-                      type="number"
-                      value={(form as Record<string, string>)[`${pkg.key}Price`]}
-                      onChange={e => update(`${pkg.key}Price`, e.target.value)}
-                      placeholder="0"
-                      min="1"
-                      style={{
-                        width: '100%',
-                        background: 'var(--bg-card)',
-                        border: '1px solid var(--border)',
-                        borderRadius: 6,
-                        color: 'var(--text-primary)',
-                        padding: '10px 12px',
-                        fontSize: 16,
-                        fontWeight: 700,
-                        outline: 'none',
-                      }}
-                    />
+              {(['basic', 'standard', 'premium'] as Tier[]).map((t) => (
+                <div key={t} style={{ background: 'var(--bg-surface)', border: '1px solid var(--border)', borderRadius: 'var(--radius-sm)', padding: 16 }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 6 }}>
+                    <span style={{ fontWeight: 600, fontSize: 14 }}>{packages[t].name}</span>
+                    <span style={{ color: 'var(--primary-light)', fontWeight: 700 }}><span className="pi-symbol">π</span> {packages[t].price}</span>
                   </div>
-                  <div>
-                    <label style={{ fontSize: 12, color: 'var(--text-muted)', marginBottom: 6, display: 'block' }}>Delivery (days)</label>
-                    <input
-                      type="number"
-                      value={(form as Record<string, string>)[`${pkg.key}Days`]}
-                      onChange={e => update(`${pkg.key}Days`, e.target.value)}
-                      placeholder="7"
-                      min="1"
-                      style={{
-                        width: '100%',
-                        background: 'var(--bg-card)',
-                        border: '1px solid var(--border)',
-                        borderRadius: 6,
-                        color: 'var(--text-primary)',
-                        padding: '10px 12px',
-                        fontSize: 14,
-                        outline: 'none',
-                      }}
-                    />
-                  </div>
+                  <p style={{ fontSize: 12, color: 'var(--text-muted)' }}>{packages[t].deliveryDays} day delivery · {packages[t].revisions || 0} revisions</p>
                 </div>
               ))}
             </div>
           </div>
         )}
 
-        {/* Step 3: Description */}
-        {step === 2 && (
-          <div>
-            <h2 style={{ fontSize: 20, marginBottom: 24 }}>Describe Your Gig</h2>
-            <div style={{ marginBottom: 20 }}>
-              <label style={{ display: 'block', fontSize: 14, fontWeight: 500, marginBottom: 8 }}>
-                Gig Description <span style={{ color: 'var(--error)' }}>*</span>
-              </label>
-              <textarea
-                value={form.description}
-                onChange={e => update('description', e.target.value)}
-                placeholder="Describe what you will deliver, your experience, and why clients should choose you..."
-                rows={8}
-                maxLength={1200}
-                style={{
-                  width: '100%',
-                  background: 'var(--bg-surface)',
-                  border: '1px solid var(--border)',
-                  borderRadius: 'var(--radius-sm)',
-                  color: 'var(--text-primary)',
-                  padding: '12px 14px',
-                  fontSize: 14,
-                  outline: 'none',
-                  resize: 'vertical',
-                  lineHeight: 1.7,
-                }}
-                onFocus={e => (e.target.style.borderColor = 'var(--primary)')}
-                onBlur={e => (e.target.style.borderColor = 'var(--border)')}
-              />
-              <p style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 6, textAlign: 'right' }}>
-                {form.description.length}/1200
-              </p>
-            </div>
-            <div>
-              <label style={{ display: 'block', fontSize: 14, fontWeight: 500, marginBottom: 8 }}>
-                Requirements from Buyers
-              </label>
-              <textarea
-                value={form.requirements}
-                onChange={e => update('requirements', e.target.value)}
-                placeholder="What do you need from the buyer to get started? (e.g. project brief, login credentials, brand assets)"
-                rows={4}
-                style={{
-                  width: '100%',
-                  background: 'var(--bg-surface)',
-                  border: '1px solid var(--border)',
-                  borderRadius: 'var(--radius-sm)',
-                  color: 'var(--text-primary)',
-                  padding: '12px 14px',
-                  fontSize: 14,
-                  outline: 'none',
-                  resize: 'vertical',
-                  lineHeight: 1.7,
-                }}
-              />
-            </div>
-          </div>
-        )}
-
-        {/* Step 4: Publish */}
-        {step === 3 && (
-          <div style={{ textAlign: 'center', padding: '20px 0' }}>
-            <div style={{
-              width: 72,
-              height: 72,
-              background: 'linear-gradient(135deg, #6C3CE1, #8B5CF6)',
-              borderRadius: '50%',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              margin: '0 auto 20px',
-              fontSize: 36,
-              fontFamily: 'Georgia, serif',
-              fontStyle: 'italic',
-              color: 'white',
-              boxShadow: '0 0 40px rgba(108,60,225,0.4)',
-            }}>π</div>
-            <h2 style={{ fontSize: 24, marginBottom: 10 }}>Ready to Publish?</h2>
-            <p style={{ color: 'var(--text-secondary)', marginBottom: 32, maxWidth: 400, margin: '0 auto 32px', lineHeight: 1.7 }}>
-              Your gig will be reviewed and go live to the Pi Network community. You'll start receiving orders once approved.
-            </p>
-            <div style={{ display: 'flex', gap: 12, justifyContent: 'center' }}>
-              <button onClick={() => setStep(2)} className="btn btn-outline">
-                Back to Edit
-              </button>
-              <button onClick={handleSubmit} className="btn btn-primary" style={{ fontSize: 15, padding: '12px 28px' }}>
-                <span className="pi-symbol">π</span> Publish Gig
-              </button>
-            </div>
-          </div>
-        )}
-
-        {/* Navigation */}
-        {step < 3 && (
-          <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 32, paddingTop: 24, borderTop: '1px solid var(--border)' }}>
-            <button
-              onClick={() => setStep(s => Math.max(0, s - 1))}
-              className="btn btn-ghost"
-              disabled={step === 0}
-              style={{ opacity: step === 0 ? 0.4 : 1 }}
-            >
-              Back
-            </button>
-            <button
-              onClick={() => setStep(s => s + 1)}
-              className="btn btn-primary"
-              disabled={!canProceed()}
-              style={{ opacity: canProceed() ? 1 : 0.5 }}
-            >
+        {/* Nav buttons */}
+        <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 28, paddingTop: 20, borderTop: '1px solid var(--border)' }}>
+          <button className="btn btn-ghost" onClick={() => setStep((s) => Math.max(0, s - 1))} disabled={step === 0} style={{ opacity: step === 0 ? 0.4 : 1 }}>
+            <ChevronLeft size={16} /> Back
+          </button>
+          {step < STEPS.length - 1 ? (
+            <button className="btn btn-primary" onClick={() => setStep((s) => s + 1)} disabled={!canAdvance} style={{ opacity: canAdvance ? 1 : 0.5 }}>
               Continue <ChevronRight size={16} />
             </button>
-          </div>
-        )}
+          ) : (
+            <button className="btn btn-primary" onClick={handleSubmit} disabled={busy}>
+              {busy ? 'Publishing...' : 'Publish Gig'}
+            </button>
+          )}
+        </div>
       </div>
     </div>
   )
 }
+
+const labelStyle: React.CSSProperties = { display: 'block', fontSize: 14, fontWeight: 500, marginBottom: 8 }
+const hintStyle: React.CSSProperties = { fontSize: 12, color: 'var(--text-muted)', marginTop: 6 }
+const inputStyle: React.CSSProperties = {
+  width: '100%',
+  background: 'var(--bg-surface)',
+  border: '1px solid var(--border)',
+  borderRadius: 'var(--radius-sm)',
+  color: 'var(--text-primary)',
+  padding: '12px 14px',
+  fontSize: 14,
+  outline: 'none',
+}
+const tagStyle: React.CSSProperties = {
+  display: 'inline-flex',
+  alignItems: 'center',
+  gap: 6,
+  padding: '4px 10px',
+  background: 'var(--primary-glow)',
+  border: '1px solid rgba(108,60,225,0.3)',
+  borderRadius: 999,
+  fontSize: 13,
+  color: 'var(--primary-light)',
+}
+const tagBtnStyle: React.CSSProperties = { background: 'none', border: 'none', cursor: 'pointer', display: 'flex' }

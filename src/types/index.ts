@@ -1,54 +1,127 @@
+export type FreelancerStatus = 'none' | 'pending' | 'approved' | 'rejected'
+
+export type OrderStatus =
+  | 'created'
+  | 'funded'
+  | 'in_progress'
+  | 'delivered'
+  | 'completed'
+  | 'disputed'
+  | 'refunded'
+  | 'cancelled'
+
+export type EscrowStatus = 'awaiting_funding' | 'held' | 'released' | 'refunded'
+
+export interface GigPackage {
+  name: string
+  description: string
+  price: number
+  deliveryDays: number
+  revisions: number
+  features: string[]
+}
+
+export interface GigPackages {
+  basic: GigPackage
+  standard: GigPackage
+  premium: GigPackage
+}
+
+export interface PublicUser {
+  id: string
+  username: string
+  displayName: string
+  avatar: string
+  bio: string
+  country: string
+  isFreelancer: boolean
+  freelancerStatus: FreelancerStatus
+  shopName: string | null
+  skills: string[]
+  level: string
+  responseTime: string
+  sellerRating: number
+  sellerReviewCount: number
+  clientRating: number
+  clientReviewCount: number
+  completedOrders: number
+}
+
+export interface SessionUser extends PublicUser {
+  isClient: boolean
+  portfolio: { title: string; url: string }[]
+}
+
 export interface Gig {
   id: string
+  sellerId: string
   title: string
   description: string
   category: string
-  seller: Seller
-  price: number
+  image: string
+  tags: string[]
+  packages: GigPackages
+  deliveryDays: number
+  active: boolean
+  featured: boolean
   rating: number
   reviewCount: number
-  deliveryDays: number
-  tags: string[]
-  image: string
-  featured?: boolean
+  createdAt: string
+  seller: PublicUser
 }
 
-export interface Seller {
+export interface GigReview {
   id: string
-  name: string
-  avatar: string
-  level: 'New' | 'Rising' | 'Top Rated' | 'Pro'
-  country: string
-  bio: string
-  completedOrders: number
-  responseTime: string
-  skills: string[]
   rating: number
+  comment: string
+  createdAt: string
+  authorName: string
+  authorAvatar: string
+}
+
+export interface UserReview extends GigReview {
+  role: 'client' | 'freelancer'
+}
+
+export interface EscrowInfo {
+  id: string
+  status: EscrowStatus
+  amountPi: number
+  provider: string
+  fundedAt: string | null
+  releasedAt: string | null
+  refundedAt: string | null
+}
+
+export interface Order {
+  id: string
+  gigId: string
+  buyerId: string
+  sellerId: string
+  packageTier: 'basic' | 'standard' | 'premium'
+  title: string
+  amountPi: number
+  deliveryDays: number
+  requirements: string
+  status: OrderStatus
+  deliveryNote: string | null
+  disputeReason: string | null
+  createdAt: string
+  fundedAt: string | null
+  deliveredAt: string | null
+  completedAt: string | null
+  gig?: Gig
+  buyer?: PublicUser
+  seller?: PublicUser
+  escrow?: EscrowInfo | null
 }
 
 export interface Category {
   id: string
   name: string
   icon: string
-  gigCount: number
   slug: string
+  gigCount: number
 }
 
-export interface Order {
-  id: string
-  gig: Gig
-  seller: Seller
-  status: 'pending' | 'in_progress' | 'delivered' | 'completed' | 'cancelled'
-  price: number
-  createdAt: string
-  deliveryDate: string
-}
-
-export interface Review {
-  id: string
-  author: string
-  avatar: string
-  rating: number
-  comment: string
-  date: string
-}
+export type PiMode = 'mock' | 'live'

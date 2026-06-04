@@ -1,0 +1,1 @@
+- [Mock Pi identity ↔ seed](pi-mock-identity.md) — seeded users + Login demo accounts must align with the mock provider's deterministic `mock_<username>` piUid or logins fork into duplicate empty accounts.

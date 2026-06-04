@@ -1,10 +1,27 @@
+import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ArrowRight, Shield, Zap, Globe, TrendingUp, Star, ChevronRight } from 'lucide-react'
 import GigCard from '../components/GigCard'
-import { gigs, categories, reviews } from '../data/mock'
+import { api } from '../lib/api'
+import type { Category, Gig } from '../types'
+
+const TESTIMONIALS = [
+  { id: 't1', rating: 5, comment: 'Found a brilliant dApp developer and paid entirely in Pi. Escrow made the whole thing stress-free.', author: 'Marcus L.', date: 'Verified buyer', avatar: 'https://api.dicebear.com/7.x/avataaars/svg?seed=marcus' },
+  { id: 't2', rating: 5, comment: 'As a seller, getting paid in Pi instantly after delivery changed everything. No more waiting weeks.', author: 'Aria N.', date: 'Verified seller', avatar: 'https://api.dicebear.com/7.x/avataaars/svg?seed=aria' },
+  { id: 't3', rating: 5, comment: 'The vetting process means clients trust me from day one. Best freelance platform in the Pi ecosystem.', author: 'Devin K.', date: 'Verified seller', avatar: 'https://api.dicebear.com/7.x/avataaars/svg?seed=devin' },
+]
 
 export default function Home() {
-  const featuredGigs = gigs.filter(g => g.featured)
+  const [featuredGigs, setFeaturedGigs] = useState<Gig[]>([])
+  const [categories, setCategories] = useState<Category[]>([])
+
+  useEffect(() => {
+    api.gigs().then((gigs) => {
+      const featured = gigs.filter((g) => g.featured)
+      setFeaturedGigs((featured.length ? featured : gigs).slice(0, 8))
+    }).catch(() => {})
+    api.categories().then(setCategories).catch(() => {})
+  }, [])
 
   return (
     <div>
@@ -15,7 +32,6 @@ export default function Home() {
         position: 'relative',
         overflow: 'hidden',
       }}>
-        {/* Background orbs */}
         <div style={{
           position: 'absolute', top: -100, left: '10%',
           width: 600, height: 600,
@@ -53,19 +69,12 @@ export default function Home() {
             <Link to="/browse" className="btn btn-primary" style={{ fontSize: 15, padding: '12px 28px' }}>
               Find Talent <ArrowRight size={16} />
             </Link>
-            <Link to="/post-gig" className="btn btn-outline" style={{ fontSize: 15, padding: '12px 28px' }}>
+            <Link to="/onboarding" className="btn btn-outline" style={{ fontSize: 15, padding: '12px 28px' }}>
               Start Selling
             </Link>
           </div>
 
-          {/* Stats */}
-          <div style={{
-            display: 'flex',
-            justifyContent: 'center',
-            gap: 48,
-            marginTop: 64,
-            flexWrap: 'wrap',
-          }}>
+          <div style={{ display: 'flex', justifyContent: 'center', gap: 48, marginTop: 64, flexWrap: 'wrap' }}>
             {[
               { value: '12,000+', label: 'Active Freelancers' },
               { value: '48,000+', label: 'Gigs Completed' },
@@ -96,11 +105,7 @@ export default function Home() {
             </Link>
           </div>
 
-          <div style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))',
-            gap: 12,
-          }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))', gap: 12 }}>
             {categories.map((cat) => (
               <Link
                 key={cat.id}
@@ -147,11 +152,7 @@ export default function Home() {
             </Link>
           </div>
 
-          <div style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))',
-            gap: 20,
-          }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: 20 }}>
             {featuredGigs.map((gig) => (
               <GigCard key={gig.id} gig={gig} />
             ))}
@@ -169,42 +170,12 @@ export default function Home() {
 
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 24 }}>
             {[
-              {
-                step: '01',
-                title: 'Connect Pi Wallet',
-                desc: 'Sign in with your Pi Browser and connect your Pi wallet to access the marketplace.',
-                icon: <span className="pi-symbol" style={{ fontSize: 28, color: 'var(--primary-light)' }}>π</span>,
-              },
-              {
-                step: '02',
-                title: 'Find & Hire',
-                desc: 'Browse thousands of gigs, message sellers, and place your order with escrow protection.',
-                icon: <Globe size={28} color="var(--primary-light)" />,
-              },
-              {
-                step: '03',
-                title: 'Pay in Pi',
-                desc: 'Funds held in escrow, released automatically upon delivery. No chargebacks, no disputes.',
-                icon: <Shield size={28} color="var(--primary-light)" />,
-              },
+              { step: '01', title: 'Sign in with Pi', desc: 'Use your Pi identity to access the marketplace as both a buyer and a seller.', icon: <span className="pi-symbol" style={{ fontSize: 28, color: 'var(--primary-light)' }}>π</span> },
+              { step: '02', title: 'Find & Hire', desc: 'Browse vetted gigs, message sellers, and place your order with escrow protection.', icon: <Globe size={28} color="var(--primary-light)" /> },
+              { step: '03', title: 'Pay in Pi', desc: 'Funds held in escrow, released on delivery approval. Safe for both sides.', icon: <Shield size={28} color="var(--primary-light)" /> },
             ].map((step) => (
-              <div key={step.step} style={{
-                background: 'var(--bg-card)',
-                border: '1px solid var(--border)',
-                borderRadius: 'var(--radius-lg)',
-                padding: '32px 28px',
-                position: 'relative',
-              }}>
-                <span style={{
-                  position: 'absolute',
-                  top: 20,
-                  right: 20,
-                  fontSize: 36,
-                  fontWeight: 800,
-                  color: 'rgba(108,60,225,0.12)',
-                  fontFamily: 'Space Grotesk',
-                  lineHeight: 1,
-                }}>
+              <div key={step.step} style={{ background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 'var(--radius-lg)', padding: '32px 28px', position: 'relative' }}>
+                <span style={{ position: 'absolute', top: 20, right: 20, fontSize: 36, fontWeight: 800, color: 'rgba(108,60,225,0.12)', fontFamily: 'Space Grotesk', lineHeight: 1 }}>
                   {step.step}
                 </span>
                 <div style={{ marginBottom: 16 }}>{step.icon}</div>
@@ -228,23 +199,12 @@ export default function Home() {
               <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
                 {[
                   { icon: <Zap size={18} />, title: 'Near-Instant Transactions', desc: 'Pi payments settle in seconds, not days. No waiting for bank transfers or payment processors.' },
-                  { icon: <Shield size={18} />, title: 'Built-in Escrow', desc: 'Smart contract escrow protects both buyers and sellers. Funds released only on delivery confirmation.' },
+                  { icon: <Shield size={18} />, title: 'Built-in Escrow', desc: 'Escrow protects both buyers and sellers. Funds released only on delivery confirmation.' },
                   { icon: <Globe size={18} />, title: 'Truly Global', desc: 'Pay anyone, anywhere, without currency conversion fees or international transfer restrictions.' },
                   { icon: <TrendingUp size={18} />, title: 'Low Fees', desc: 'Minimal network fees compared to credit cards or wire transfers. More Pi stays in your pocket.' },
                 ].map((item) => (
                   <div key={item.title} style={{ display: 'flex', gap: 14 }}>
-                    <div style={{
-                      width: 36,
-                      height: 36,
-                      background: 'var(--primary-glow)',
-                      border: '1px solid rgba(108,60,225,0.3)',
-                      borderRadius: 10,
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      color: 'var(--primary-light)',
-                      flexShrink: 0,
-                    }}>
+                    <div style={{ width: 36, height: 36, background: 'var(--primary-glow)', border: '1px solid rgba(108,60,225,0.3)', borderRadius: 10, display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--primary-light)', flexShrink: 0 }}>
                       {item.icon}
                     </div>
                     <div>
@@ -255,29 +215,8 @@ export default function Home() {
                 ))}
               </div>
             </div>
-            <div style={{
-              background: 'linear-gradient(135deg, rgba(108,60,225,0.15), rgba(139,92,246,0.05))',
-              border: '1px solid rgba(108,60,225,0.2)',
-              borderRadius: 'var(--radius-xl)',
-              padding: 40,
-              textAlign: 'center',
-            }}>
-              <div style={{
-                width: 100,
-                height: 100,
-                background: 'linear-gradient(135deg, #6C3CE1, #8B5CF6)',
-                borderRadius: '50%',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                margin: '0 auto 24px',
-                fontSize: 52,
-                fontFamily: 'Georgia, serif',
-                fontStyle: 'italic',
-                color: 'white',
-                fontWeight: 'bold',
-                boxShadow: '0 0 60px rgba(108,60,225,0.4)',
-              }}>π</div>
+            <div style={{ background: 'linear-gradient(135deg, rgba(108,60,225,0.15), rgba(139,92,246,0.05))', border: '1px solid rgba(108,60,225,0.2)', borderRadius: 'var(--radius-xl)', padding: 40, textAlign: 'center' }}>
+              <div style={{ width: 100, height: 100, background: 'linear-gradient(135deg, #6C3CE1, #8B5CF6)', borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 24px', fontSize: 52, fontFamily: 'Georgia, serif', fontStyle: 'italic', color: 'white', fontWeight: 'bold', boxShadow: '0 0 60px rgba(108,60,225,0.4)' }}>π</div>
               <h3 style={{ fontSize: 22, marginBottom: 8 }}>Pi Network</h3>
               <p style={{ color: 'var(--text-secondary)', fontSize: 14, marginBottom: 24 }}>
                 The world's most inclusive cryptocurrency, built for everyday people
@@ -289,11 +228,7 @@ export default function Home() {
                   { label: 'Years Active', value: '5+' },
                   { label: 'BazaarWork Gigs', value: '8,000+' },
                 ].map((stat) => (
-                  <div key={stat.label} style={{
-                    background: 'rgba(0,0,0,0.2)',
-                    borderRadius: 'var(--radius-sm)',
-                    padding: '14px 10px',
-                  }}>
+                  <div key={stat.label} style={{ background: 'rgba(0,0,0,0.2)', borderRadius: 'var(--radius-sm)', padding: '14px 10px' }}>
                     <p style={{ fontSize: 20, fontWeight: 700, color: 'var(--primary-light)' }}>{stat.value}</p>
                     <p style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>{stat.label}</p>
                   </div>
@@ -313,13 +248,8 @@ export default function Home() {
           </div>
 
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 20 }}>
-            {reviews.map((review) => (
-              <div key={review.id} style={{
-                background: 'var(--bg-card)',
-                border: '1px solid var(--border)',
-                borderRadius: 'var(--radius-lg)',
-                padding: '24px',
-              }}>
+            {TESTIMONIALS.map((review) => (
+              <div key={review.id} style={{ background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 'var(--radius-lg)', padding: '24px' }}>
                 <div style={{ display: 'flex', gap: 4, marginBottom: 14 }}>
                   {Array.from({ length: review.rating }).map((_, i) => (
                     <Star key={i} size={14} fill="var(--accent)" color="var(--accent)" />
@@ -344,21 +274,8 @@ export default function Home() {
       {/* CTA */}
       <section style={{ padding: '80px 0' }}>
         <div className="container">
-          <div style={{
-            background: 'linear-gradient(135deg, rgba(108,60,225,0.2), rgba(139,92,246,0.1))',
-            border: '1px solid rgba(108,60,225,0.3)',
-            borderRadius: 'var(--radius-xl)',
-            padding: '60px 40px',
-            textAlign: 'center',
-            position: 'relative',
-            overflow: 'hidden',
-          }}>
-            <div style={{
-              position: 'absolute', top: -80, left: '50%', transform: 'translateX(-50%)',
-              width: 400, height: 400,
-              background: 'radial-gradient(circle, rgba(108,60,225,0.15) 0%, transparent 70%)',
-              pointerEvents: 'none',
-            }} />
+          <div style={{ background: 'linear-gradient(135deg, rgba(108,60,225,0.2), rgba(139,92,246,0.1))', border: '1px solid rgba(108,60,225,0.3)', borderRadius: 'var(--radius-xl)', padding: '60px 40px', textAlign: 'center', position: 'relative', overflow: 'hidden' }}>
+            <div style={{ position: 'absolute', top: -80, left: '50%', transform: 'translateX(-50%)', width: 400, height: 400, background: 'radial-gradient(circle, rgba(108,60,225,0.15) 0%, transparent 70%)', pointerEvents: 'none' }} />
             <h2 style={{ fontSize: 36, marginBottom: 16, position: 'relative' }}>Ready to Start?</h2>
             <p style={{ color: 'var(--text-secondary)', fontSize: 16, maxWidth: 500, margin: '0 auto 32px', position: 'relative' }}>
               Join thousands of Pi pioneers already earning and hiring on BazaarWork.
@@ -367,7 +284,7 @@ export default function Home() {
               <Link to="/browse" className="btn btn-primary" style={{ fontSize: 15, padding: '12px 32px' }}>
                 Hire Talent
               </Link>
-              <Link to="/post-gig" className="btn btn-outline" style={{ fontSize: 15, padding: '12px 32px' }}>
+              <Link to="/onboarding" className="btn btn-outline" style={{ fontSize: 15, padding: '12px 32px' }}>
                 Become a Seller
               </Link>
             </div>

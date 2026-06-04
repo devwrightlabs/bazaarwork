@@ -1,11 +1,13 @@
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { Search, Bell, Menu, X } from 'lucide-react'
+import { Search, Menu, X, LogOut, LayoutDashboard } from 'lucide-react'
+import { useAuth } from '../context/AuthContext'
 
 export default function Navbar() {
   const [menuOpen, setMenuOpen] = useState(false)
   const [searchQuery, setSearchQuery] = useState('')
   const navigate = useNavigate()
+  const { user, signOut } = useAuth()
 
   const handleSearch = (e: React.FormEvent) => {
     e.preventDefault()
@@ -13,6 +15,12 @@ export default function Navbar() {
       navigate(`/browse?q=${encodeURIComponent(searchQuery.trim())}`)
       setMenuOpen(false)
     }
+  }
+
+  const handleSignOut = async () => {
+    await signOut()
+    setMenuOpen(false)
+    navigate('/')
   }
 
   const categories = ['Development', 'Design', 'Writing', 'Marketing', 'Video & Audio', 'Translation', 'Business', 'Consulting']
@@ -87,18 +95,30 @@ export default function Navbar() {
           <Link to="/browse" className="btn btn-ghost" style={{ fontSize: 14, padding: '8px 14px' }}>
             Browse
           </Link>
-          <Link to="/post-gig" className="btn btn-ghost" style={{ fontSize: 14, padding: '8px 14px' }}>
+          <Link to={user ? '/post-gig' : '/login'} className="btn btn-ghost" style={{ fontSize: 14, padding: '8px 14px' }}>
             Sell
           </Link>
-          <button className="btn btn-ghost" style={{ padding: '8px 10px' }}>
-            <Bell size={16} />
-          </button>
-          <Link to="/dashboard" className="btn btn-outline" style={{ fontSize: 14, padding: '8px 14px' }}>
-            Dashboard
-          </Link>
-          <button className="btn btn-primary" style={{ fontSize: 14 }}>
-            <span className="pi-symbol">π</span> Connect Wallet
-          </button>
+          {user ? (
+            <>
+              <Link to="/dashboard" className="btn btn-outline" style={{ fontSize: 14, padding: '8px 14px' }}>
+                <LayoutDashboard size={15} /> Dashboard
+              </Link>
+              <Link to={`/seller/${user.id}`} style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <img
+                  src={user.avatar}
+                  alt={user.displayName}
+                  style={{ width: 34, height: 34, borderRadius: '50%', border: '2px solid var(--primary)' }}
+                />
+              </Link>
+              <button className="btn btn-ghost" style={{ padding: '8px 10px' }} onClick={handleSignOut} aria-label="Sign out">
+                <LogOut size={16} />
+              </button>
+            </>
+          ) : (
+            <Link to="/login" className="btn btn-primary" style={{ fontSize: 14 }}>
+              <span className="pi-symbol">π</span> Sign In
+            </Link>
+          )}
         </div>
 
         {/* Mobile menu toggle */}
@@ -150,15 +170,23 @@ export default function Navbar() {
           <Link to="/browse" className="btn btn-ghost" style={{ justifyContent: 'flex-start', fontSize: 14 }} onClick={() => setMenuOpen(false)}>
             Browse Gigs
           </Link>
-          <Link to="/post-gig" className="btn btn-ghost" style={{ justifyContent: 'flex-start', fontSize: 14 }} onClick={() => setMenuOpen(false)}>
+          <Link to={user ? '/post-gig' : '/login'} className="btn btn-ghost" style={{ justifyContent: 'flex-start', fontSize: 14 }} onClick={() => setMenuOpen(false)}>
             Sell a Service
           </Link>
-          <Link to="/dashboard" className="btn btn-outline" style={{ justifyContent: 'center', fontSize: 14 }} onClick={() => setMenuOpen(false)}>
-            Dashboard
-          </Link>
-          <button className="btn btn-primary" style={{ justifyContent: 'center', fontSize: 14 }} onClick={() => setMenuOpen(false)}>
-            <span className="pi-symbol">π</span> Connect Wallet
-          </button>
+          {user ? (
+            <>
+              <Link to="/dashboard" className="btn btn-outline" style={{ justifyContent: 'center', fontSize: 14 }} onClick={() => setMenuOpen(false)}>
+                Dashboard
+              </Link>
+              <button className="btn btn-primary" style={{ justifyContent: 'center', fontSize: 14 }} onClick={handleSignOut}>
+                <LogOut size={15} /> Sign Out
+              </button>
+            </>
+          ) : (
+            <Link to="/login" className="btn btn-primary" style={{ justifyContent: 'center', fontSize: 14 }} onClick={() => setMenuOpen(false)}>
+              <span className="pi-symbol">π</span> Sign In
+            </Link>
+          )}
         </div>
       )}
 

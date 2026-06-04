@@ -1,74 +1,85 @@
-import { useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { TrendingUp, ShoppingBag, Star, Clock, Plus, Eye, Edit2, MoreHorizontal } from 'lucide-react'
-import { gigs } from '../data/mock'
+import { TrendingUp, ShoppingBag, Star, Clock, Plus, Eye, ArrowRight, Briefcase } from 'lucide-react'
+import { useAuth } from '../context/AuthContext'
+import { api } from '../lib/api'
+import { statusColors, statusLabels, formatDate } from '../lib/orderStatus'
+import type { Gig, Order } from '../types'
 
-type Tab = 'overview' | 'orders' | 'gigs' | 'earnings'
-
-const mockOrders = [
-  { id: 'o1', gig: gigs[0], status: 'in_progress', price: 90, buyer: 'Lucas M.', date: 'Jun 1, 2024' },
-  { id: 'o2', gig: gigs[1], status: 'delivered', price: 54, buyer: 'Yuki T.', date: 'May 28, 2024' },
-  { id: 'o3', gig: gigs[3], status: 'completed', price: 15, buyer: 'Carlos B.', date: 'May 20, 2024' },
-]
-
-const statusColors: Record<string, string> = {
-  in_progress: 'var(--accent)',
-  delivered: 'var(--primary-light)',
-  completed: 'var(--success)',
-  pending: 'var(--text-muted)',
-  cancelled: 'var(--error)',
-}
-
-const statusLabels: Record<string, string> = {
-  in_progress: 'In Progress',
-  delivered: 'Delivered',
-  completed: 'Completed',
-  pending: 'Pending',
-  cancelled: 'Cancelled',
-}
+type Tab = 'overview' | 'buying' | 'selling' | 'gigs'
 
 export default function Dashboard() {
+  const { user } = useAuth()
   const [tab, setTab] = useState<Tab>('overview')
+  const [asBuyer, setAsBuyer] = useState<Order[]>([])
+  const [asSeller, setAsSeller] = useState<Order[]>([])
+  const [myGigs, setMyGigs] = useState<Gig[]>([])
+  const [loading, setLoading] = useState(true)
 
-  const totalEarned = mockOrders.filter(o => o.status === 'completed').reduce((sum, o) => sum + o.price, 0)
-  const activeOrders = mockOrders.filter(o => o.status === 'in_progress').length
-  const avgRating = 4.85
+  const isApprovedSeller = user?.freelancerStatus === 'approved'
+
+  useEffect(() => {
+    Promise.all([
+      api.orders().then((res) => { setAsBuyer(res.asBuyer); setAsSeller(res.asSeller) }).catch(() => {}),
+      isApprovedSeller ? api.myGigs().then(setMyGigs).catch(() => {}) : Promise.resolve(),
+    ]).finally(() => setLoading(false))
+  }, [isApprovedSeller])
+
+  const totalEarned = useMemo(
+    () => asSeller.filter((o) => o.status === 'completed').reduce((sum, o) => sum + o.amountPi, 0),
+    [asSeller],
+  )
+  const activeOrders = useMemo(
+    () => asSeller.filter((o) => ['funded', 'in_progress', 'delivered'].includes(o.status)).length,
+    [asSeller],
+  )
+  const pendingReview = useMemo(
+    () => [...asBuyer, ...asSeller].filter((o) => o.status === 'completed').length,
+    [asBuyer, asSeller],
+  )
 
   return (
     <div className="container" style={{ paddingTop: 32, paddingBottom: 32 }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 32, gap: 16, flexWrap: 'wrap' }}>
         <div>
           <h1 style={{ fontSize: 26, marginBottom: 4 }}>My Dashboard</h1>
-          <p style={{ color: 'var(--text-secondary)', fontSize: 14 }}>Manage your orders, gigs, and earnings</p>
+          <p style={{ color: 'var(--text-secondary)', fontSize: 14 }}>Welcome back, {user?.displayName}</p>
         </div>
-        <Link to="/post-gig" className="btn btn-primary">
-          <Plus size={16} /> Create New Gig
-        </Link>
+        {isApprovedSeller ? (
+          <Link to="/post-gig" className="btn btn-primary">
+            <Plus size={16} /> Create New Gig
+          </Link>
+        ) : (
+          <Link to="/onboarding" className="btn btn-primary">
+            <Briefcase size={16} /> Become a Seller
+          </Link>
+        )}
       </div>
 
-      {/* Stats */}
+      {!isApprovedSeller && (
+        <div style={{ background: 'linear-gradient(135deg, rgba(108,60,225,0.15), rgba(139,92,246,0.05))', border: '1px solid rgba(108,60,225,0.3)', borderRadius: 'var(--radius-lg)', padding: 20, marginBottom: 28, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 16, flexWrap: 'wrap' }}>
+          <div>
+            <p style={{ fontWeight: 600, marginBottom: 4 }}>Start earning Pi as a freelancer</p>
+            <p style={{ color: 'var(--text-secondary)', fontSize: 13 }}>Complete your seller profile and pass vetting to publish gigs.</p>
+          </div>
+          <Link to="/onboarding" className="btn btn-outline" style={{ whiteSpace: 'nowrap' }}>
+            Get Verified <ArrowRight size={15} />
+          </Link>
+        </div>
+      )}
+
       <div className="grid-stats-4" style={{ marginBottom: 32 }}>
         {[
-          { label: 'Total Earned', value: `π ${totalEarned}`, icon: <TrendingUp size={20} color="var(--success)" />, change: '+12%' },
-          { label: 'Active Orders', value: activeOrders, icon: <ShoppingBag size={20} color="var(--primary-light)" />, change: '' },
-          { label: 'Avg Rating', value: `${avgRating} ★`, icon: <Star size={20} color="var(--accent)" fill="var(--accent)" />, change: '' },
-          { label: 'Pending Review', value: '2', icon: <Clock size={20} color="var(--warning)" />, change: '' },
-        ].map(stat => (
-          <div key={stat.label} style={{
-            background: 'var(--bg-card)',
-            border: '1px solid var(--border)',
-            borderRadius: 'var(--radius-md)',
-            padding: '20px',
-          }}>
+          { label: 'Total Earned', value: `π ${totalEarned}`, icon: <TrendingUp size={20} color="var(--success)" /> },
+          { label: 'Active Orders', value: activeOrders, icon: <ShoppingBag size={20} color="var(--primary-light)" /> },
+          { label: 'Seller Rating', value: user ? `${user.sellerRating.toFixed(1)} ★` : '—', icon: <Star size={20} color="var(--accent)" fill="var(--accent)" /> },
+          { label: 'To Review', value: pendingReview, icon: <Clock size={20} color="var(--warning)" /> },
+        ].map((stat) => (
+          <div key={stat.label} style={{ background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 'var(--radius-md)', padding: '20px' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 10 }}>
               <div style={{ width: 40, height: 40, background: 'rgba(255,255,255,0.05)', borderRadius: 10, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                 {stat.icon}
               </div>
-              {stat.change && (
-                <span style={{ fontSize: 12, color: 'var(--success)', background: 'rgba(16,185,129,0.1)', padding: '2px 8px', borderRadius: 999 }}>
-                  {stat.change}
-                </span>
-              )}
             </div>
             <p style={{ fontSize: 24, fontWeight: 700, marginBottom: 4, fontFamily: 'Space Grotesk' }}>{stat.value}</p>
             <p style={{ fontSize: 13, color: 'var(--text-muted)' }}>{stat.label}</p>
@@ -76,187 +87,129 @@ export default function Dashboard() {
         ))}
       </div>
 
-      {/* Tabs */}
       <div className="scroll-row" style={{ display: 'flex', gap: 4, borderBottom: '1px solid var(--border)', marginBottom: 28 }}>
-        {(['overview', 'orders', 'gigs', 'earnings'] as Tab[]).map(t => (
-          <button
-            key={t}
-            onClick={() => setTab(t)}
-            style={{
-              padding: '10px 20px',
-              fontSize: 14,
-              fontWeight: 500,
-              background: 'none',
-              border: 'none',
-              borderBottom: tab === t ? '2px solid var(--primary)' : '2px solid transparent',
-              color: tab === t ? 'var(--primary-light)' : 'var(--text-secondary)',
-              cursor: 'pointer',
-              textTransform: 'capitalize',
-              transition: 'all 0.2s',
-              whiteSpace: 'nowrap',
-              flexShrink: 0,
-            }}
-          >
-            {t}
+        {([
+          ['overview', 'Overview'],
+          ['buying', 'My Purchases'],
+          ['selling', 'Sales'],
+          ['gigs', 'My Gigs'],
+        ] as [Tab, string][]).map(([t, label]) => (
+          <button key={t} onClick={() => setTab(t)} style={{ padding: '10px 20px', fontSize: 14, fontWeight: 500, background: 'none', border: 'none', borderBottom: tab === t ? '2px solid var(--primary)' : '2px solid transparent', color: tab === t ? 'var(--primary-light)' : 'var(--text-secondary)', cursor: 'pointer', transition: 'all 0.2s', whiteSpace: 'nowrap', flexShrink: 0 }}>
+            {label}
           </button>
         ))}
       </div>
 
-      {/* Tab content */}
-      {(tab === 'overview' || tab === 'orders') && (
-        <div>
-          <h2 style={{ fontSize: 18, marginBottom: 16 }}>Recent Orders</h2>
-          <div className="table-wrap" style={{
-            background: 'var(--bg-card)',
-            border: '1px solid var(--border)',
-            borderRadius: 'var(--radius-md)',
-          }}>
-            <table className="data-table">
-              <thead>
-                <tr style={{ borderBottom: '1px solid var(--border)' }}>
-                  {['Gig', 'Buyer', 'Status', 'Price', 'Date', ''].map(h => (
-                    <th key={h} style={{ padding: '12px 16px', textAlign: 'left', fontSize: 12, color: 'var(--text-muted)', fontWeight: 600 }}>
-                      {h}
-                    </th>
+      {loading ? (
+        <p style={{ color: 'var(--text-muted)', textAlign: 'center', padding: '40px 0' }}>Loading...</p>
+      ) : (
+        <>
+          {(tab === 'overview' || tab === 'buying') && (
+            <OrderTable title="Orders You Placed" orders={asBuyer} counterpartyLabel="Seller" counterpartyKey="seller" emptyText="You haven't placed any orders yet." />
+          )}
+          {(tab === 'overview' || tab === 'selling') && (
+            <div style={{ marginTop: tab === 'overview' ? 32 : 0 }}>
+              <OrderTable title="Orders You Received" orders={asSeller} counterpartyLabel="Buyer" counterpartyKey="buyer" emptyText="No sales yet. Create a gig to start earning." />
+            </div>
+          )}
+
+          {tab === 'gigs' && (
+            <div>
+              <h2 style={{ fontSize: 18, marginBottom: 16 }}>My Gigs</h2>
+              {myGigs.length === 0 ? (
+                <div style={{ textAlign: 'center', padding: '48px 20px', background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 'var(--radius-md)' }}>
+                  <p style={{ color: 'var(--text-secondary)', marginBottom: 16 }}>
+                    {isApprovedSeller ? "You haven't created any gigs yet." : 'Become a verified seller to create gigs.'}
+                  </p>
+                  <Link to={isApprovedSeller ? '/post-gig' : '/onboarding'} className="btn btn-primary">
+                    {isApprovedSeller ? 'Create a Gig' : 'Get Verified'}
+                  </Link>
+                </div>
+              ) : (
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(300px, 1fr))', gap: 16 }}>
+                  {myGigs.map((gig) => (
+                    <div key={gig.id} style={{ background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 'var(--radius-md)', overflow: 'hidden' }}>
+                      <img src={gig.image} alt={gig.title} style={{ width: '100%', height: 140, objectFit: 'cover' }} />
+                      <div style={{ padding: '14px' }}>
+                        <p style={{ fontSize: 14, fontWeight: 500, marginBottom: 8, lineHeight: 1.4 }}>{gig.title}</p>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 13, color: 'var(--accent)' }}>
+                            <Star size={12} fill="var(--accent)" />
+                            {gig.rating.toFixed(1)}
+                            <span style={{ color: 'var(--text-muted)' }}>({gig.reviewCount})</span>
+                          </div>
+                          <span style={{ fontSize: 15, fontWeight: 700, color: 'var(--primary-light)' }}>
+                            <span className="pi-symbol">π</span> {gig.packages.basic.price}
+                          </span>
+                        </div>
+                        <Link to={`/gig/${gig.id}`} className="btn btn-ghost" style={{ width: '100%', justifyContent: 'center', padding: '7px', fontSize: 13, marginTop: 12 }}>
+                          <Eye size={13} /> View Gig
+                        </Link>
+                      </div>
+                    </div>
                   ))}
-                </tr>
-              </thead>
-              <tbody>
-                {mockOrders.map(order => (
+                </div>
+              )}
+            </div>
+          )}
+        </>
+      )}
+    </div>
+  )
+}
+
+function OrderTable({ title, orders, counterpartyLabel, counterpartyKey, emptyText }: {
+  title: string
+  orders: Order[]
+  counterpartyLabel: string
+  counterpartyKey: 'buyer' | 'seller'
+  emptyText: string
+}) {
+  return (
+    <div>
+      <h2 style={{ fontSize: 18, marginBottom: 16 }}>{title}</h2>
+      {orders.length === 0 ? (
+        <div style={{ padding: '32px 20px', background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 'var(--radius-md)', color: 'var(--text-muted)', fontSize: 14 }}>
+          {emptyText}
+        </div>
+      ) : (
+        <div className="table-wrap" style={{ background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 'var(--radius-md)' }}>
+          <table className="data-table">
+            <thead>
+              <tr style={{ borderBottom: '1px solid var(--border)' }}>
+                {['Order', counterpartyLabel, 'Status', 'Amount', 'Date', ''].map((h) => (
+                  <th key={h} style={{ padding: '12px 16px', textAlign: 'left', fontSize: 12, color: 'var(--text-muted)', fontWeight: 600 }}>{h}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {orders.map((order) => {
+                const cp = order[counterpartyKey]
+                return (
                   <tr key={order.id} style={{ borderBottom: '1px solid rgba(255,255,255,0.04)' }}>
                     <td style={{ padding: '14px 16px' }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                        <img src={order.gig.image} alt="" style={{ width: 40, height: 32, borderRadius: 6, objectFit: 'cover' }} />
-                        <span style={{ fontSize: 13, maxWidth: 200, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                          {order.gig.title}
-                        </span>
-                      </div>
+                      <span style={{ fontSize: 13, display: 'block', maxWidth: 220, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{order.title}</span>
                     </td>
-                    <td style={{ padding: '14px 16px', fontSize: 13, color: 'var(--text-secondary)' }}>{order.buyer}</td>
+                    <td style={{ padding: '14px 16px', fontSize: 13, color: 'var(--text-secondary)' }}>{cp?.displayName ?? '—'}</td>
                     <td style={{ padding: '14px 16px' }}>
-                      <span style={{
-                        fontSize: 12,
-                        padding: '3px 10px',
-                        borderRadius: 999,
-                        color: statusColors[order.status],
-                        background: `${statusColors[order.status]}18`,
-                      }}>
+                      <span style={{ fontSize: 12, padding: '3px 10px', borderRadius: 999, color: statusColors[order.status], background: `${statusColors[order.status]}18` }}>
                         {statusLabels[order.status]}
                       </span>
                     </td>
                     <td style={{ padding: '14px 16px', fontSize: 14, fontWeight: 600, color: 'var(--primary-light)' }}>
-                      <span className="pi-symbol">π</span> {order.price}
+                      <span className="pi-symbol">π</span> {order.amountPi}
                     </td>
-                    <td style={{ padding: '14px 16px', fontSize: 13, color: 'var(--text-muted)' }}>{order.date}</td>
+                    <td style={{ padding: '14px 16px', fontSize: 13, color: 'var(--text-muted)' }}>{formatDate(order.createdAt)}</td>
                     <td style={{ padding: '14px 16px' }}>
-                      <button className="btn btn-ghost" style={{ padding: '6px 8px' }}><MoreHorizontal size={15} /></button>
+                      <Link to={`/order/${order.id}`} className="btn btn-ghost" style={{ padding: '6px 12px', fontSize: 13 }}>
+                        Open
+                      </Link>
                     </td>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      )}
-
-      {tab === 'gigs' && (
-        <div>
-          <h2 style={{ fontSize: 18, marginBottom: 16 }}>My Gigs</h2>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(300px, 1fr))', gap: 16 }}>
-            {gigs.slice(0, 4).map(gig => (
-              <div key={gig.id} style={{
-                background: 'var(--bg-card)',
-                border: '1px solid var(--border)',
-                borderRadius: 'var(--radius-md)',
-                overflow: 'hidden',
-              }}>
-                <img src={gig.image} alt={gig.title} style={{ width: '100%', height: 140, objectFit: 'cover' }} />
-                <div style={{ padding: '14px' }}>
-                  <p style={{ fontSize: 14, fontWeight: 500, marginBottom: 8, lineHeight: 1.4 }}>{gig.title}</p>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 13, color: 'var(--accent)' }}>
-                      <Star size={12} fill="var(--accent)" />
-                      {gig.rating.toFixed(1)}
-                      <span style={{ color: 'var(--text-muted)' }}>({gig.reviewCount})</span>
-                    </div>
-                    <span style={{ fontSize: 15, fontWeight: 700, color: 'var(--primary-light)' }}>
-                      <span className="pi-symbol">π</span> {gig.price}
-                    </span>
-                  </div>
-                  <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
-                    <Link to={`/gig/${gig.id}`} className="btn btn-ghost" style={{ flex: 1, justifyContent: 'center', padding: '7px', fontSize: 13 }}>
-                      <Eye size={13} /> Preview
-                    </Link>
-                    <button className="btn btn-outline" style={{ flex: 1, justifyContent: 'center', padding: '7px', fontSize: 13 }}>
-                      <Edit2 size={13} /> Edit
-                    </button>
-                  </div>
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {tab === 'earnings' && (
-        <div>
-          <h2 style={{ fontSize: 18, marginBottom: 16 }}>Earnings Overview</h2>
-          <div className="grid-earnings-2">
-            <div style={{
-              background: 'var(--bg-card)',
-              border: '1px solid var(--border)',
-              borderRadius: 'var(--radius-md)',
-              padding: 24,
-            }}>
-              <p style={{ color: 'var(--text-muted)', fontSize: 13, marginBottom: 8 }}>Total Lifetime Earnings</p>
-              <p style={{ fontSize: 36, fontWeight: 700, color: 'var(--primary-light)', fontFamily: 'Space Grotesk' }}>
-                <span className="pi-symbol">π</span> 2,847
-              </p>
-              <p style={{ color: 'var(--success)', fontSize: 13, marginTop: 8 }}>+18% from last month</p>
-            </div>
-            <div style={{
-              background: 'var(--bg-card)',
-              border: '1px solid var(--border)',
-              borderRadius: 'var(--radius-md)',
-              padding: 24,
-            }}>
-              <p style={{ color: 'var(--text-muted)', fontSize: 13, marginBottom: 8 }}>Available to Withdraw</p>
-              <p style={{ fontSize: 36, fontWeight: 700, color: 'var(--success)', fontFamily: 'Space Grotesk' }}>
-                <span className="pi-symbol">π</span> 342
-              </p>
-              <button className="btn btn-primary" style={{ marginTop: 12, fontSize: 13 }}>
-                Withdraw to Pi Wallet
-              </button>
-            </div>
-          </div>
-
-          <div style={{
-            marginTop: 24,
-            background: 'var(--bg-card)',
-            border: '1px solid var(--border)',
-            borderRadius: 'var(--radius-md)',
-            padding: 24,
-          }}>
-            <h3 style={{ fontSize: 16, marginBottom: 20 }}>Monthly Breakdown</h3>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-              {[
-                { month: 'June 2024', amount: 342, orders: 8 },
-                { month: 'May 2024', amount: 890, orders: 21 },
-                { month: 'April 2024', amount: 640, orders: 15 },
-                { month: 'March 2024', amount: 975, orders: 24 },
-              ].map(row => (
-                <div key={row.month} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '12px 0', borderBottom: '1px solid rgba(255,255,255,0.04)' }}>
-                  <div>
-                    <p style={{ fontSize: 14, fontWeight: 500 }}>{row.month}</p>
-                    <p style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>{row.orders} orders</p>
-                  </div>
-                  <p style={{ fontSize: 16, fontWeight: 700, color: 'var(--primary-light)' }}>
-                    <span className="pi-symbol">π</span> {row.amount}
-                  </p>
-                </div>
-              ))}
-            </div>
-          </div>
+                )
+              })}
+            </tbody>
+          </table>
         </div>
       )}
     </div>

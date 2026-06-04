@@ -14,6 +14,8 @@ const levelColors: Record<string, string> = {
 }
 
 export default function GigCard({ gig }: Props) {
+  const fromPrice = gig.packages.basic.price
+
   return (
     <Link to={`/gig/${gig.id}`} style={{ display: 'block' }}>
       <div className="card" style={{ cursor: 'pointer' }}>
@@ -61,18 +63,18 @@ export default function GigCard({ gig }: Props) {
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <img
               src={gig.seller.avatar}
-              alt={gig.seller.name}
+              alt={gig.seller.displayName}
               style={{ width: 28, height: 28, borderRadius: '50%', background: 'var(--bg-hover)' }}
             />
             <div style={{ flex: 1, minWidth: 0 }}>
-              <span style={{ fontSize: 13, fontWeight: 500 }}>{gig.seller.name}</span>
+              <span style={{ fontSize: 13, fontWeight: 500 }}>{gig.seller.displayName}</span>
               <span
                 className="badge"
                 style={{
                   marginLeft: 6,
                   fontSize: 11,
                   padding: '1px 6px',
-                  color: levelColors[gig.seller.level],
+                  color: levelColors[gig.seller.level] ?? 'var(--text-secondary)',
                   background: 'rgba(255,255,255,0.05)',
                   border: '1px solid rgba(255,255,255,0.08)',
                 }}
@@ -121,7 +123,7 @@ export default function GigCard({ gig }: Props) {
           <div style={{ textAlign: 'right' }}>
             <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>From </span>
             <span style={{ fontSize: 16, fontWeight: 700, color: 'var(--primary-light)' }}>
-              <span className="pi-symbol">π</span> {gig.price}
+              <span className="pi-symbol">π</span> {fromPrice}
             </span>
           </div>
         </div>
