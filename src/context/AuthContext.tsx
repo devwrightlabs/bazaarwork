@@ -9,7 +9,7 @@ interface AuthContextValue {
   piMode: PiMode
   signIn: (mockUsername?: string) => Promise<SessionUser>
   signOut: () => Promise<void>
-  refresh: () => Promise<void>
+  refresh: () => Promise<SessionUser | null>
   setUser: (user: SessionUser) => void
 }
 
@@ -25,14 +25,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const res = await api.me()
       setUserState(res.user)
       setPiMode(res.piMode)
+      return res.user
     } catch {
       setUserState(null)
+      return null
     }
   }, [])
-
-  useEffect(() => {
-    refresh().finally(() => setLoading(false))
-  }, [refresh])
 
   const signIn = useCallback(async (mockUsername?: string) => {
     const payload = await getLoginPayload(mockUsername)
@@ -41,6 +39,27 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setPiMode(res.piMode)
     return res.user
   }, [])
+
+  useEffect(() => {
+    let cancelled = false
+    ;(async () => {
+      const existing = await refresh()
+      // In live mode, automatically prompt Pi authentication on load when there is
+      // no active session. Failures are swallowed so the user can retry with the
+      // manual "Sign in with Pi" button.
+      if (!cancelled && !existing && PI_MODE === 'live') {
+        try {
+          await signIn()
+        } catch {
+          /* user can trigger sign-in manually */
+        }
+      }
+      if (!cancelled) setLoading(false)
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [refresh, signIn])
 
   const signOut = useCallback(async () => {
     await api.logout()

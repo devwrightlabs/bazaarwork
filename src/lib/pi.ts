@@ -21,7 +21,7 @@ interface PiPaymentCallbacks {
 }
 
 interface PiSDK {
-  init: (config: { version: string; sandbox?: boolean }) => void
+  init: (config: { version: string; sandbox?: boolean }) => Promise<void> | void
   authenticate: (
     scopes: string[],
     onIncompletePaymentFound: (payment: unknown) => void,
@@ -52,8 +52,9 @@ export async function getLoginPayload(mockUsername?: string): Promise<Record<str
     return { username: mockUsername ?? '' }
   }
   const Pi = getPi()
-  Pi.init({ version: '2.0' })
-  const auth = await Pi.authenticate(['username', 'payments'], () => {})
+  // Pi.init resolves a Promise once the SDK is fully ready; await it before authenticating.
+  await Promise.resolve(Pi.init({ version: '2.0' }))
+  const auth = await Pi.authenticate(['username'], () => {})
   return { accessToken: auth.accessToken }
 }
 
@@ -73,6 +74,10 @@ export async function fundEscrowPayment(args: {
     return
   }
   const Pi = getPi()
+  // Sign-in uses the 'username' scope only; payment capability requires separate
+  // 'payments' consent, so request it here right before creating the U2A payment.
+  await Promise.resolve(Pi.init({ version: '2.0' }))
+  await Pi.authenticate(['payments'], () => {})
   await new Promise<void>((resolve, reject) => {
     Pi.createPayment(
       {
