@@ -1,13 +1,22 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { Search, Menu, X, LogOut, LayoutDashboard } from 'lucide-react'
+import { Search, Menu, X, LogOut, LayoutDashboard, ChevronDown, Briefcase, User } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
+
+/** Masks a Pi UID like a credit card: first 4 + ••••• + last 4. */
+function maskPiUid(piUid: string): string {
+  const clean = piUid.startsWith('mock_') ? piUid.slice(5) : piUid
+  if (clean.length <= 8) return `π${clean}`
+  return `π${clean.slice(0, 4)}•••••${clean.slice(-4)}`
+}
 
 export default function Navbar() {
   const [menuOpen, setMenuOpen] = useState(false)
+  const [dropdownOpen, setDropdownOpen] = useState(false)
   const [searchQuery, setSearchQuery] = useState('')
   const navigate = useNavigate()
   const { user, signOut } = useAuth()
+  const dropdownRef = useRef<HTMLDivElement>(null)
 
   const handleSearch = (e: React.FormEvent) => {
     e.preventDefault()
@@ -20,8 +29,20 @@ export default function Navbar() {
   const handleSignOut = async () => {
     await signOut()
     setMenuOpen(false)
+    setDropdownOpen(false)
     navigate('/')
   }
+
+  // Close dropdown when clicking outside
+  useEffect(() => {
+    const handle = (e: MouseEvent) => {
+      if (dropdownRef.current && !dropdownRef.current.contains(e.target as Node)) {
+        setDropdownOpen(false)
+      }
+    }
+    document.addEventListener('mousedown', handle)
+    return () => document.removeEventListener('mousedown', handle)
+  }, [])
 
   const categories = ['Development', 'Design', 'Writing', 'Marketing', 'Video & Audio', 'Translation', 'Business', 'Consulting']
 
@@ -98,22 +119,134 @@ export default function Navbar() {
           <Link to={user ? '/post-gig' : '/login'} className="btn btn-ghost" style={{ fontSize: 14, padding: '8px 14px' }}>
             Sell
           </Link>
+
           {user ? (
-            <>
-              <Link to="/dashboard" className="btn btn-outline" style={{ fontSize: 14, padding: '8px 14px' }}>
-                <LayoutDashboard size={15} /> Dashboard
-              </Link>
-              <Link to={`/seller/${user.id}`} style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <div ref={dropdownRef} style={{ position: 'relative' }}>
+              {/* Avatar trigger */}
+              <button
+                onClick={() => setDropdownOpen(!dropdownOpen)}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 8,
+                  background: dropdownOpen ? 'rgba(108,60,225,0.15)' : 'transparent',
+                  border: '1px solid ' + (dropdownOpen ? 'var(--primary)' : 'var(--border)'),
+                  borderRadius: 'var(--radius-sm)',
+                  padding: '5px 10px 5px 5px',
+                  cursor: 'pointer',
+                  transition: 'all 0.15s',
+                }}
+              >
                 <img
                   src={user.avatar}
                   alt={user.displayName}
-                  style={{ width: 34, height: 34, borderRadius: '50%', border: '2px solid var(--primary)' }}
+                  style={{ width: 28, height: 28, borderRadius: '50%', border: '2px solid var(--primary)' }}
                 />
-              </Link>
-              <button className="btn btn-ghost" style={{ padding: '8px 10px' }} onClick={handleSignOut} aria-label="Sign out">
-                <LogOut size={16} />
+                <span style={{ fontSize: 13, color: 'var(--text-primary)', fontWeight: 500, maxWidth: 90, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  {user.username}
+                </span>
+                <ChevronDown size={13} color="var(--text-muted)" style={{ transform: dropdownOpen ? 'rotate(180deg)' : 'none', transition: 'transform 0.2s' }} />
               </button>
-            </>
+
+              {/* Dropdown */}
+              {dropdownOpen && (
+                <div style={{
+                  position: 'absolute',
+                  top: 'calc(100% + 8px)',
+                  right: 0,
+                  width: 260,
+                  background: 'var(--bg-card)',
+                  border: '1px solid var(--border)',
+                  borderRadius: 'var(--radius-md)',
+                  boxShadow: '0 12px 40px rgba(0,0,0,0.5)',
+                  zIndex: 200,
+                  overflow: 'hidden',
+                }}>
+                  {/* Identity card */}
+                  <div style={{ padding: '16px', borderBottom: '1px solid var(--border)', background: 'linear-gradient(135deg, rgba(108,60,225,0.12), rgba(139,92,246,0.04))' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 12 }}>
+                      <img src={user.avatar} alt={user.displayName} style={{ width: 44, height: 44, borderRadius: '50%', border: '2px solid var(--primary)' }} />
+                      <div style={{ minWidth: 0 }}>
+                        <p style={{ fontWeight: 600, fontSize: 14, marginBottom: 2, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{user.displayName}</p>
+                        <p style={{ fontSize: 12, color: 'var(--text-secondary)' }}>@{user.username}</p>
+                      </div>
+                    </div>
+                    {/* Masked Pi ID — styled like a payment card chip */}
+                    <div style={{
+                      background: 'linear-gradient(135deg, rgba(108,60,225,0.3), rgba(139,92,246,0.15))',
+                      border: '1px solid rgba(108,60,225,0.4)',
+                      borderRadius: 8,
+                      padding: '8px 12px',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                    }}>
+                      <div>
+                        <p style={{ fontSize: 10, color: 'var(--text-muted)', marginBottom: 3, textTransform: 'uppercase', letterSpacing: '0.06em' }}>Pi Identity</p>
+                        <p style={{ fontSize: 13, fontFamily: 'monospace', color: 'var(--primary-light)', fontWeight: 600, letterSpacing: '0.04em' }}>
+                          {maskPiUid(user.piUid)}
+                        </p>
+                      </div>
+                      <div style={{
+                        width: 28,
+                        height: 28,
+                        background: 'linear-gradient(135deg, #6C3CE1, #8B5CF6)',
+                        borderRadius: '50%',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        fontSize: 14,
+                        fontFamily: 'Georgia, serif',
+                        fontStyle: 'italic',
+                        color: 'white',
+                      }}>π</div>
+                    </div>
+                  </div>
+
+                  {/* Nav items */}
+                  <div style={{ padding: '6px' }}>
+                    <Link
+                      to="/dashboard"
+                      onClick={() => setDropdownOpen(false)}
+                      style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 12px', borderRadius: 'var(--radius-sm)', color: 'var(--text-primary)', fontSize: 13, transition: 'background 0.15s' }}
+                      onMouseEnter={(e) => (e.currentTarget.style.background = 'rgba(255,255,255,0.05)')}
+                      onMouseLeave={(e) => (e.currentTarget.style.background = 'none')}
+                    >
+                      <LayoutDashboard size={15} color="var(--primary-light)" /> Dashboard
+                    </Link>
+                    <Link
+                      to={`/seller/${user.id}`}
+                      onClick={() => setDropdownOpen(false)}
+                      style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 12px', borderRadius: 'var(--radius-sm)', color: 'var(--text-primary)', fontSize: 13, transition: 'background 0.15s' }}
+                      onMouseEnter={(e) => (e.currentTarget.style.background = 'rgba(255,255,255,0.05)')}
+                      onMouseLeave={(e) => (e.currentTarget.style.background = 'none')}
+                    >
+                      <User size={15} color="var(--text-muted)" /> My Profile
+                    </Link>
+                    {!user.isFreelancer && (
+                      <Link
+                        to="/onboarding"
+                        onClick={() => setDropdownOpen(false)}
+                        style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 12px', borderRadius: 'var(--radius-sm)', color: 'var(--text-primary)', fontSize: 13, transition: 'background 0.15s' }}
+                        onMouseEnter={(e) => (e.currentTarget.style.background = 'rgba(255,255,255,0.05)')}
+                        onMouseLeave={(e) => (e.currentTarget.style.background = 'none')}
+                      >
+                        <Briefcase size={15} color="var(--accent)" /> Become a Seller
+                      </Link>
+                    )}
+                    <div style={{ borderTop: '1px solid var(--border)', margin: '6px 0' }} />
+                    <button
+                      onClick={handleSignOut}
+                      style={{ width: '100%', display: 'flex', alignItems: 'center', gap: 10, padding: '10px 12px', borderRadius: 'var(--radius-sm)', color: 'var(--error)', fontSize: 13, background: 'none', border: 'none', cursor: 'pointer', transition: 'background 0.15s', textAlign: 'left' }}
+                      onMouseEnter={(e) => (e.currentTarget.style.background = 'rgba(239,68,68,0.08)')}
+                      onMouseLeave={(e) => (e.currentTarget.style.background = 'none')}
+                    >
+                      <LogOut size={15} /> Sign Out
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
           ) : (
             <Link to="/login" className="btn btn-primary" style={{ fontSize: 14 }}>
               <span className="pi-symbol">π</span> Sign In
@@ -175,8 +308,21 @@ export default function Navbar() {
           </Link>
           {user ? (
             <>
+              {/* Mobile identity chip */}
+              <div style={{ padding: '10px 0', borderBottom: '1px solid var(--border)', marginBottom: 4 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 8 }}>
+                  <img src={user.avatar} alt={user.displayName} style={{ width: 36, height: 36, borderRadius: '50%', border: '2px solid var(--primary)' }} />
+                  <div>
+                    <p style={{ fontSize: 13, fontWeight: 600 }}>{user.displayName}</p>
+                    <p style={{ fontSize: 11, color: 'var(--text-muted)', fontFamily: 'monospace' }}>{maskPiUid(user.piUid)}</p>
+                  </div>
+                </div>
+              </div>
               <Link to="/dashboard" className="btn btn-outline" style={{ justifyContent: 'center', fontSize: 14 }} onClick={() => setMenuOpen(false)}>
                 Dashboard
+              </Link>
+              <Link to={`/seller/${user.id}`} className="btn btn-ghost" style={{ justifyContent: 'center', fontSize: 14 }} onClick={() => setMenuOpen(false)}>
+                My Profile
               </Link>
               <button className="btn btn-primary" style={{ justifyContent: 'center', fontSize: 14 }} onClick={handleSignOut}>
                 <LogOut size={15} /> Sign Out
@@ -184,7 +330,7 @@ export default function Navbar() {
             </>
           ) : (
             <Link to="/login" className="btn btn-primary" style={{ justifyContent: 'center', fontSize: 14 }} onClick={() => setMenuOpen(false)}>
-              <span className="pi-symbol">π</span> Sign In
+              <span className="pi-symbol">π</span> Sign In with Pi
             </Link>
           )}
         </div>

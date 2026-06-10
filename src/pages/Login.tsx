@@ -1,6 +1,6 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useNavigate, useLocation, Link } from 'react-router-dom'
-import { Shield } from 'lucide-react'
+import { Shield, Zap } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
 import { PI_MODE } from '../lib/pi'
 
@@ -16,9 +16,27 @@ export default function Login() {
 
   const from = (location.state as { from?: string } | null)?.from || '/dashboard'
 
-  if (user) {
-    navigate(from, { replace: true })
-  }
+  useEffect(() => {
+    if (user) navigate(from, { replace: true })
+  }, [user, navigate, from])
+
+  // In live mode, auto-attempt Pi auth as soon as this page loads.
+  // AuthContext already auto-triggers on app boot, but this handles the case
+  // where the user lands on /login directly after signing out.
+  useEffect(() => {
+    if (PI_MODE !== 'live') return
+    let cancelled = false
+    setBusy(true)
+    setError('')
+    signIn()
+      .then(() => { if (!cancelled) navigate(from, { replace: true }) })
+      .catch((err) => {
+        if (!cancelled) setError(err instanceof Error ? err.message : 'Sign in failed. Tap the button to try again.')
+      })
+      .finally(() => { if (!cancelled) setBusy(false) })
+    return () => { cancelled = true }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []) // run once on mount in live mode
 
   const handleSignIn = async (mockUsername?: string) => {
     setBusy(true)
@@ -41,17 +59,18 @@ export default function Login() {
         borderRadius: 'var(--radius-lg)',
         padding: 36,
       }}>
+        {/* Pi logo */}
         <div style={{ textAlign: 'center', marginBottom: 28 }}>
           <div style={{
-            width: 64,
-            height: 64,
+            width: 72,
+            height: 72,
             background: 'linear-gradient(135deg, #6C3CE1, #8B5CF6)',
             borderRadius: '50%',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
             margin: '0 auto 16px',
-            fontSize: 32,
+            fontSize: 36,
             fontFamily: 'Georgia, serif',
             fontStyle: 'italic',
             color: 'white',
@@ -63,6 +82,7 @@ export default function Login() {
           </p>
         </div>
 
+        {/* Error */}
         {error && (
           <div style={{
             background: 'rgba(239,68,68,0.1)',
@@ -78,15 +98,53 @@ export default function Login() {
         )}
 
         {PI_MODE === 'live' ? (
-          <button
-            className="btn btn-primary"
-            style={{ width: '100%', justifyContent: 'center', padding: '14px', fontSize: 15 }}
-            onClick={() => handleSignIn()}
-            disabled={busy}
-          >
-            <span className="pi-symbol">π</span> {busy ? 'Connecting...' : 'Sign in with Pi'}
-          </button>
+          /* ───── Live Pi Browser flow ───── */
+          <>
+            {busy ? (
+              /* Waiting for Pi permission dialog */
+              <div style={{ textAlign: 'center', padding: '20px 0' }}>
+                <div style={{
+                  width: 48,
+                  height: 48,
+                  border: '3px solid rgba(108,60,225,0.3)',
+                  borderTop: '3px solid var(--primary)',
+                  borderRadius: '50%',
+                  margin: '0 auto 16px',
+                  animation: 'spin 0.9s linear infinite',
+                }} />
+                <p style={{ color: 'var(--text-secondary)', fontSize: 14, marginBottom: 4 }}>Waiting for Pi permission...</p>
+                <p style={{ color: 'var(--text-muted)', fontSize: 12 }}>Approve the request in the Pi Browser dialog.</p>
+              </div>
+            ) : (
+              /* Manual trigger button */
+              <button
+                className="btn btn-primary"
+                style={{ width: '100%', justifyContent: 'center', padding: '16px', fontSize: 16, fontWeight: 600 }}
+                onClick={() => handleSignIn()}
+                disabled={busy}
+              >
+                <span className="pi-symbol" style={{ fontSize: 20 }}>π</span> Sign in with Pi
+              </button>
+            )}
+
+            {/* What happens explainer */}
+            <div style={{ marginTop: 24, padding: '14px', background: 'rgba(108,60,225,0.07)', borderRadius: 'var(--radius-sm)', border: '1px solid rgba(108,60,225,0.15)' }}>
+              <div style={{ display: 'flex', alignItems: 'flex-start', gap: 10, marginBottom: 10 }}>
+                <Zap size={14} color="var(--primary-light)" style={{ flexShrink: 0, marginTop: 2 }} />
+                <p style={{ fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.6 }}>
+                  The Pi Browser will ask for permission to share your username. Tap <strong style={{ color: 'var(--text-primary)' }}>Allow</strong> to continue.
+                </p>
+              </div>
+              <div style={{ display: 'flex', alignItems: 'flex-start', gap: 10 }}>
+                <Shield size={14} color="var(--success)" style={{ flexShrink: 0, marginTop: 2 }} />
+                <p style={{ fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.6 }}>
+                  Only your username is shared. Your wallet details stay private.
+                </p>
+              </div>
+            </div>
+          </>
         ) : (
+          /* ───── Mock / dev flow ───── */
           <>
             <label style={{ display: 'block', fontSize: 13, fontWeight: 500, marginBottom: 8 }}>
               Pi Username

@@ -49,6 +49,7 @@ export interface PublicUser {
 
 export interface SessionUser extends PublicUser {
   isClient: boolean
+  piUid: string
   portfolio: { title: string; url: string }[]
 }
 

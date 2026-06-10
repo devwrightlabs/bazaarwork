@@ -1,12 +1,27 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { TrendingUp, ShoppingBag, Star, Clock, Plus, Eye, ArrowRight, Briefcase } from 'lucide-react'
+import { TrendingUp, ShoppingBag, Star, Plus, Eye, ArrowRight, Briefcase, MessageSquare, Shield } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
 import { api } from '../lib/api'
 import { statusColors, statusLabels, formatDate } from '../lib/orderStatus'
-import type { Gig, Order } from '../types'
+import type { Gig, Order, UserReview } from '../types'
 
-type Tab = 'overview' | 'buying' | 'selling' | 'gigs'
+type Tab = 'overview' | 'buying' | 'selling' | 'gigs' | 'reviews'
+
+function StarRow({ rating, size = 14 }: { rating: number; size?: number }) {
+  return (
+    <div style={{ display: 'flex', gap: 2 }}>
+      {[1, 2, 3, 4, 5].map((n) => (
+        <Star
+          key={n}
+          size={size}
+          fill={n <= rating ? 'var(--accent)' : 'none'}
+          color={n <= rating ? 'var(--accent)' : 'var(--border)'}
+        />
+      ))}
+    </div>
+  )
+}
 
 export default function Dashboard() {
   const { user } = useAuth()
@@ -14,7 +29,9 @@ export default function Dashboard() {
   const [asBuyer, setAsBuyer] = useState<Order[]>([])
   const [asSeller, setAsSeller] = useState<Order[]>([])
   const [myGigs, setMyGigs] = useState<Gig[]>([])
+  const [reviews, setReviews] = useState<UserReview[]>([])
   const [loading, setLoading] = useState(true)
+  const [reviewsLoading, setReviewsLoading] = useState(false)
 
   const isApprovedSeller = user?.freelancerStatus === 'approved'
 
@@ -25,6 +42,16 @@ export default function Dashboard() {
     ]).finally(() => setLoading(false))
   }, [isApprovedSeller])
 
+  // Fetch reviews when tab selected
+  useEffect(() => {
+    if (tab !== 'reviews' || !user) return
+    setReviewsLoading(true)
+    api.user(user.id)
+      .then((res) => setReviews(res.reviews))
+      .catch(() => {})
+      .finally(() => setReviewsLoading(false))
+  }, [tab, user])
+
   const totalEarned = useMemo(
     () => asSeller.filter((o) => o.status === 'completed').reduce((sum, o) => sum + o.amountPi, 0),
     [asSeller],
@@ -33,13 +60,12 @@ export default function Dashboard() {
     () => asSeller.filter((o) => ['funded', 'in_progress', 'delivered'].includes(o.status)).length,
     [asSeller],
   )
-  const pendingReview = useMemo(
-    () => [...asBuyer, ...asSeller].filter((o) => o.status === 'completed').length,
-    [asBuyer, asSeller],
-  )
+  const sellerReviews = reviews.filter((r) => r.role === 'freelancer')
+  const clientReviews = reviews.filter((r) => r.role === 'client')
 
   return (
     <div className="container" style={{ paddingTop: 32, paddingBottom: 32 }}>
+      {/* Header */}
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 32, gap: 16, flexWrap: 'wrap' }}>
         <div>
           <h1 style={{ fontSize: 26, marginBottom: 4 }}>My Dashboard</h1>
@@ -56,6 +82,7 @@ export default function Dashboard() {
         )}
       </div>
 
+      {/* Seller upsell banner */}
       {!isApprovedSeller && (
         <div style={{ background: 'linear-gradient(135deg, rgba(108,60,225,0.15), rgba(139,92,246,0.05))', border: '1px solid rgba(108,60,225,0.3)', borderRadius: 'var(--radius-lg)', padding: 20, marginBottom: 28, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 16, flexWrap: 'wrap' }}>
           <div>
@@ -68,12 +95,13 @@ export default function Dashboard() {
         </div>
       )}
 
+      {/* Stats */}
       <div className="grid-stats-4" style={{ marginBottom: 32 }}>
         {[
           { label: 'Total Earned', value: `π ${totalEarned}`, icon: <TrendingUp size={20} color="var(--success)" /> },
           { label: 'Active Orders', value: activeOrders, icon: <ShoppingBag size={20} color="var(--primary-light)" /> },
           { label: 'Seller Rating', value: user ? `${user.sellerRating.toFixed(1)} ★` : '—', icon: <Star size={20} color="var(--accent)" fill="var(--accent)" /> },
-          { label: 'To Review', value: pendingReview, icon: <Clock size={20} color="var(--warning)" /> },
+          { label: 'Reviews', value: user?.sellerReviewCount ?? 0, icon: <MessageSquare size={20} color="var(--warning)" /> },
         ].map((stat) => (
           <div key={stat.label} style={{ background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 'var(--radius-md)', padding: '20px' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 10 }}>
@@ -87,12 +115,14 @@ export default function Dashboard() {
         ))}
       </div>
 
+      {/* Tabs */}
       <div className="scroll-row" style={{ display: 'flex', gap: 4, borderBottom: '1px solid var(--border)', marginBottom: 28 }}>
         {([
           ['overview', 'Overview'],
           ['buying', 'My Purchases'],
           ['selling', 'Sales'],
           ['gigs', 'My Gigs'],
+          ['reviews', 'Reviews'],
         ] as [Tab, string][]).map(([t, label]) => (
           <button key={t} onClick={() => setTab(t)} style={{ padding: '10px 20px', fontSize: 14, fontWeight: 500, background: 'none', border: 'none', borderBottom: tab === t ? '2px solid var(--primary)' : '2px solid transparent', color: tab === t ? 'var(--primary-light)' : 'var(--text-secondary)', cursor: 'pointer', transition: 'all 0.2s', whiteSpace: 'nowrap', flexShrink: 0 }}>
             {label}
@@ -152,8 +182,135 @@ export default function Dashboard() {
               )}
             </div>
           )}
+
+          {tab === 'reviews' && (
+            <ReviewsSection
+              sellerReviews={sellerReviews}
+              clientReviews={clientReviews}
+              loading={reviewsLoading}
+              user={user}
+            />
+          )}
         </>
       )}
+    </div>
+  )
+}
+
+function ReviewsSection({
+  sellerReviews,
+  clientReviews,
+  loading,
+  user,
+}: {
+  sellerReviews: UserReview[]
+  clientReviews: UserReview[]
+  loading: boolean
+  user: { sellerRating: number; sellerReviewCount: number; clientRating: number; clientReviewCount: number; displayName: string } | null
+}) {
+  if (loading) {
+    return <p style={{ color: 'var(--text-muted)', textAlign: 'center', padding: '40px 0' }}>Loading reviews...</p>
+  }
+
+  const allReviews = [...sellerReviews, ...clientReviews]
+
+  return (
+    <div>
+      {/* Summary bar */}
+      <div style={{ display: 'flex', gap: 16, marginBottom: 28, flexWrap: 'wrap' }}>
+        {[
+          { label: 'As Freelancer', rating: user?.sellerRating ?? 0, count: user?.sellerReviewCount ?? 0, color: 'var(--primary-light)' },
+          { label: 'As Client', rating: user?.clientRating ?? 0, count: user?.clientReviewCount ?? 0, color: 'var(--success)' },
+        ].map((s) => (
+          <div key={s.label} style={{ flex: 1, minWidth: 180, background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 'var(--radius-md)', padding: '18px 20px', display: 'flex', alignItems: 'center', gap: 16 }}>
+            <div style={{ flex: 1 }}>
+              <p style={{ fontSize: 12, color: 'var(--text-muted)', marginBottom: 6, textTransform: 'uppercase', letterSpacing: '0.05em' }}>{s.label}</p>
+              <div style={{ display: 'flex', alignItems: 'baseline', gap: 8 }}>
+                <span style={{ fontSize: 28, fontWeight: 700, color: s.color, fontFamily: 'Space Grotesk' }}>
+                  {s.rating > 0 ? s.rating.toFixed(1) : '—'}
+                </span>
+                {s.count > 0 && <span style={{ fontSize: 13, color: 'var(--text-muted)' }}>({s.count} reviews)</span>}
+              </div>
+              {s.count > 0 && <StarRow rating={Math.round(s.rating)} size={13} />}
+            </div>
+            <Shield size={28} color={s.color} style={{ opacity: 0.4 }} />
+          </div>
+        ))}
+      </div>
+
+      {allReviews.length === 0 ? (
+        <div style={{ textAlign: 'center', padding: '56px 20px', background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 'var(--radius-md)' }}>
+          <MessageSquare size={36} color="var(--text-muted)" style={{ marginBottom: 12, opacity: 0.5 }} />
+          <p style={{ color: 'var(--text-secondary)', marginBottom: 6 }}>No reviews yet</p>
+          <p style={{ color: 'var(--text-muted)', fontSize: 13 }}>Complete orders to start receiving testimonials from clients.</p>
+        </div>
+      ) : (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+          {allReviews.map((r) => (
+            <TestimonialCard key={r.id} review={r} />
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
+
+function TestimonialCard({ review }: { review: UserReview }) {
+  const isFreelancerRole = review.role === 'freelancer'
+  return (
+    <div style={{
+      background: 'var(--bg-card)',
+      border: '1px solid var(--border)',
+      borderRadius: 'var(--radius-md)',
+      padding: '20px 24px',
+      position: 'relative',
+    }}>
+      {/* Role badge */}
+      <span style={{
+        position: 'absolute',
+        top: 16,
+        right: 16,
+        fontSize: 11,
+        padding: '3px 10px',
+        borderRadius: 999,
+        background: isFreelancerRole ? 'rgba(108,60,225,0.15)' : 'rgba(16,185,129,0.12)',
+        color: isFreelancerRole ? 'var(--primary-light)' : 'var(--success)',
+        border: `1px solid ${isFreelancerRole ? 'rgba(108,60,225,0.3)' : 'rgba(16,185,129,0.25)'}`,
+        fontWeight: 500,
+      }}>
+        {isFreelancerRole ? 'As Freelancer' : 'As Client'}
+      </span>
+
+      {/* Stars */}
+      <div style={{ marginBottom: 12 }}>
+        <StarRow rating={review.rating} size={15} />
+      </div>
+
+      {/* Quote */}
+      <p style={{
+        fontSize: 14,
+        lineHeight: 1.65,
+        color: 'var(--text-primary)',
+        marginBottom: 16,
+        fontStyle: 'italic',
+        paddingLeft: 12,
+        borderLeft: '3px solid rgba(108,60,225,0.4)',
+      }}>
+        "{review.comment}"
+      </p>
+
+      {/* Reviewer */}
+      <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+        <img
+          src={review.authorAvatar}
+          alt={review.authorName}
+          style={{ width: 32, height: 32, borderRadius: '50%', border: '1px solid var(--border)' }}
+        />
+        <div>
+          <p style={{ fontSize: 13, fontWeight: 500 }}>{review.authorName}</p>
+          <p style={{ fontSize: 12, color: 'var(--text-muted)' }}>{formatDate(review.createdAt)}</p>
+        </div>
+      </div>
     </div>
   )
 }
