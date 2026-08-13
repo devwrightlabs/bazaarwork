@@ -1,10 +1,12 @@
 import express, { type Express, type NextFunction, type Request, type Response } from 'express'
 import { ZodError } from 'zod'
-import { initDb } from './db'
+import { initDb, dbKind, db } from './db'
 import { sessionMiddleware } from './auth'
 import { createApiRouter } from './routes'
 import { setupVite, serveStatic } from './vite'
 import { PI_MODE } from './pi'
+import { gigs } from '../shared/schema'
+import { sql } from 'drizzle-orm'
 
 const isProd = process.env.NODE_ENV === 'production'
 const PORT = Number(process.env.PORT) || 5000
@@ -79,6 +81,21 @@ export function buildApp(): Express {
 async function main() {
   // initDb FIRST — before any middleware or route that accesses db/pool.
   await initDb()
+
+  // Auto-seed demo data on an empty local (pglite) DB so zero-setup previews
+  // (StackBlitz / Replit / local dev) show a populated marketplace. Never runs
+  // in production, and only when the DB is actually empty — idempotent + safe.
+  if (!isProd && dbKind !== 'pg') {
+    try {
+      const [row] = await db.select({ count: sql<number>`count(*)::int` }).from(gigs)
+      if (!row || !row.count) {
+        const { runSeed } = await import('./seed')
+        await runSeed()
+      }
+    } catch (err) {
+      console.warn('[autoseed] skipped:', err instanceof Error ? err.message : err)
+    }
+  }
 
   const app = buildApp()
 

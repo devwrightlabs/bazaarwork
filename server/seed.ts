@@ -1,6 +1,7 @@
 import { initDb, pool, db } from './db'
 import { users, gigs, type GigPackages } from '../shared/schema'
 import { sql } from 'drizzle-orm'
+import { pathToFileURL } from 'node:url'
 
 type SeedSeller = {
   username: string
@@ -124,9 +125,7 @@ const gigSeeds = [
   { sellerIdx: 2, title: 'DeFi Protocol Architecture & Technical Consulting', description: 'Expert consulting for your DeFi project on Pi Network. Architecture review, tokenomics, and implementation roadmap.', category: 'development', price: 120, rating: 4.7, reviewCount: 29, deliveryDays: 3, tags: ['DeFi', 'Consulting', 'Architecture', 'Tokenomics'], image: 'https://images.unsplash.com/photo-1551288049-bebda4e38f71?w=600&q=80', featured: false },
 ]
 
-async function seed() {
-  await initDb()
-
+export async function runSeed() {
   console.log('Clearing existing gigs and seeded sellers...')
   await db.execute(sql`TRUNCATE TABLE ${gigs} CASCADE`)
   // Remove previously seeded/dev-login users so re-seeding yields a clean demo.
@@ -182,13 +181,18 @@ async function seed() {
   console.log(`Seeded ${sellers.length} sellers and ${gigSeeds.length} gigs.`)
 }
 
-seed()
-  .then(async () => {
-    if (pool) await pool.end()
-    process.exit(0)
-  })
-  .catch(async (err) => {
-    console.error('Seed failed:', err)
-    if (pool) await pool.end()
-    process.exit(1)
-  })
+// Standalone runner: only when executed directly (`tsx server/seed.ts` /
+// `npm run seed:local`), never when imported by the server for auto-seed.
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  initDb()
+    .then(runSeed)
+    .then(async () => {
+      if (pool) await pool.end()
+      process.exit(0)
+    })
+    .catch(async (err) => {
+      console.error('Seed failed:', err)
+      if (pool) await pool.end()
+      process.exit(1)
+    })
+}
