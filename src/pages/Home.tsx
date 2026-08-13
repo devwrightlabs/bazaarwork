@@ -1,15 +1,13 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { ArrowRight, Shield, Zap, Globe, TrendingUp, Star, ChevronRight } from 'lucide-react'
+import { ArrowRight, Shield, Zap, Globe, TrendingUp, ChevronRight } from 'lucide-react'
 import GigCard from '../components/GigCard'
 import { api } from '../lib/api'
 import type { Category, Gig } from '../types'
 
-const TESTIMONIALS = [
-  { id: 't1', rating: 5, comment: 'Found a brilliant dApp developer and paid entirely in Pi. Escrow made the whole thing stress-free.', author: 'Marcus L.', date: 'Verified buyer', avatar: 'https://api.dicebear.com/7.x/avataaars/svg?seed=marcus' },
-  { id: 't2', rating: 5, comment: 'As a seller, getting paid in Pi instantly after delivery changed everything. No more waiting weeks.', author: 'Aria N.', date: 'Verified seller', avatar: 'https://api.dicebear.com/7.x/avataaars/svg?seed=aria' },
-  { id: 't3', rating: 5, comment: 'The vetting process means clients trust me from day one. Best freelance platform in the Pi ecosystem.', author: 'Devin K.', date: 'Verified seller', avatar: 'https://api.dicebear.com/7.x/avataaars/svg?seed=devin' },
-]
+// Honesty rule: BazaarWork does not fabricate reviews, ratings, or user
+// counts. Testimonials appear here only once real, verified reviews exist
+// (sourced from completed escrow transactions), never as placeholder copy.
 
 export default function Home() {
   const [featuredGigs, setFeaturedGigs] = useState<Gig[]>([])
@@ -74,18 +72,28 @@ export default function Home() {
             </Link>
           </div>
 
-          <div style={{ display: 'flex', justifyContent: 'center', gap: 48, marginTop: 64, flexWrap: 'wrap' }}>
+          <div style={{ display: 'flex', justifyContent: 'center', gap: 12, marginTop: 56, flexWrap: 'wrap' }}>
             {[
-              { value: '12,000+', label: 'Active Freelancers' },
-              { value: '48,000+', label: 'Gigs Completed' },
-              { value: 'π 2.4M+', label: 'Pi Transacted' },
-              { value: '98%', label: 'Satisfaction Rate' },
-            ].map((stat) => (
-              <div key={stat.label} style={{ textAlign: 'center' }}>
-                <p style={{ fontSize: 28, fontWeight: 700, color: 'var(--primary-light)', fontFamily: 'Space Grotesk' }}>
-                  {stat.value}
-                </p>
-                <p style={{ fontSize: 13, color: 'var(--text-muted)', marginTop: 4 }}>{stat.label}</p>
+              { icon: <Shield size={16} />, label: 'Escrow-protected payments' },
+              { icon: <Zap size={16} />, label: 'Pi-native, no fiat' },
+              { icon: <Globe size={16} />, label: 'Open to Pioneers worldwide' },
+            ].map((item) => (
+              <div
+                key={item.label}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 8,
+                  padding: '8px 16px',
+                  background: 'var(--bg-card)',
+                  border: '1px solid var(--border)',
+                  borderRadius: 999,
+                  color: 'var(--text-secondary)',
+                  fontSize: 13,
+                }}
+              >
+                <span style={{ color: 'var(--primary-light)' }}>{item.icon}</span>
+                {item.label}
               </div>
             ))}
           </div>
@@ -223,10 +231,10 @@ export default function Home() {
               </p>
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
                 {[
-                  { label: 'Network Members', value: '47M+' },
-                  { label: 'Countries', value: '200+' },
-                  { label: 'Years Active', value: '5+' },
-                  { label: 'BazaarWork Gigs', value: '8,000+' },
+                  { label: 'Categories', value: categories.length ? String(categories.length) : '—' },
+                  { label: 'Live Gigs', value: featuredGigs.length ? `${featuredGigs.length}+` : '—' },
+                  { label: 'Currency', value: 'Pi only' },
+                  { label: 'Escrow', value: 'Built-in' },
                 ].map((stat) => (
                   <div key={stat.label} style={{ background: 'rgba(0,0,0,0.2)', borderRadius: 'var(--radius-sm)', padding: '14px 10px' }}>
                     <p style={{ fontSize: 20, fontWeight: 700, color: 'var(--primary-light)' }}>{stat.value}</p>
@@ -239,38 +247,6 @@ export default function Home() {
         </div>
       </section>
 
-      {/* Testimonials */}
-      <section style={{ padding: '80px 0' }}>
-        <div className="container">
-          <div style={{ textAlign: 'center', marginBottom: 48 }}>
-            <h2 className="section-title">What Pioneers Are Saying</h2>
-            <p className="section-subtitle">Trusted by the Pi community worldwide</p>
-          </div>
-
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 20 }}>
-            {TESTIMONIALS.map((review) => (
-              <div key={review.id} style={{ background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 'var(--radius-lg)', padding: '24px' }}>
-                <div style={{ display: 'flex', gap: 4, marginBottom: 14 }}>
-                  {Array.from({ length: review.rating }).map((_, i) => (
-                    <Star key={i} size={14} fill="var(--accent)" color="var(--accent)" />
-                  ))}
-                </div>
-                <p style={{ color: 'var(--text-secondary)', fontSize: 14, lineHeight: 1.7, marginBottom: 20, fontStyle: 'italic' }}>
-                  "{review.comment}"
-                </p>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                  <img src={review.avatar} alt={review.author} style={{ width: 36, height: 36, borderRadius: '50%' }} />
-                  <div>
-                    <p style={{ fontSize: 14, fontWeight: 600 }}>{review.author}</p>
-                    <p style={{ fontSize: 12, color: 'var(--text-muted)' }}>{review.date}</p>
-                  </div>
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-      </section>
-
       {/* CTA */}
       <section style={{ padding: '80px 0' }}>
         <div className="container">
@@ -278,7 +254,7 @@ export default function Home() {
             <div style={{ position: 'absolute', top: -80, left: '50%', transform: 'translateX(-50%)', width: 400, height: 400, background: 'radial-gradient(circle, rgba(108,60,225,0.15) 0%, transparent 70%)', pointerEvents: 'none' }} />
             <h2 style={{ fontSize: 36, marginBottom: 16, position: 'relative' }}>Ready to Start?</h2>
             <p style={{ color: 'var(--text-secondary)', fontSize: 16, maxWidth: 500, margin: '0 auto 32px', position: 'relative' }}>
-              Join thousands of Pi pioneers already earning and hiring on BazaarWork.
+              Join Pi pioneers earning and hiring on BazaarWork — escrow-protected, paid entirely in Pi.
             </p>
             <div style={{ display: 'flex', gap: 12, justifyContent: 'center', position: 'relative', flexWrap: 'wrap' }}>
               <Link to="/browse" className="btn btn-primary" style={{ fontSize: 15, padding: '12px 32px' }}>

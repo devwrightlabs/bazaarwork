@@ -8,13 +8,8 @@ var __export = (target, all) => {
 import express2 from "express";
 import { ZodError } from "zod";
 
-// server/auth.ts
-import session from "express-session";
-import connectPgSimple from "connect-pg-simple";
-
 // server/db.ts
-import pg from "pg";
-import { drizzle } from "drizzle-orm/node-postgres";
+import { sql } from "drizzle-orm";
 
 // shared/schema.ts
 var schema_exports = {};
@@ -191,14 +186,79 @@ var reviewSchema = z.object({
 });
 
 // server/db.ts
-if (!process.env.DATABASE_URL) {
-  throw new Error("DATABASE_URL is not set. Provision the database before starting the server.");
+import { mkdir, readdir, readFile } from "node:fs/promises";
+import { join, dirname } from "node:path";
+import { fileURLToPath } from "node:url";
+var _url = process.env.DATABASE_URL ?? "";
+var dbKind = /^postgres(ql)?:\/\//i.test(_url) ? "pg" : "pglite";
+var db = null;
+var pool = null;
+async function initDb() {
+  if (dbKind === "pg") {
+    const { default: pg } = await import("pg");
+    const { drizzle } = await import("drizzle-orm/node-postgres");
+    const p = new pg.Pool({ connectionString: _url });
+    pool = p;
+    db = drizzle(p, { schema: schema_exports });
+  } else {
+    const { PGlite } = await import("@electric-sql/pglite");
+    const { drizzle } = await import("drizzle-orm/pglite");
+    let dataDir;
+    if (_url.startsWith("pglite://")) {
+      dataDir = _url.slice("pglite://".length) || "memory://";
+    } else if (_url.startsWith("file:")) {
+      dataDir = _url.slice("file:".length) || ".data/pglite";
+    } else if (process.env.NODE_ENV === "test") {
+      dataDir = "memory://";
+    } else {
+      dataDir = ".data/pglite";
+    }
+    if (!dataDir.startsWith("memory://")) {
+      await mkdir(dataDir, { recursive: true });
+    }
+    const client = new PGlite(dataDir);
+    pool = null;
+    db = drizzle(client, { schema: schema_exports });
+    await ensureSchema();
+  }
 }
-var pool = new pg.Pool({ connectionString: process.env.DATABASE_URL });
-var db = drizzle(pool, { schema: schema_exports });
+async function ensureSchema() {
+  if (dbKind !== "pglite") return;
+  const __dir = dirname(fileURLToPath(import.meta.url));
+  const migrationsDir = join(__dir, "..", "drizzle");
+  let files;
+  try {
+    const all = await readdir(migrationsDir);
+    files = all.filter((f) => f.endsWith(".sql")).sort();
+  } catch {
+    console.warn("[db] No ./drizzle directory found; skipping schema bootstrap.");
+    return;
+  }
+  for (const file of files) {
+    const raw = await readFile(join(migrationsDir, file), "utf8");
+    const statements = raw.split("--> statement-breakpoint");
+    for (const stmt of statements) {
+      const trimmed = stmt.trim();
+      if (!trimmed) continue;
+      try {
+        await db.execute(sql.raw(trimmed));
+      } catch (err) {
+        const msg = String(err);
+        const causeMsg = err instanceof Error && err.cause ? String(err.cause) : "";
+        if (/already exists|duplicate/i.test(msg) || /already exists|duplicate/i.test(causeMsg)) continue;
+        throw err;
+      }
+    }
+  }
+  console.log("[db] Schema ensured via pglite migration.");
+}
+
+// server/auth.ts
+import session from "express-session";
+import connectPgSimple from "connect-pg-simple";
 
 // server/storage.ts
-import { and, desc, eq, ilike, or, sql } from "drizzle-orm";
+import { and, desc, eq, ilike, or, sql as sql2 } from "drizzle-orm";
 var AVATAR_BASE = "https://api.dicebear.com/7.x/bottts-neutral/svg?seed=";
 var storage = {
   // ---------- Users ----------
@@ -318,7 +378,7 @@ var storage = {
   },
   /** Recompute a user's aggregate rating for a given side (as seller or as client). */
   async recomputeUserRating(targetId, role) {
-    const [agg] = await db.select({ avg: sql`coalesce(avg(${reviews.rating}), 0)`, count: sql`count(*)` }).from(reviews).where(and(eq(reviews.targetId, targetId), eq(reviews.role, role)));
+    const [agg] = await db.select({ avg: sql2`coalesce(avg(${reviews.rating}), 0)`, count: sql2`count(*)` }).from(reviews).where(and(eq(reviews.targetId, targetId), eq(reviews.role, role)));
     const avg = Number(agg?.avg ?? 0);
     const count = Number(agg?.count ?? 0);
     if (role === "freelancer") {
@@ -328,7 +388,7 @@ var storage = {
     }
   },
   async recomputeGigRating(gigId) {
-    const [agg] = await db.select({ avg: sql`coalesce(avg(${reviews.rating}), 0)`, count: sql`count(*)` }).from(reviews).where(and(eq(reviews.gigId, gigId), eq(reviews.role, "freelancer")));
+    const [agg] = await db.select({ avg: sql2`coalesce(avg(${reviews.rating}), 0)`, count: sql2`count(*)` }).from(reviews).where(and(eq(reviews.gigId, gigId), eq(reviews.role, "freelancer")));
     await db.update(gigs).set({ rating: Number(agg?.avg ?? 0), reviewCount: Number(agg?.count ?? 0) }).where(eq(gigs.id, gigId));
   },
   // ---------- Freelancer applications ----------
@@ -352,8 +412,9 @@ function sessionMiddleware() {
     throw new Error("SESSION_SECRET must be set in production for secure session signing.");
   }
   const secret = process.env.SESSION_SECRET || "bazaarwork-dev-secret-change-me";
+  const store = dbKind === "pg" && pool != null ? new PgStore({ pool, tableName: "user_sessions", createTableIfMissing: true }) : void 0;
   return session({
-    store: new PgStore({ pool, tableName: "user_sessions", createTableIfMissing: true }),
+    store,
     secret,
     resave: false,
     saveUninitialized: false,
@@ -578,9 +639,9 @@ function createApiRouter() {
     "/freelancer/vet",
     requireAuth,
     h(async (req, res) => {
-      const app2 = await storage.getLatestApplication(req.currentUser.id);
-      if (!app2) return res.status(400).json({ error: "Submit a freelancer application first." });
-      const passes = app2.bio.length >= 20 && app2.skills.length >= 1 && app2.shopName.length >= 2;
+      const app = await storage.getLatestApplication(req.currentUser.id);
+      if (!app) return res.status(400).json({ error: "Submit a freelancer application first." });
+      const passes = app.bio.length >= 20 && app.skills.length >= 1 && app.shopName.length >= 2;
       const status = passes ? "approved" : "rejected";
       const user = await storage.updateUser(req.currentUser.id, {
         freelancerStatus: status,
@@ -882,15 +943,15 @@ import express from "express";
 import fs from "node:fs";
 import path from "node:path";
 var root = process.cwd();
-async function setupVite(app2) {
+async function setupVite(app) {
   const { createServer } = await import("vite");
   const vite = await createServer({
     root,
     appType: "custom",
     server: { middlewareMode: true, hmr: true, host: "0.0.0.0", allowedHosts: true }
   });
-  app2.use(vite.middlewares);
-  app2.use(async (req, res, next) => {
+  app.use(vite.middlewares);
+  app.use(async (req, res, next) => {
     try {
       const templatePath = path.resolve(root, "index.html");
       let template = await fs.promises.readFile(templatePath, "utf-8");
@@ -902,79 +963,89 @@ async function setupVite(app2) {
     }
   });
 }
-function serveStatic(app2) {
+function serveStatic(app) {
   const dist = path.resolve(root, "dist");
   if (!fs.existsSync(dist)) {
     throw new Error("Client build not found. Run `npm run build` before starting in production.");
   }
-  app2.use(express.static(dist));
-  app2.use((_req, res) => {
+  app.use(express.static(dist));
+  app.use((_req, res) => {
     res.sendFile(path.resolve(dist, "index.html"));
   });
 }
 
 // server/index.ts
-var app = express2();
 var isProd = process.env.NODE_ENV === "production";
 var PORT = Number(process.env.PORT) || 5e3;
-app.set("trust proxy", 1);
-app.use(express2.json({ limit: "1mb" }));
-app.use((_req, res, next) => {
-  res.setHeader("X-Content-Type-Options", "nosniff");
-  res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
-  const isDev = process.env.NODE_ENV !== "production";
-  const connectSrc = ["'self'", "https://api.minepi.com", "https://sdk.minepi.com"];
-  if (isDev) connectSrc.push("ws:", "wss:");
-  const scriptSrc = isDev ? "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://sdk.minepi.com" : "script-src 'self' 'unsafe-inline' https://sdk.minepi.com";
-  res.setHeader(
-    "Content-Security-Policy",
-    [
-      "default-src 'self'",
-      scriptSrc,
-      "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
-      "font-src 'self' https://fonts.gstatic.com data:",
-      "img-src 'self' data: https:",
-      `connect-src ${connectSrc.join(" ")}`,
-      "frame-src 'self' https://sdk.minepi.com",
-      "frame-ancestors 'self' https://*.pi https://*.minepi.com https://*.replit.dev https://*.replit.app https://*.repl.co"
-    ].join("; ")
-  );
-  next();
-});
-app.use("/api", (req, res, next) => {
-  const origin = req.headers.origin;
-  if (origin) {
-    res.setHeader("Access-Control-Allow-Origin", origin);
-    res.setHeader("Access-Control-Allow-Credentials", "true");
-    res.setHeader("Vary", "Origin");
-  }
-  res.setHeader("Access-Control-Allow-Methods", "GET,POST,PATCH,DELETE,OPTIONS");
-  res.setHeader("Access-Control-Allow-Headers", "Content-Type");
-  if (req.method === "OPTIONS") return res.sendStatus(204);
-  next();
-});
-app.use(sessionMiddleware());
-app.use("/api/health", (_req, res) => res.json({ ok: true, piMode: PI_MODE }));
-app.use("/api", createApiRouter());
-app.use("/api", (err, _req, res, _next) => {
-  if (err instanceof ZodError) {
-    return res.status(400).json({ error: "Validation failed.", details: err.flatten() });
-  }
-  const message = err instanceof Error ? err.message : "Unexpected server error.";
-  console.error("[api error]", message);
-  res.status(400).json({ error: message });
-});
+function buildApp() {
+  const app = express2();
+  app.set("trust proxy", 1);
+  app.use(express2.json({ limit: "1mb" }));
+  app.use((_req, res, next) => {
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
+    const isDev = process.env.NODE_ENV !== "production";
+    const connectSrc = ["'self'", "https://api.minepi.com", "https://sdk.minepi.com"];
+    if (isDev) connectSrc.push("ws:", "wss:");
+    const scriptSrc = isDev ? "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://sdk.minepi.com" : "script-src 'self' 'unsafe-inline' https://sdk.minepi.com";
+    res.setHeader(
+      "Content-Security-Policy",
+      [
+        "default-src 'self'",
+        scriptSrc,
+        "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+        "font-src 'self' https://fonts.gstatic.com data:",
+        "img-src 'self' data: https:",
+        `connect-src ${connectSrc.join(" ")}`,
+        "frame-src 'self' https://sdk.minepi.com",
+        "frame-ancestors 'self' https://*.pi https://*.minepi.com https://*.replit.dev https://*.replit.app https://*.repl.co"
+      ].join("; ")
+    );
+    next();
+  });
+  app.use("/api", (req, res, next) => {
+    const origin = req.headers.origin;
+    if (origin) {
+      res.setHeader("Access-Control-Allow-Origin", origin);
+      res.setHeader("Access-Control-Allow-Credentials", "true");
+      res.setHeader("Vary", "Origin");
+    }
+    res.setHeader("Access-Control-Allow-Methods", "GET,POST,PATCH,DELETE,OPTIONS");
+    res.setHeader("Access-Control-Allow-Headers", "Content-Type");
+    if (req.method === "OPTIONS") return res.sendStatus(204);
+    next();
+  });
+  app.use(sessionMiddleware());
+  app.use("/api/health", (_req, res) => res.json({ ok: true, piMode: PI_MODE }));
+  app.use("/api", createApiRouter());
+  app.use("/api", (err, _req, res, _next) => {
+    if (err instanceof ZodError) {
+      return res.status(400).json({ error: "Validation failed.", details: err.flatten() });
+    }
+    const message = err instanceof Error ? err.message : "Unexpected server error.";
+    console.error("[api error]", message);
+    res.status(400).json({ error: message });
+  });
+  return app;
+}
 async function main() {
+  await initDb();
+  const app = buildApp();
   if (isProd) {
     serveStatic(app);
   } else {
     await setupVite(app);
   }
   app.listen(PORT, "0.0.0.0", () => {
-    console.log(`BazaarWork server running on http://0.0.0.0:${PORT} (PI_MODE=${PI_MODE}, ${isProd ? "production" : "development"})`);
+    console.log(
+      `BazaarWork server running on http://0.0.0.0:${PORT} (PI_MODE=${PI_MODE}, ${isProd ? "production" : "development"})`
+    );
   });
 }
 main().catch((err) => {
   console.error("Failed to start server:", err);
   process.exit(1);
 });
+export {
+  buildApp
+};

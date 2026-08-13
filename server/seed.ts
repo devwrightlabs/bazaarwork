@@ -1,4 +1,4 @@
-import { pool, db } from './db'
+import { initDb, pool, db } from './db'
 import { users, gigs, type GigPackages } from '../shared/schema'
 import { sql } from 'drizzle-orm'
 
@@ -125,17 +125,15 @@ const gigSeeds = [
 ]
 
 async function seed() {
+  await initDb()
+
   console.log('Clearing existing gigs and seeded sellers...')
   await db.execute(sql`TRUNCATE TABLE ${gigs} CASCADE`)
   // Remove previously seeded/dev-login users so re-seeding yields a clean demo.
-  // Safe now that gigs CASCADE has cleared their orders, reviews, and applications.
   await db.execute(sql`DELETE FROM ${users} WHERE pi_uid LIKE 'mock_%' OR pi_uid LIKE 'seed_%'`)
 
   const sellerIds: string[] = []
   for (const s of sellers) {
-    // Use the same deterministic UID the mock auth provider derives from a username
-    // so the demo seller accounts (e.g. signing in as "fatimaalrashid") resolve to
-    // these seeded profiles instead of creating duplicate accounts.
     const piUid = `mock_${s.username}`
     const [row] = await db
       .insert(users)
@@ -186,11 +184,11 @@ async function seed() {
 
 seed()
   .then(async () => {
-    await pool.end()
+    if (pool) await pool.end()
     process.exit(0)
   })
   .catch(async (err) => {
     console.error('Seed failed:', err)
-    await pool.end()
+    if (pool) await pool.end()
     process.exit(1)
   })

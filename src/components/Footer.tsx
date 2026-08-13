@@ -44,41 +44,47 @@ export default function Footer() {
             </div>
           </div>
 
-          {/* Links */}
+          {/* Links — every link below points to a real route in this app. */}
           <div>
             <p style={{ fontWeight: 600, marginBottom: 16, fontSize: 14 }}>Marketplace</p>
-            {['Browse Gigs', 'Post a Gig', 'How It Works', 'Pricing'].map((item) => (
-              <p key={item} style={{ marginBottom: 10 }}>
-                <Link to="#" style={{ color: 'var(--text-secondary)', fontSize: 14, transition: 'color 0.15s' }}
+            {[
+              { label: 'Browse Gigs', to: '/browse' },
+              { label: 'Post a Gig', to: '/post-gig' },
+              { label: 'Become a Seller', to: '/onboarding' },
+            ].map((item) => (
+              <p key={item.label} style={{ marginBottom: 10 }}>
+                <Link to={item.to} style={{ color: 'var(--text-secondary)', fontSize: 14, transition: 'color 0.15s' }}
                   onMouseEnter={(e) => (e.currentTarget.style.color = 'var(--text-primary)')}
                   onMouseLeave={(e) => (e.currentTarget.style.color = 'var(--text-secondary)')}
-                >{item}</Link>
+                >{item.label}</Link>
               </p>
             ))}
           </div>
 
           <div>
             <p style={{ fontWeight: 600, marginBottom: 16, fontSize: 14 }}>Pi Network</p>
-            {['Pi Browser', 'Pi SDK', 'Developer Docs', 'Pi Community'].map((item) => (
-              <p key={item} style={{ marginBottom: 10 }}>
-                <Link to="#" style={{ color: 'var(--text-secondary)', fontSize: 14, transition: 'color 0.15s' }}
+            {[
+              { label: 'Pi Browser', href: 'https://minepi.com/pi-browser' },
+              { label: 'Developer Docs', href: 'https://github.com/pi-apps/pi-platform-docs' },
+            ].map((item) => (
+              <p key={item.label} style={{ marginBottom: 10 }}>
+                <a href={item.href} target="_blank" rel="noopener noreferrer"
+                  style={{ color: 'var(--text-secondary)', fontSize: 14, transition: 'color 0.15s' }}
                   onMouseEnter={(e) => (e.currentTarget.style.color = 'var(--text-primary)')}
                   onMouseLeave={(e) => (e.currentTarget.style.color = 'var(--text-secondary)')}
-                >{item}</Link>
+                >{item.label}</a>
               </p>
             ))}
           </div>
 
           <div>
             <p style={{ fontWeight: 600, marginBottom: 16, fontSize: 14 }}>Support</p>
-            {['Help Center', 'Dispute Resolution', 'Trust & Safety', 'Contact Us'].map((item) => (
-              <p key={item} style={{ marginBottom: 10 }}>
-                <Link to="#" style={{ color: 'var(--text-secondary)', fontSize: 14, transition: 'color 0.15s' }}
-                  onMouseEnter={(e) => (e.currentTarget.style.color = 'var(--text-primary)')}
-                  onMouseLeave={(e) => (e.currentTarget.style.color = 'var(--text-secondary)')}
-                >{item}</Link>
-              </p>
-            ))}
+            <p style={{ marginBottom: 10 }}>
+              <Link to="/dashboard" style={{ color: 'var(--text-secondary)', fontSize: 14, transition: 'color 0.15s' }}
+                onMouseEnter={(e) => (e.currentTarget.style.color = 'var(--text-primary)')}
+                onMouseLeave={(e) => (e.currentTarget.style.color = 'var(--text-secondary)')}
+              >My Dashboard</Link>
+            </p>
           </div>
         </div>
 
@@ -86,13 +92,8 @@ export default function Footer() {
 
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 16, flexWrap: 'wrap' }}>
           <p style={{ color: 'var(--text-muted)', fontSize: 13 }}>
-            © 2024 BazaarWork. All rights reserved.
+            © 2026 BazaarWork. All rights reserved.
           </p>
-          <div style={{ display: 'flex', gap: 20 }}>
-            {['Privacy', 'Terms', 'Cookies'].map((item) => (
-              <Link key={item} to="#" style={{ color: 'var(--text-muted)', fontSize: 13 }}>{item}</Link>
-            ))}
-          </div>
         </div>
       </div>
     </footer>
