@@ -38,14 +38,23 @@ export default function Login() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []) // run once on mount in live mode
 
+  /**
+   * Trigger the Pi authenticate popup (dev mock or real Pi Browser SDK) and sign in.
+   * `mockUsername` is the typed username forwarded to the dev mock so it displays
+   * and resolves the right identity. On Deny the promise rejects and we show an error.
+   */
   const handleSignIn = async (mockUsername?: string) => {
     setBusy(true)
     setError('')
     try {
-      await signIn(PI_MODE === 'mock' ? (mockUsername ?? username).trim() : undefined)
+      // Pass the dev username so the Pi dev mock can show it in the popup.
+      const nameForMock = PI_MODE === 'mock' ? (mockUsername ?? username).trim() : undefined
+      await signIn(nameForMock)
       navigate(from, { replace: true })
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Sign in failed')
+      const msg = err instanceof Error ? err.message : 'Sign in failed'
+      // Denial is graceful — clear busy, show message, do NOT navigate.
+      setError(msg)
     } finally {
       setBusy(false)
     }
@@ -144,7 +153,7 @@ export default function Login() {
             </div>
           </>
         ) : (
-          /* ───── Mock / dev flow ───── */
+          /* ───── Mock / dev flow: username input + Pi Allow/Deny popup ───── */
           <>
             <label style={{ display: 'block', fontSize: 13, fontWeight: 500, marginBottom: 8 }}>
               Pi Username
@@ -152,7 +161,7 @@ export default function Login() {
             <input
               value={username}
               onChange={(e) => setUsername(e.target.value)}
-              onKeyDown={(e) => e.key === 'Enter' && username.trim() && handleSignIn()}
+              onKeyDown={(e) => e.key === 'Enter' && !busy && handleSignIn()}
               placeholder="Enter any username to continue"
               style={{
                 width: '100%',
@@ -168,11 +177,12 @@ export default function Login() {
             />
             <button
               className="btn btn-primary"
-              style={{ width: '100%', justifyContent: 'center', padding: '14px', fontSize: 15, opacity: username.trim() && !busy ? 1 : 0.5 }}
+              style={{ width: '100%', justifyContent: 'center', padding: '14px', fontSize: 15, opacity: !busy ? 1 : 0.5 }}
               onClick={() => handleSignIn()}
-              disabled={busy || !username.trim()}
+              disabled={busy}
             >
-              <span className="pi-symbol">π</span> {busy ? 'Signing in...' : 'Continue'}
+              <span className="pi-symbol">π</span>{' '}
+              {busy ? 'Waiting for Pi…' : 'Sign in with Pi'}
             </button>
 
             <div style={{ marginTop: 24 }}>
@@ -206,7 +216,7 @@ export default function Login() {
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, marginTop: 24 }}>
           <Shield size={13} color="var(--text-muted)" />
           <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-            {PI_MODE === 'live' ? 'Secured by Pi Network' : 'Demo mode — no real Pi required'}
+            {PI_MODE === 'live' ? 'Secured by Pi Network' : 'Demo mode — Pi Allow/Deny popup active'}
           </span>
         </div>
       </div>
