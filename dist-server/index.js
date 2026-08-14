@@ -1,15 +1,17 @@
 var __defProp = Object.defineProperty;
+var __getOwnPropNames = Object.getOwnPropertyNames;
+var __esm = (fn, res, err) => function __init() {
+  if (err) throw err[0];
+  try {
+    return fn && (res = (0, fn[__getOwnPropNames(fn)[0]])(fn = 0)), res;
+  } catch (e) {
+    throw err = [e], e;
+  }
+};
 var __export = (target, all) => {
   for (var name in all)
     __defProp(target, name, { get: all[name], enumerable: true });
 };
-
-// server/index.ts
-import express2 from "express";
-import { ZodError } from "zod";
-
-// server/db.ts
-import { sql } from "drizzle-orm";
 
 // shared/schema.ts
 var schema_exports = {};
@@ -21,7 +23,9 @@ __export(schema_exports, {
   freelancerApplications: () => freelancerApplications,
   freelancerStatusEnum: () => freelancerStatusEnum,
   gigPackageSchema: () => gigPackageSchema,
+  gigSortEnum: () => gigSortEnum,
   gigs: () => gigs,
+  gigsQuerySchema: () => gigsQuerySchema,
   gigsRelations: () => gigsRelations,
   insertGigSchema: () => insertGigSchema,
   orderStatusEnum: () => orderStatusEnum,
@@ -30,6 +34,8 @@ __export(schema_exports, {
   reviewRoleEnum: () => reviewRoleEnum,
   reviewSchema: () => reviewSchema,
   reviews: () => reviews,
+  savedGigs: () => savedGigs,
+  savedGigsRelations: () => savedGigsRelations,
   users: () => users,
   usersRelations: () => usersRelations
 });
@@ -38,161 +44,183 @@ import { relations } from "drizzle-orm";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 import { nanoid } from "nanoid";
-var id = () => text("id").primaryKey().$defaultFn(() => nanoid());
-var freelancerStatusEnum = ["none", "pending", "approved", "rejected"];
-var orderStatusEnum = [
-  "created",
-  "funded",
-  "in_progress",
-  "delivered",
-  "completed",
-  "disputed",
-  "refunded",
-  "cancelled"
-];
-var escrowStatusEnum = ["awaiting_funding", "held", "released", "refunded"];
-var reviewRoleEnum = ["client", "freelancer"];
-var users = pgTable("users", {
-  id: id(),
-  piUid: text("pi_uid").notNull().unique(),
-  username: text("username").notNull(),
-  displayName: text("display_name").notNull(),
-  avatar: text("avatar").notNull(),
-  bio: text("bio").notNull().default(""),
-  country: text("country").notNull().default(""),
-  isClient: boolean("is_client").notNull().default(true),
-  isFreelancer: boolean("is_freelancer").notNull().default(false),
-  freelancerStatus: text("freelancer_status", { enum: freelancerStatusEnum }).notNull().default("none"),
-  shopName: text("shop_name"),
-  skills: jsonb("skills").$type().notNull().default([]),
-  portfolio: jsonb("portfolio").$type().notNull().default([]),
-  responseTime: text("response_time").notNull().default("1 hour"),
-  level: text("level").notNull().default("New"),
-  sellerRating: doublePrecision("seller_rating").notNull().default(0),
-  sellerReviewCount: integer("seller_review_count").notNull().default(0),
-  clientRating: doublePrecision("client_rating").notNull().default(0),
-  clientReviewCount: integer("client_review_count").notNull().default(0),
-  completedOrders: integer("completed_orders").notNull().default(0),
-  createdAt: timestamp("created_at").notNull().defaultNow()
-});
-var gigs = pgTable("gigs", {
-  id: id(),
-  sellerId: text("seller_id").notNull().references(() => users.id, { onDelete: "cascade" }),
-  title: text("title").notNull(),
-  description: text("description").notNull(),
-  category: text("category").notNull(),
-  image: text("image").notNull(),
-  tags: jsonb("tags").$type().notNull().default([]),
-  packages: jsonb("packages").$type().notNull(),
-  deliveryDays: integer("delivery_days").notNull().default(3),
-  active: boolean("active").notNull().default(true),
-  featured: boolean("featured").notNull().default(false),
-  rating: doublePrecision("rating").notNull().default(0),
-  reviewCount: integer("review_count").notNull().default(0),
-  createdAt: timestamp("created_at").notNull().defaultNow()
-});
-var orders = pgTable("orders", {
-  id: id(),
-  gigId: text("gig_id").notNull().references(() => gigs.id, { onDelete: "restrict" }),
-  buyerId: text("buyer_id").notNull().references(() => users.id, { onDelete: "restrict" }),
-  sellerId: text("seller_id").notNull().references(() => users.id, { onDelete: "restrict" }),
-  packageTier: text("package_tier").notNull(),
-  title: text("title").notNull(),
-  amountPi: doublePrecision("amount_pi").notNull(),
-  deliveryDays: integer("delivery_days").notNull(),
-  requirements: text("requirements").notNull().default(""),
-  status: text("status", { enum: orderStatusEnum }).notNull().default("created"),
-  deliveryNote: text("delivery_note"),
-  disputeReason: text("dispute_reason"),
-  createdAt: timestamp("created_at").notNull().defaultNow(),
-  fundedAt: timestamp("funded_at"),
-  deliveredAt: timestamp("delivered_at"),
-  completedAt: timestamp("completed_at")
-});
-var escrow = pgTable("escrow", {
-  id: id(),
-  orderId: text("order_id").notNull().references(() => orders.id, { onDelete: "cascade" }).unique(),
-  provider: text("provider").notNull(),
-  providerPaymentId: text("provider_payment_id"),
-  amountPi: doublePrecision("amount_pi").notNull(),
-  status: text("status", { enum: escrowStatusEnum }).notNull().default("awaiting_funding"),
-  fundedAt: timestamp("funded_at"),
-  releasedAt: timestamp("released_at"),
-  refundedAt: timestamp("refunded_at")
-});
-var reviews = pgTable("reviews", {
-  id: id(),
-  orderId: text("order_id").notNull().references(() => orders.id, { onDelete: "cascade" }),
-  gigId: text("gig_id").references(() => gigs.id, { onDelete: "set null" }),
-  authorId: text("author_id").notNull().references(() => users.id, { onDelete: "cascade" }),
-  targetId: text("target_id").notNull().references(() => users.id, { onDelete: "cascade" }),
-  role: text("role", { enum: reviewRoleEnum }).notNull(),
-  rating: integer("rating").notNull(),
-  comment: text("comment").notNull().default(""),
-  createdAt: timestamp("created_at").notNull().defaultNow()
-}, (t) => ({
-  uniqueAuthorOrder: uniqueIndex("reviews_order_author_unique").on(t.orderId, t.authorId)
-}));
-var freelancerApplications = pgTable("freelancer_applications", {
-  id: id(),
-  userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
-  shopName: text("shop_name").notNull(),
-  bio: text("bio").notNull(),
-  skills: jsonb("skills").$type().notNull().default([]),
-  portfolio: jsonb("portfolio").$type().notNull().default([]),
-  status: text("status", { enum: freelancerStatusEnum }).notNull().default("pending"),
-  submittedAt: timestamp("submitted_at").notNull().defaultNow(),
-  reviewedAt: timestamp("reviewed_at")
-});
-var usersRelations = relations(users, ({ many }) => ({
-  gigs: many(gigs)
-}));
-var gigsRelations = relations(gigs, ({ one }) => ({
-  seller: one(users, { fields: [gigs.sellerId], references: [users.id] })
-}));
-var ordersRelations = relations(orders, ({ one }) => ({
-  gig: one(gigs, { fields: [orders.gigId], references: [gigs.id] }),
-  buyer: one(users, { fields: [orders.buyerId], references: [users.id] }),
-  seller: one(users, { fields: [orders.sellerId], references: [users.id] }),
-  escrow: one(escrow, { fields: [orders.id], references: [escrow.orderId] })
-}));
-var gigPackageSchema = z.object({
-  name: z.string().min(1),
-  description: z.string().default(""),
-  price: z.number().positive(),
-  deliveryDays: z.number().int().positive(),
-  revisions: z.number().int().min(0),
-  features: z.array(z.string()).default([])
-});
-var insertGigSchema = createInsertSchema(gigs, {
-  packages: z.object({ basic: gigPackageSchema, standard: gigPackageSchema, premium: gigPackageSchema }),
-  tags: z.array(z.string()).default([])
-}).omit({ id: true, sellerId: true, rating: true, reviewCount: true, createdAt: true, active: true, featured: true });
-var applicationSchema = z.object({
-  shopName: z.string().min(2).max(60),
-  bio: z.string().min(20).max(1e3),
-  skills: z.array(z.string().min(1)).min(1).max(15),
-  portfolio: z.array(z.object({ title: z.string().min(1), url: z.string().url() })).max(8).default([])
-});
-var createOrderSchema = z.object({
-  gigId: z.string().min(1),
-  packageTier: z.enum(["basic", "standard", "premium"]),
-  requirements: z.string().max(2e3).default("")
-});
-var reviewSchema = z.object({
-  orderId: z.string().min(1),
-  rating: z.number().int().min(1).max(5),
-  comment: z.string().max(1e3).default("")
+var id, freelancerStatusEnum, orderStatusEnum, escrowStatusEnum, reviewRoleEnum, gigSortEnum, users, gigs, savedGigs, orders, escrow, reviews, freelancerApplications, usersRelations, gigsRelations, savedGigsRelations, ordersRelations, gigPackageSchema, insertGigSchema, applicationSchema, createOrderSchema, reviewSchema, gigsQuerySchema;
+var init_schema = __esm({
+  "shared/schema.ts"() {
+    id = () => text("id").primaryKey().$defaultFn(() => nanoid());
+    freelancerStatusEnum = ["none", "pending", "approved", "rejected"];
+    orderStatusEnum = [
+      "created",
+      "funded",
+      "in_progress",
+      "delivered",
+      "completed",
+      "disputed",
+      "refunded",
+      "cancelled"
+    ];
+    escrowStatusEnum = ["awaiting_funding", "held", "released", "refunded"];
+    reviewRoleEnum = ["client", "freelancer"];
+    gigSortEnum = ["newest", "budget_asc", "budget_desc", "rating"];
+    users = pgTable("users", {
+      id: id(),
+      piUid: text("pi_uid").notNull().unique(),
+      username: text("username").notNull(),
+      displayName: text("display_name").notNull(),
+      avatar: text("avatar").notNull(),
+      bio: text("bio").notNull().default(""),
+      country: text("country").notNull().default(""),
+      isClient: boolean("is_client").notNull().default(true),
+      isFreelancer: boolean("is_freelancer").notNull().default(false),
+      freelancerStatus: text("freelancer_status", { enum: freelancerStatusEnum }).notNull().default("none"),
+      shopName: text("shop_name"),
+      skills: jsonb("skills").$type().notNull().default([]),
+      portfolio: jsonb("portfolio").$type().notNull().default([]),
+      responseTime: text("response_time").notNull().default("1 hour"),
+      level: text("level").notNull().default("New"),
+      sellerRating: doublePrecision("seller_rating").notNull().default(0),
+      sellerReviewCount: integer("seller_review_count").notNull().default(0),
+      clientRating: doublePrecision("client_rating").notNull().default(0),
+      clientReviewCount: integer("client_review_count").notNull().default(0),
+      completedOrders: integer("completed_orders").notNull().default(0),
+      createdAt: timestamp("created_at").notNull().defaultNow()
+    });
+    gigs = pgTable("gigs", {
+      id: id(),
+      sellerId: text("seller_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+      title: text("title").notNull(),
+      description: text("description").notNull(),
+      category: text("category").notNull(),
+      image: text("image").notNull(),
+      tags: jsonb("tags").$type().notNull().default([]),
+      packages: jsonb("packages").$type().notNull(),
+      deliveryDays: integer("delivery_days").notNull().default(3),
+      active: boolean("active").notNull().default(true),
+      featured: boolean("featured").notNull().default(false),
+      rating: doublePrecision("rating").notNull().default(0),
+      reviewCount: integer("review_count").notNull().default(0),
+      createdAt: timestamp("created_at").notNull().defaultNow()
+    });
+    savedGigs = pgTable("saved_gigs", {
+      id: id(),
+      userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+      gigId: text("gig_id").notNull().references(() => gigs.id, { onDelete: "cascade" }),
+      savedAt: timestamp("saved_at").notNull().defaultNow()
+    }, (t) => ({
+      uniqueUserGig: uniqueIndex("saved_gigs_user_gig_unique").on(t.userId, t.gigId)
+    }));
+    orders = pgTable("orders", {
+      id: id(),
+      gigId: text("gig_id").notNull().references(() => gigs.id, { onDelete: "restrict" }),
+      buyerId: text("buyer_id").notNull().references(() => users.id, { onDelete: "restrict" }),
+      sellerId: text("seller_id").notNull().references(() => users.id, { onDelete: "restrict" }),
+      packageTier: text("package_tier").notNull(),
+      title: text("title").notNull(),
+      amountPi: doublePrecision("amount_pi").notNull(),
+      deliveryDays: integer("delivery_days").notNull(),
+      requirements: text("requirements").notNull().default(""),
+      status: text("status", { enum: orderStatusEnum }).notNull().default("created"),
+      deliveryNote: text("delivery_note"),
+      disputeReason: text("dispute_reason"),
+      createdAt: timestamp("created_at").notNull().defaultNow(),
+      fundedAt: timestamp("funded_at"),
+      deliveredAt: timestamp("delivered_at"),
+      completedAt: timestamp("completed_at")
+    });
+    escrow = pgTable("escrow", {
+      id: id(),
+      orderId: text("order_id").notNull().references(() => orders.id, { onDelete: "cascade" }).unique(),
+      provider: text("provider").notNull(),
+      providerPaymentId: text("provider_payment_id"),
+      amountPi: doublePrecision("amount_pi").notNull(),
+      status: text("status", { enum: escrowStatusEnum }).notNull().default("awaiting_funding"),
+      fundedAt: timestamp("funded_at"),
+      releasedAt: timestamp("released_at"),
+      refundedAt: timestamp("refunded_at")
+    });
+    reviews = pgTable("reviews", {
+      id: id(),
+      orderId: text("order_id").notNull().references(() => orders.id, { onDelete: "cascade" }),
+      gigId: text("gig_id").references(() => gigs.id, { onDelete: "set null" }),
+      authorId: text("author_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+      targetId: text("target_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+      role: text("role", { enum: reviewRoleEnum }).notNull(),
+      rating: integer("rating").notNull(),
+      comment: text("comment").notNull().default(""),
+      createdAt: timestamp("created_at").notNull().defaultNow()
+    }, (t) => ({
+      uniqueAuthorOrder: uniqueIndex("reviews_order_author_unique").on(t.orderId, t.authorId)
+    }));
+    freelancerApplications = pgTable("freelancer_applications", {
+      id: id(),
+      userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+      shopName: text("shop_name").notNull(),
+      bio: text("bio").notNull(),
+      skills: jsonb("skills").$type().notNull().default([]),
+      portfolio: jsonb("portfolio").$type().notNull().default([]),
+      status: text("status", { enum: freelancerStatusEnum }).notNull().default("pending"),
+      submittedAt: timestamp("submitted_at").notNull().defaultNow(),
+      reviewedAt: timestamp("reviewed_at")
+    });
+    usersRelations = relations(users, ({ many }) => ({
+      gigs: many(gigs)
+    }));
+    gigsRelations = relations(gigs, ({ one }) => ({
+      seller: one(users, { fields: [gigs.sellerId], references: [users.id] })
+    }));
+    savedGigsRelations = relations(savedGigs, ({ one }) => ({
+      user: one(users, { fields: [savedGigs.userId], references: [users.id] }),
+      gig: one(gigs, { fields: [savedGigs.gigId], references: [gigs.id] })
+    }));
+    ordersRelations = relations(orders, ({ one }) => ({
+      gig: one(gigs, { fields: [orders.gigId], references: [gigs.id] }),
+      buyer: one(users, { fields: [orders.buyerId], references: [users.id] }),
+      seller: one(users, { fields: [orders.sellerId], references: [users.id] }),
+      escrow: one(escrow, { fields: [orders.id], references: [escrow.orderId] })
+    }));
+    gigPackageSchema = z.object({
+      name: z.string().min(1),
+      description: z.string().default(""),
+      price: z.number().positive(),
+      deliveryDays: z.number().int().positive(),
+      revisions: z.number().int().min(0),
+      features: z.array(z.string()).default([])
+    });
+    insertGigSchema = createInsertSchema(gigs, {
+      packages: z.object({ basic: gigPackageSchema, standard: gigPackageSchema, premium: gigPackageSchema }),
+      tags: z.array(z.string()).default([])
+    }).omit({ id: true, sellerId: true, rating: true, reviewCount: true, createdAt: true, active: true, featured: true });
+    applicationSchema = z.object({
+      shopName: z.string().min(2).max(60),
+      bio: z.string().min(20).max(1e3),
+      skills: z.array(z.string().min(1)).min(1).max(15),
+      portfolio: z.array(z.object({ title: z.string().min(1), url: z.string().url() })).max(8).default([])
+    });
+    createOrderSchema = z.object({
+      gigId: z.string().min(1),
+      packageTier: z.enum(["basic", "standard", "premium"]),
+      requirements: z.string().max(2e3).default("")
+    });
+    reviewSchema = z.object({
+      orderId: z.string().min(1),
+      rating: z.number().int().min(1).max(5),
+      comment: z.string().max(1e3).default("")
+    });
+    gigsQuerySchema = z.object({
+      category: z.string().max(80).optional(),
+      q: z.string().max(200).optional(),
+      minBudget: z.coerce.number().positive().optional(),
+      maxBudget: z.coerce.number().positive().optional(),
+      sort: z.enum(gigSortEnum).optional()
+    });
+  }
 });
 
 // server/db.ts
+import { sql } from "drizzle-orm";
 import { mkdir, readdir, readFile } from "node:fs/promises";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-var _url = process.env.DATABASE_URL ?? "";
-var dbKind = /^postgres(ql)?:\/\//i.test(_url) ? "pg" : "pglite";
-var db = null;
-var pool = null;
 async function initDb() {
   if (dbKind === "pg") {
     const { default: pg } = await import("pg");
@@ -252,14 +280,210 @@ async function ensureSchema() {
   }
   console.log("[db] Schema ensured via pglite migration.");
 }
+var _url, dbKind, db, pool;
+var init_db = __esm({
+  "server/db.ts"() {
+    init_schema();
+    _url = process.env.DATABASE_URL ?? "";
+    dbKind = /^postgres(ql)?:\/\//i.test(_url) ? "pg" : "pglite";
+    db = null;
+    pool = null;
+  }
+});
+
+// server/seed.ts
+var seed_exports = {};
+__export(seed_exports, {
+  runSeed: () => runSeed
+});
+import { sql as sql3 } from "drizzle-orm";
+import { pathToFileURL } from "node:url";
+function mkPackages(base, days) {
+  return {
+    basic: {
+      name: "Basic",
+      description: "A focused starter package to get you going.",
+      price: base,
+      deliveryDays: days,
+      revisions: 1,
+      features: ["1 concept", "Core deliverable", `${days}-day delivery`]
+    },
+    standard: {
+      name: "Standard",
+      description: "The most popular option with more depth and revisions.",
+      price: Math.round(base * 1.8),
+      deliveryDays: days + 2,
+      revisions: 3,
+      features: ["Everything in Basic", "Source files", "Priority support", "3 revisions"]
+    },
+    premium: {
+      name: "Premium",
+      description: "The complete end-to-end solution.",
+      price: Math.round(base * 3),
+      deliveryDays: days + 4,
+      revisions: 10,
+      features: ["Everything in Standard", "Full ownership", "Unlimited revisions", "Post-delivery support"]
+    }
+  };
+}
+async function runSeed() {
+  console.log("Clearing existing gigs and seeded sellers...");
+  await db.execute(sql3`TRUNCATE TABLE ${gigs} CASCADE`);
+  await db.execute(sql3`DELETE FROM ${users} WHERE pi_uid LIKE 'mock_%' OR pi_uid LIKE 'seed_%'`);
+  const sellerIds = [];
+  for (const s of sellers) {
+    const piUid = `mock_${s.username}`;
+    const [row] = await db.insert(users).values({
+      piUid,
+      username: s.username,
+      displayName: s.displayName,
+      avatar: s.avatar,
+      bio: s.bio,
+      country: s.country,
+      isClient: true,
+      isFreelancer: true,
+      freelancerStatus: "approved",
+      shopName: s.shopName,
+      skills: s.skills,
+      responseTime: s.responseTime,
+      level: s.level,
+      sellerRating: s.rating,
+      sellerReviewCount: 0,
+      completedOrders: s.completedOrders
+    }).onConflictDoUpdate({
+      target: users.piUid,
+      set: { shopName: s.shopName, isFreelancer: true, freelancerStatus: "approved" }
+    }).returning();
+    sellerIds.push(row.id);
+  }
+  for (const g of gigSeeds) {
+    await db.insert(gigs).values({
+      sellerId: sellerIds[g.sellerIdx],
+      title: g.title,
+      description: g.description,
+      category: g.category,
+      image: g.image,
+      tags: g.tags,
+      packages: mkPackages(g.price, g.deliveryDays),
+      deliveryDays: g.deliveryDays,
+      featured: g.featured,
+      rating: g.rating,
+      reviewCount: g.reviewCount
+    });
+  }
+  console.log(`Seeded ${sellers.length} sellers and ${gigSeeds.length} gigs.`);
+}
+var sellers, gigSeeds;
+var init_seed = __esm({
+  "server/seed.ts"() {
+    init_db();
+    init_schema();
+    sellers = [
+      {
+        username: "alexrivera",
+        displayName: "Alex Rivera",
+        avatar: "https://api.dicebear.com/7.x/avataaars/svg?seed=Alex",
+        level: "Top Rated",
+        country: "Philippines",
+        bio: "Full-stack developer with 5+ years building Web3 and blockchain apps. Pi Network enthusiast since Day 1.",
+        completedOrders: 342,
+        responseTime: "1 hour",
+        skills: ["React", "Node.js", "Solidity", "TypeScript"],
+        rating: 4.9,
+        shopName: "Rivera Web3 Studio"
+      },
+      {
+        username: "priyasharma",
+        displayName: "Priya Sharma",
+        avatar: "https://api.dicebear.com/7.x/avataaars/svg?seed=Priya",
+        level: "Pro",
+        country: "India",
+        bio: "UI/UX designer crafting clean, modern interfaces for crypto and fintech products.",
+        completedOrders: 218,
+        responseTime: "2 hours",
+        skills: ["Figma", "Webflow", "Branding", "UI/UX"],
+        rating: 4.8,
+        shopName: "Pixel & Pi Design"
+      },
+      {
+        username: "marcochen",
+        displayName: "Marco Chen",
+        avatar: "https://api.dicebear.com/7.x/avataaars/svg?seed=Marco",
+        level: "Rising",
+        country: "Taiwan",
+        bio: "Smart contract auditor and DeFi developer. Building secure blockchain apps.",
+        completedOrders: 87,
+        responseTime: "3 hours",
+        skills: ["Solidity", "Rust", "Audit", "DeFi"],
+        rating: 4.7,
+        shopName: "ChainGuard Audits"
+      },
+      {
+        username: "fatimaalrashid",
+        displayName: "Fatima Al-Rashid",
+        avatar: "https://api.dicebear.com/7.x/avataaars/svg?seed=Fatima",
+        level: "Top Rated",
+        country: "UAE",
+        bio: "Content strategist and crypto copywriter. I make complex ideas simple and compelling.",
+        completedOrders: 456,
+        responseTime: "30 min",
+        skills: ["Copywriting", "SEO", "Content Strategy", "Web3"],
+        rating: 5,
+        shopName: "Clarity Crypto Content"
+      },
+      {
+        username: "jamesokonkwo",
+        displayName: "James Okonkwo",
+        avatar: "https://api.dicebear.com/7.x/avataaars/svg?seed=James",
+        level: "Rising",
+        country: "Nigeria",
+        bio: "Mobile developer specializing in Pi apps and cross-platform solutions with Flutter.",
+        completedOrders: 134,
+        responseTime: "2 hours",
+        skills: ["Flutter", "Dart", "React Native", "iOS", "Android"],
+        rating: 4.6,
+        shopName: "Okonkwo Mobile Labs"
+      }
+    ];
+    gigSeeds = [
+      { sellerIdx: 0, title: "Build a Full-Stack Pi Network dApp with React & Node.js", description: "I will develop a complete decentralized application on Pi Network, including wallet integration, Pi SDK authentication, and custom smart contract interactions.", category: "development", price: 50, rating: 4.9, reviewCount: 128, deliveryDays: 7, tags: ["Pi Network", "React", "Node.js", "Web3"], image: "https://images.unsplash.com/photo-1639762681485-074b7f938ba0?w=600&q=80", featured: true },
+      { sellerIdx: 1, title: "Design a Modern Crypto Wallet UI/UX in Figma", description: "Professional UI/UX design for your Pi wallet or crypto app. Includes wireframes, full hi-fi mockups, and developer handoff.", category: "design", price: 30, rating: 4.8, reviewCount: 94, deliveryDays: 4, tags: ["UI Design", "Figma", "Crypto", "Wallet"], image: "https://images.unsplash.com/photo-1611974789855-9c2a0a7236a3?w=600&q=80", featured: true },
+      { sellerIdx: 2, title: "Smart Contract Audit & Security Review", description: "Thorough security audit of your Solidity or Rust smart contracts. I will identify vulnerabilities, gas optimizations, and provide a detailed report.", category: "development", price: 80, rating: 4.7, reviewCount: 41, deliveryDays: 5, tags: ["Smart Contract", "Security", "Solidity", "Audit"], image: "https://images.unsplash.com/photo-1558494949-ef010cbdcc31?w=600&q=80", featured: false },
+      { sellerIdx: 3, title: "Write Compelling Web3 & Crypto Content", description: "SEO-optimized blog posts, whitepapers, and landing page copy for your blockchain project. 100% original, no AI fluff.", category: "writing", price: 15, rating: 5, reviewCount: 203, deliveryDays: 2, tags: ["Content Writing", "Web3", "SEO", "Crypto"], image: "https://images.unsplash.com/photo-1471107340929-a87cd0f5b5f3?w=600&q=80", featured: true },
+      { sellerIdx: 4, title: "Build a Cross-Platform Pi App with Flutter", description: "Native-feel mobile app for Pi Network using Flutter. iOS, Android, and web from a single codebase with Pi SDK integration.", category: "development", price: 60, rating: 4.6, reviewCount: 67, deliveryDays: 10, tags: ["Flutter", "Mobile", "Pi Network", "Cross-Platform"], image: "https://images.unsplash.com/photo-1512941937669-90a1b58e7e9c?w=600&q=80", featured: false },
+      { sellerIdx: 1, title: "Brand Identity Design for Your Pi Project", description: "Complete branding package: logo, color palette, typography, and brand guidelines. Built for the Web3 era.", category: "design", price: 45, rating: 4.9, reviewCount: 112, deliveryDays: 5, tags: ["Branding", "Logo", "Identity", "Design"], image: "https://images.unsplash.com/photo-1561070791-2526d30994b5?w=600&q=80", featured: false },
+      { sellerIdx: 3, title: "Pi Network Marketing Strategy & Community Growth", description: "Full marketing playbook for your Pi project: social media strategy, community management, and growth hacking tactics.", category: "marketing", price: 25, rating: 4.8, reviewCount: 88, deliveryDays: 3, tags: ["Marketing", "Social Media", "Community", "Growth"], image: "https://images.unsplash.com/photo-1460925895917-afdab827c52f?w=600&q=80", featured: false },
+      { sellerIdx: 2, title: "DeFi Protocol Architecture & Technical Consulting", description: "Expert consulting for your DeFi project on Pi Network. Architecture review, tokenomics, and implementation roadmap.", category: "development", price: 120, rating: 4.7, reviewCount: 29, deliveryDays: 3, tags: ["DeFi", "Consulting", "Architecture", "Tokenomics"], image: "https://images.unsplash.com/photo-1551288049-bebda4e38f71?w=600&q=80", featured: false }
+    ];
+    if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+      initDb().then(runSeed).then(async () => {
+        if (pool) await pool.end();
+        process.exit(0);
+      }).catch(async (err) => {
+        console.error("Seed failed:", err);
+        if (pool) await pool.end();
+        process.exit(1);
+      });
+    }
+  }
+});
+
+// server/index.ts
+init_db();
+import express2 from "express";
+import { ZodError } from "zod";
 
 // server/auth.ts
+init_db();
 import session from "express-session";
 import connectPgSimple from "connect-pg-simple";
 
 // server/storage.ts
-import { and, desc, eq, ilike, or, sql as sql2 } from "drizzle-orm";
+init_db();
+init_schema();
+import { and, asc, desc, eq, ilike, or, sql as sql2 } from "drizzle-orm";
 var AVATAR_BASE = "https://api.dicebear.com/7.x/bottts-neutral/svg?seed=";
+var basicPriceExpr = sql2`(${gigs.packages} -> 'basic' ->> 'price')::double precision`;
 var storage = {
   // ---------- Users ----------
   async getUser(id2) {
@@ -291,10 +515,31 @@ var storage = {
       const term = `%${opts.q}%`;
       conditions.push(or(ilike(gigs.title, term), ilike(gigs.description, term)));
     }
+    if (opts.minBudget != null) {
+      conditions.push(sql2`${basicPriceExpr} >= ${opts.minBudget}`);
+    }
+    if (opts.maxBudget != null) {
+      conditions.push(sql2`${basicPriceExpr} <= ${opts.maxBudget}`);
+    }
+    const getOrderBy = () => {
+      switch (opts.sort) {
+        case "budget_asc":
+          return asc(basicPriceExpr);
+        case "budget_desc":
+          return desc(basicPriceExpr);
+        case "rating":
+          return desc(gigs.rating);
+        case "newest":
+          return desc(gigs.createdAt);
+        default:
+          return [desc(gigs.featured), desc(gigs.createdAt)];
+      }
+    };
     return db.query.gigs.findMany({
       where: conditions.length ? and(...conditions) : void 0,
       with: { seller: true },
-      orderBy: [desc(gigs.featured), desc(gigs.createdAt)]
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      orderBy: getOrderBy()
     });
   },
   async getGig(id2) {
@@ -303,6 +548,32 @@ var storage = {
   async createGig(sellerId, data) {
     const [row] = await db.insert(gigs).values({ ...data, sellerId }).returning();
     return row;
+  },
+  // ---------- Saved gigs (bookmarks) ----------
+  /** Toggle-save: insert on first call; idempotent on repeat (ON CONFLICT DO NOTHING). */
+  async saveGig(userId, gigId) {
+    await db.insert(savedGigs).values({ userId, gigId }).onConflictDoNothing();
+  },
+  /** Remove a saved bookmark. No-op if not saved. */
+  async unsaveGig(userId, gigId) {
+    await db.delete(savedGigs).where(and(eq(savedGigs.userId, userId), eq(savedGigs.gigId, gigId)));
+  },
+  /** List all gigs bookmarked by this user (active gigs only, newest bookmark first). */
+  async listSavedGigs(userId) {
+    const rows = await db.select().from(savedGigs).innerJoin(gigs, eq(savedGigs.gigId, gigs.id)).innerJoin(users, eq(gigs.sellerId, users.id)).where(and(eq(savedGigs.userId, userId), eq(gigs.active, true))).orderBy(desc(savedGigs.savedAt));
+    return rows.map((r) => ({ ...r.gigs, seller: r.users }));
+  },
+  /** Return the set of gig IDs saved by this user (for bulk bookmark state on listing pages). */
+  async listSavedGigIds(userId) {
+    const rows = await db.select({ gigId: savedGigs.gigId }).from(savedGigs).where(eq(savedGigs.userId, userId));
+    return rows.map((r) => r.gigId);
+  },
+  /** Check whether a specific gig is saved by this user. */
+  async isSavedGig(userId, gigId) {
+    const row = await db.query.savedGigs.findFirst({
+      where: and(eq(savedGigs.userId, userId), eq(savedGigs.gigId, gigId))
+    });
+    return !!row;
   },
   // ---------- Orders ----------
   async createOrder(data) {
@@ -543,6 +814,7 @@ var piAuth = PI_MODE === "live" ? liveAuth : mockAuth;
 var piPayments = PI_MODE === "live" ? livePayments : mockPayments;
 
 // server/routes.ts
+init_schema();
 var CATEGORIES = [
   { id: "1", name: "Development", icon: "\u{1F4BB}", slug: "development" },
   { id: "2", name: "Design", icon: "\u{1F3A8}", slug: "design" },
@@ -663,9 +935,14 @@ function createApiRouter() {
   router.get(
     "/gigs",
     h(async (req, res) => {
-      const category = typeof req.query.category === "string" ? req.query.category : void 0;
-      const q = typeof req.query.q === "string" ? req.query.q : void 0;
-      const gigs2 = await storage.listGigs({ category, q });
+      const params = gigsQuerySchema.parse({
+        category: req.query.category,
+        q: req.query.q,
+        minBudget: req.query.minBudget,
+        maxBudget: req.query.maxBudget,
+        sort: req.query.sort
+      });
+      const gigs2 = await storage.listGigs(params);
       res.json(gigs2.map((g) => ({ ...g, seller: publicUser(g.seller) })));
     })
   );
@@ -701,6 +978,42 @@ function createApiRouter() {
     h(async (req, res) => {
       const gigs2 = await storage.listGigs({ sellerId: req.currentUser.id, activeOnly: false });
       res.json(gigs2.map((g) => ({ ...g, seller: publicUser(g.seller) })));
+    })
+  );
+  router.get(
+    "/me/saved",
+    requireAuth,
+    h(async (req, res) => {
+      const gigs2 = await storage.listSavedGigs(req.currentUser.id);
+      res.json(gigs2.map((g) => ({ ...g, seller: publicUser(g.seller) })));
+    })
+  );
+  router.get(
+    "/me/saved/ids",
+    requireAuth,
+    h(async (req, res) => {
+      const ids = await storage.listSavedGigIds(req.currentUser.id);
+      res.json(ids);
+    })
+  );
+  router.post(
+    "/me/saved/:gigId",
+    requireAuth,
+    h(async (req, res) => {
+      const gigId = String(req.params.gigId);
+      const gig = await storage.getGig(gigId);
+      if (!gig) return res.status(404).json({ error: "Gig not found." });
+      await storage.saveGig(req.currentUser.id, gigId);
+      res.status(201).json({ saved: true, gigId });
+    })
+  );
+  router.delete(
+    "/me/saved/:gigId",
+    requireAuth,
+    h(async (req, res) => {
+      const gigId = String(req.params.gigId);
+      await storage.unsaveGig(req.currentUser.id, gigId);
+      res.json({ saved: false, gigId });
     })
   );
   router.get(
@@ -975,6 +1288,8 @@ function serveStatic(app) {
 }
 
 // server/index.ts
+init_schema();
+import { sql as sql4 } from "drizzle-orm";
 var isProd = process.env.NODE_ENV === "production";
 var PORT = Number(process.env.PORT) || 5e3;
 function buildApp() {
@@ -1030,6 +1345,17 @@ function buildApp() {
 }
 async function main() {
   await initDb();
+  if (!isProd && dbKind !== "pg") {
+    try {
+      const [row] = await db.select({ count: sql4`count(*)::int` }).from(gigs);
+      if (!row || !row.count) {
+        const { runSeed: runSeed2 } = await Promise.resolve().then(() => (init_seed(), seed_exports));
+        await runSeed2();
+      }
+    } catch (err) {
+      console.warn("[autoseed] skipped:", err instanceof Error ? err.message : err);
+    }
+  }
   const app = buildApp();
   if (isProd) {
     serveStatic(app);
