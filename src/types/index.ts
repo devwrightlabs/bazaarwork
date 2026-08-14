@@ -126,3 +126,12 @@ export interface Category {
 }
 
 export type PiMode = 'mock' | 'live'
+
+export type GigSort = 'newest' | 'budget_asc' | 'budget_desc' | 'rating'
+
+export interface SavedGig {
+  id: string
+  userId: string
+  gigId: string
+  savedAt: string
+}

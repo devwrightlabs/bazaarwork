@@ -1,4 +1,4 @@
-import type { Category, Gig, GigReview, Order, PublicUser, SessionUser, UserReview } from '../types'
+import type { Category, Gig, GigReview, GigSort, Order, PublicUser, SessionUser, UserReview } from '../types'
 
 const BASE = '/api'
 
@@ -43,16 +43,27 @@ export const api = {
 
   // catalog
   categories: () => request<Category[]>('/categories'),
-  gigs: (params: { category?: string; q?: string } = {}) => {
+  gigs: (params: { category?: string; q?: string; minBudget?: number; maxBudget?: number; sort?: GigSort } = {}) => {
     const qs = new URLSearchParams()
     if (params.category) qs.set('category', params.category)
     if (params.q) qs.set('q', params.q)
+    if (params.minBudget != null) qs.set('minBudget', String(params.minBudget))
+    if (params.maxBudget != null) qs.set('maxBudget', String(params.maxBudget))
+    if (params.sort) qs.set('sort', params.sort)
     const suffix = qs.toString() ? `?${qs.toString()}` : ''
     return request<Gig[]>(`/gigs${suffix}`)
   },
   gig: (id: string) => request<Gig & { reviews: GigReview[] }>(`/gigs/${id}`),
   myGigs: () => request<Gig[]>('/me/gigs'),
   createGig: (data: unknown) => request<{ gig: Gig }>('/gigs', { method: 'POST', body: JSON.stringify(data) }),
+
+  // saved gigs
+  savedGigs: () => request<Gig[]>('/me/saved'),
+  savedGigIds: () => request<string[]>('/me/saved/ids'),
+  saveGig: (gigId: string) =>
+    request<{ saved: true; gigId: string }>(`/me/saved/${encodeURIComponent(gigId)}`, { method: 'POST' }),
+  unsaveGig: (gigId: string) =>
+    request<{ saved: false; gigId: string }>(`/me/saved/${encodeURIComponent(gigId)}`, { method: 'DELETE' }),
 
   // users
   user: (id: string) => request<{ user: PublicUser; gigs: Gig[]; reviews: UserReview[] }>(`/users/${id}`),

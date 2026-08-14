@@ -8,6 +8,7 @@ import {
   applicationSchema,
   createOrderSchema,
   reviewSchema,
+  gigsQuerySchema,
   type GigPackages,
 } from '../shared/schema'
 
@@ -170,9 +171,14 @@ export function createApiRouter(): Router {
   router.get(
     '/gigs',
     h(async (req, res) => {
-      const category = typeof req.query.category === 'string' ? req.query.category : undefined
-      const q = typeof req.query.q === 'string' ? req.query.q : undefined
-      const gigs = await storage.listGigs({ category, q })
+      const params = gigsQuerySchema.parse({
+        category: req.query.category,
+        q: req.query.q,
+        minBudget: req.query.minBudget,
+        maxBudget: req.query.maxBudget,
+        sort: req.query.sort,
+      })
+      const gigs = await storage.listGigs(params)
       res.json(gigs.map((g) => ({ ...g, seller: publicUser(g.seller) })))
     }),
   )
@@ -211,6 +217,47 @@ export function createApiRouter(): Router {
     h(async (req, res) => {
       const gigs = await storage.listGigs({ sellerId: req.currentUser!.id, activeOnly: false })
       res.json(gigs.map((g) => ({ ...g, seller: publicUser(g.seller) })))
+    }),
+  )
+
+  // ---------- Saved gigs (bookmarks) ----------
+  router.get(
+    '/me/saved',
+    requireAuth,
+    h(async (req, res) => {
+      const gigs = await storage.listSavedGigs(req.currentUser!.id)
+      res.json(gigs.map((g) => ({ ...g, seller: publicUser(g.seller) })))
+    }),
+  )
+
+  router.get(
+    '/me/saved/ids',
+    requireAuth,
+    h(async (req, res) => {
+      const ids = await storage.listSavedGigIds(req.currentUser!.id)
+      res.json(ids)
+    }),
+  )
+
+  router.post(
+    '/me/saved/:gigId',
+    requireAuth,
+    h(async (req, res) => {
+      const gigId = String(req.params.gigId)
+      const gig = await storage.getGig(gigId)
+      if (!gig) return res.status(404).json({ error: 'Gig not found.' })
+      await storage.saveGig(req.currentUser!.id, gigId)
+      res.status(201).json({ saved: true, gigId })
+    }),
+  )
+
+  router.delete(
+    '/me/saved/:gigId',
+    requireAuth,
+    h(async (req, res) => {
+      const gigId = String(req.params.gigId)
+      await storage.unsaveGig(req.currentUser!.id, gigId)
+      res.json({ saved: false, gigId })
     }),
   )
 

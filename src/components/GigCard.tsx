@@ -1,20 +1,30 @@
 import { Link } from 'react-router-dom'
-import { Star, Clock, Heart } from 'lucide-react'
+import { Star, Clock, Bookmark } from 'lucide-react'
 import type { Gig } from '../types'
 
 interface Props {
   gig: Gig
+  /** Whether this gig is bookmarked by the current user. */
+  isSaved?: boolean
+  /** If provided, the bookmark button is active and calls this on click. */
+  onToggleSave?: (gigId: string, newSaved: boolean) => void
 }
 
 const levelColors: Record<string, string> = {
-  'New': 'var(--text-secondary)',
-  'Rising': '#10B981',
+  New: 'var(--text-secondary)',
+  Rising: '#10B981',
   'Top Rated': '#F59E0B',
-  'Pro': '#8B5CF6',
+  Pro: '#8B5CF6',
 }
 
-export default function GigCard({ gig }: Props) {
+export default function GigCard({ gig, isSaved = false, onToggleSave }: Props) {
   const fromPrice = gig.packages.basic.price
+
+  const handleBookmark = (e: React.MouseEvent) => {
+    e.preventDefault()
+    e.stopPropagation()
+    if (onToggleSave) onToggleSave(gig.id, !isSaved)
+  }
 
   return (
     <Link to={`/gig/${gig.id}`} style={{ display: 'block' }}>
@@ -33,12 +43,14 @@ export default function GigCard({ gig }: Props) {
               Featured
             </span>
           )}
+          {/* Bookmark button */}
           <button
+            aria-label={isSaved ? 'Remove bookmark' : 'Bookmark this gig'}
             style={{
               position: 'absolute',
               top: 10,
               right: 10,
-              background: 'rgba(0,0,0,0.5)',
+              background: isSaved ? 'rgba(240,192,64,0.85)' : 'rgba(0,0,0,0.5)',
               border: 'none',
               borderRadius: '50%',
               width: 32,
@@ -46,15 +58,24 @@ export default function GigCard({ gig }: Props) {
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
-              cursor: 'pointer',
+              cursor: onToggleSave ? 'pointer' : 'default',
               backdropFilter: 'blur(4px)',
               transition: 'background 0.2s',
             }}
-            onClick={(e) => e.preventDefault()}
-            onMouseEnter={(e) => (e.currentTarget.style.background = 'rgba(108,60,225,0.7)')}
-            onMouseLeave={(e) => (e.currentTarget.style.background = 'rgba(0,0,0,0.5)')}
+            onClick={handleBookmark}
+            onMouseEnter={(e) => {
+              if (!onToggleSave) return
+              e.currentTarget.style.background = isSaved ? 'rgba(240,192,64,1)' : 'rgba(108,60,225,0.7)'
+            }}
+            onMouseLeave={(e) => {
+              e.currentTarget.style.background = isSaved ? 'rgba(240,192,64,0.85)' : 'rgba(0,0,0,0.5)'
+            }}
           >
-            <Heart size={14} color="white" />
+            <Bookmark
+              size={14}
+              color={isSaved ? '#0A0A0F' : 'white'}
+              fill={isSaved ? '#0A0A0F' : 'none'}
+            />
           </button>
         </div>
 
@@ -87,15 +108,17 @@ export default function GigCard({ gig }: Props) {
 
         {/* Title */}
         <div style={{ padding: '10px 14px' }}>
-          <p style={{
-            fontSize: 14,
-            lineHeight: 1.5,
-            display: '-webkit-box',
-            WebkitLineClamp: 2,
-            WebkitBoxOrient: 'vertical',
-            overflow: 'hidden',
-            color: 'var(--text-primary)',
-          }}>
+          <p
+            style={{
+              fontSize: 14,
+              lineHeight: 1.5,
+              display: '-webkit-box',
+              WebkitLineClamp: 2,
+              WebkitBoxOrient: 'vertical',
+              overflow: 'hidden',
+              color: 'var(--text-primary)',
+            }}
+          >
             {gig.title}
           </p>
         </div>
@@ -108,14 +131,16 @@ export default function GigCard({ gig }: Props) {
         </div>
 
         {/* Price & delivery */}
-        <div style={{
-          padding: '12px 14px',
-          marginTop: 10,
-          borderTop: '1px solid var(--border)',
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-        }}>
+        <div
+          style={{
+            padding: '12px 14px',
+            marginTop: 10,
+            borderTop: '1px solid var(--border)',
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+          }}
+        >
           <div style={{ display: 'flex', alignItems: 'center', gap: 4, color: 'var(--text-muted)', fontSize: 12 }}>
             <Clock size={12} />
             <span>{gig.deliveryDays}d delivery</span>

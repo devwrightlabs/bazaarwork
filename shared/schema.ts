@@ -20,6 +20,8 @@ export const orderStatusEnum = [
 export const escrowStatusEnum = ['awaiting_funding', 'held', 'released', 'refunded'] as const
 export const reviewRoleEnum = ['client', 'freelancer'] as const
 
+export const gigSortEnum = ['newest', 'budget_asc', 'budget_desc', 'rating'] as const
+
 export const users = pgTable('users', {
   id: id(),
   piUid: text('pi_uid').notNull().unique(),
@@ -60,6 +62,15 @@ export const gigs = pgTable('gigs', {
   reviewCount: integer('review_count').notNull().default(0),
   createdAt: timestamp('created_at').notNull().defaultNow(),
 })
+
+export const savedGigs = pgTable('saved_gigs', {
+  id: id(),
+  userId: text('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  gigId: text('gig_id').notNull().references(() => gigs.id, { onDelete: 'cascade' }),
+  savedAt: timestamp('saved_at').notNull().defaultNow(),
+}, (t) => ({
+  uniqueUserGig: uniqueIndex('saved_gigs_user_gig_unique').on(t.userId, t.gigId),
+}))
 
 export const orders = pgTable('orders', {
   id: id(),
@@ -118,6 +129,8 @@ export const freelancerApplications = pgTable('freelancer_applications', {
   reviewedAt: timestamp('reviewed_at'),
 })
 
+// ---------- Relations ----------
+
 export const usersRelations = relations(users, ({ many }) => ({
   gigs: many(gigs),
 }))
@@ -126,12 +139,20 @@ export const gigsRelations = relations(gigs, ({ one }) => ({
   seller: one(users, { fields: [gigs.sellerId], references: [users.id] }),
 }))
 
+// savedGigs only needs forward relations to user + gig for db.query.savedGigs usage.
+export const savedGigsRelations = relations(savedGigs, ({ one }) => ({
+  user: one(users, { fields: [savedGigs.userId], references: [users.id] }),
+  gig: one(gigs, { fields: [savedGigs.gigId], references: [gigs.id] }),
+}))
+
 export const ordersRelations = relations(orders, ({ one }) => ({
   gig: one(gigs, { fields: [orders.gigId], references: [gigs.id] }),
   buyer: one(users, { fields: [orders.buyerId], references: [users.id] }),
   seller: one(users, { fields: [orders.sellerId], references: [users.id] }),
   escrow: one(escrow, { fields: [orders.id], references: [escrow.orderId] }),
 }))
+
+// ---------- Types ----------
 
 export type GigPackage = {
   name: string
@@ -149,10 +170,13 @@ export type GigPackages = {
 
 export type User = typeof users.$inferSelect
 export type Gig = typeof gigs.$inferSelect
+export type SavedGig = typeof savedGigs.$inferSelect
 export type Order = typeof orders.$inferSelect
 export type Escrow = typeof escrow.$inferSelect
 export type Review = typeof reviews.$inferSelect
 export type FreelancerApplication = typeof freelancerApplications.$inferSelect
+
+// ---------- Validation schemas ----------
 
 export const gigPackageSchema = z.object({
   name: z.string().min(1),
@@ -185,4 +209,12 @@ export const reviewSchema = z.object({
   orderId: z.string().min(1),
   rating: z.number().int().min(1).max(5),
   comment: z.string().max(1000).default(''),
+})
+
+export const gigsQuerySchema = z.object({
+  category: z.string().max(80).optional(),
+  q: z.string().max(200).optional(),
+  minBudget: z.coerce.number().positive().optional(),
+  maxBudget: z.coerce.number().positive().optional(),
+  sort: z.enum(gigSortEnum).optional(),
 })

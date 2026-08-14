@@ -172,6 +172,185 @@ console.log('\n[j] Unauthorised guard: POST /api/gigs without approved-freelance
   assertStatus('POST /api/gigs (client only) → 403', nonFreelancerRes, 403)
 }
 
+// ── k) Search + filter + sort ────────────────────────────────────────────────
+console.log('\n[k] Search / filter / sort')
+{
+  // Keyword search — should return gig containing "Pi" in title
+  const searchRes = await request(app).get('/api/gigs?q=Pi')
+  assertStatus('GET /api/gigs?q=Pi → 200', searchRes, 200)
+  assert(
+    'keyword search returns at least one gig',
+    Array.isArray(searchRes.body) && searchRes.body.length > 0,
+    JSON.stringify(searchRes.body).slice(0, 100),
+  )
+  assert(
+    'all results mention Pi in title or description',
+    (searchRes.body as Array<{ title: string; description: string }>).every(
+      (g) =>
+        g.title.toLowerCase().includes('pi') ||
+        g.description.toLowerCase().includes('pi'),
+    ),
+    'some gig has no Pi in title/description',
+  )
+
+  // Budget ceiling — sellersam's gig has basic price=10; maxBudget=15 should include it
+  const budgetRes = await request(app).get('/api/gigs?maxBudget=15')
+  assertStatus('GET /api/gigs?maxBudget=15 → 200', budgetRes, 200)
+  assert(
+    'maxBudget=15 returns gigs with basic price ≤ 15',
+    Array.isArray(budgetRes.body) &&
+      (budgetRes.body as Array<{ packages: { basic: { price: number } } }>).every(
+        (g) => g.packages.basic.price <= 15,
+      ),
+    JSON.stringify(budgetRes.body.map((g: { packages: { basic: { price: number } } }) => g.packages.basic.price)),
+  )
+
+  // Budget floor — minBudget=20 should exclude gigs with basic price < 20
+  const minBudgetRes = await request(app).get('/api/gigs?minBudget=20')
+  assertStatus('GET /api/gigs?minBudget=20 → 200', minBudgetRes, 200)
+  assert(
+    'minBudget=20 returns gigs with basic price ≥ 20',
+    Array.isArray(minBudgetRes.body) &&
+      (minBudgetRes.body as Array<{ packages: { basic: { price: number } } }>).every(
+        (g) => g.packages.basic.price >= 20,
+      ),
+    JSON.stringify(minBudgetRes.body.map((g: { packages: { basic: { price: number } } }) => g.packages.basic.price)),
+  )
+
+  // Sort budget_asc — prices should be non-decreasing
+  const sortAscRes = await request(app).get('/api/gigs?sort=budget_asc')
+  assertStatus('GET /api/gigs?sort=budget_asc → 200', sortAscRes, 200)
+  {
+    const prices = (sortAscRes.body as Array<{ packages: { basic: { price: number } } }>).map(
+      (g) => g.packages.basic.price,
+    )
+    const sorted = [...prices].sort((a, b) => a - b)
+    assert(
+      'budget_asc order is non-decreasing',
+      JSON.stringify(prices) === JSON.stringify(sorted),
+      `prices=${JSON.stringify(prices)}`,
+    )
+  }
+
+  // Sort budget_desc — prices should be non-increasing
+  const sortDescRes = await request(app).get('/api/gigs?sort=budget_desc')
+  assertStatus('GET /api/gigs?sort=budget_desc → 200', sortDescRes, 200)
+  {
+    const prices = (sortDescRes.body as Array<{ packages: { basic: { price: number } } }>).map(
+      (g) => g.packages.basic.price,
+    )
+    const sorted = [...prices].sort((a, b) => b - a)
+    assert(
+      'budget_desc order is non-increasing',
+      JSON.stringify(prices) === JSON.stringify(sorted),
+      `prices=${JSON.stringify(prices)}`,
+    )
+  }
+
+  // Sort newest — createdAt should be non-increasing
+  const sortNewestRes = await request(app).get('/api/gigs?sort=newest')
+  assertStatus('GET /api/gigs?sort=newest → 200', sortNewestRes, 200)
+  {
+    const dates = (sortNewestRes.body as Array<{ createdAt: string }>).map((g) => g.createdAt)
+    const sorted = [...dates].sort((a, b) => +new Date(b) - +new Date(a))
+    assert(
+      'newest sort is non-increasing by createdAt',
+      JSON.stringify(dates) === JSON.stringify(sorted),
+      `dates=${JSON.stringify(dates).slice(0, 100)}`,
+    )
+  }
+
+  // Category filter
+  const catRes = await request(app).get('/api/gigs?category=development')
+  assertStatus('GET /api/gigs?category=development → 200', catRes, 200)
+  assert(
+    'category filter returns only development gigs',
+    Array.isArray(catRes.body) &&
+      catRes.body.length > 0 &&
+      (catRes.body as Array<{ category: string }>).every((g) => g.category === 'development'),
+    JSON.stringify(catRes.body.map((g: { category: string }) => g.category)),
+  )
+
+  // Invalid sort value → 400 (Zod rejects unknown enum value)
+  const badSortRes = await request(app).get('/api/gigs?sort=hacked')
+  assertStatus('GET /api/gigs?sort=hacked → 400', badSortRes, 400)
+}
+
+// ── l) Saved gigs (bookmarks) ──────────────────────────────────────────────
+console.log('\n[l] Saved gigs — bookmark CRUD + cross-user isolation')
+{
+  // Unauthenticated save → 401
+  const anonSave = await request(app).post(`/api/me/saved/${gigId}`)
+  assertStatus('POST /me/saved/:gigId (no auth) → 401', anonSave, 401)
+
+  // Unauthenticated GET saved → 401
+  const anonList = await request(app).get('/api/me/saved')
+  assertStatus('GET /me/saved (no auth) → 401', anonList, 401)
+
+  // buyerbob saves the gig created by sellersam
+  const saveRes = await agent.post(`/api/me/saved/${gigId}`)
+  assertStatus('POST /me/saved/:gigId (buyerbob) → 201', saveRes, 201)
+  assert('save response has saved:true', saveRes.body?.saved === true, JSON.stringify(saveRes.body))
+
+  // Idempotent double-save → still 201, not an error
+  const saveAgain = await agent.post(`/api/me/saved/${gigId}`)
+  assertStatus('POST /me/saved/:gigId (double-save idempotent) → 201', saveAgain, 201)
+
+  // buyerbob lists saved gigs — should see the gig
+  const listRes = await agent.get('/api/me/saved')
+  assertStatus('GET /me/saved (buyerbob) → 200', listRes, 200)
+  assert(
+    'buyerbob saved list contains gigId',
+    Array.isArray(listRes.body) && listRes.body.some((g: { id: string }) => g.id === gigId),
+    JSON.stringify(listRes.body?.map((g: { id: string }) => g.id)),
+  )
+  assert(
+    'saved gig has seller field',
+    listRes.body?.[0]?.seller !== undefined,
+    JSON.stringify(listRes.body?.[0]),
+  )
+
+  // GET /me/saved/ids also returns the gigId
+  const idsRes = await agent.get('/api/me/saved/ids')
+  assertStatus('GET /me/saved/ids (buyerbob) → 200', idsRes, 200)
+  assert(
+    'saved/ids contains gigId',
+    Array.isArray(idsRes.body) && idsRes.body.includes(gigId),
+    JSON.stringify(idsRes.body),
+  )
+
+  // Cross-user isolation: sellersam's saved list must NOT see buyerbob's bookmarks
+  const samListRes = await agentSam.get('/api/me/saved')
+  assertStatus('GET /me/saved (sellersam) → 200', samListRes, 200)
+  assert(
+    'sellersam saved list is empty (isolation)',
+    Array.isArray(samListRes.body) && samListRes.body.length === 0,
+    `sellersam sees: ${JSON.stringify(samListRes.body?.map((g: { id: string }) => g.id))}`,
+  )
+
+  // Save a non-existent gig → 404
+  const notFoundRes = await agent.post('/api/me/saved/nonexistent-gig-id')
+  assertStatus('POST /me/saved/:gigId (non-existent) → 404', notFoundRes, 404)
+
+  // buyerbob unsaves the gig
+  const unsaveRes = await agent.delete(`/api/me/saved/${gigId}`)
+  assertStatus('DELETE /me/saved/:gigId → 200', unsaveRes, 200)
+  assert('unsave response has saved:false', unsaveRes.body?.saved === false, JSON.stringify(unsaveRes.body))
+
+  // After unsave, list is empty again
+  const emptyList = await agent.get('/api/me/saved')
+  assertStatus('GET /me/saved after unsave → 200', emptyList, 200)
+  assert(
+    'buyerbob saved list empty after unsave',
+    Array.isArray(emptyList.body) && !emptyList.body.some((g: { id: string }) => g.id === gigId),
+    JSON.stringify(emptyList.body?.map((g: { id: string }) => g.id)),
+  )
+
+  // Idempotent delete (already unsaved) → no error
+  const unsaveAgain = await agent.delete(`/api/me/saved/${gigId}`)
+  assertStatus('DELETE /me/saved/:gigId (idempotent) → 200', unsaveAgain, 200)
+}
+
 // ── Summary ──────────────────────────────────────────────────────────────────
 console.log(`\n${'─'.repeat(50)}`)
 console.log(`Results: ${passed} passed, ${failed} failed`)

@@ -1,8 +1,9 @@
-import { and, desc, eq, ilike, or, sql } from 'drizzle-orm'
+import { and, asc, desc, eq, ilike, or, sql, type SQL } from 'drizzle-orm'
 import { db } from './db'
 import {
   users,
   gigs,
+  savedGigs,
   orders,
   escrow,
   reviews,
@@ -11,9 +12,14 @@ import {
   type Gig,
   type Order,
   type GigPackages,
+  type gigSortEnum,
 } from '../shared/schema'
 
 const AVATAR_BASE = 'https://api.dicebear.com/7.x/bottts-neutral/svg?seed='
+
+// SQL expression to extract the basic package price from the packages JSONB column.
+// Works in both PGlite and PostgreSQL.
+const basicPriceExpr = sql<number>`(${gigs.packages} -> 'basic' ->> 'price')::double precision`
 
 export const storage = {
   // ---------- Users ----------
@@ -44,19 +50,47 @@ export const storage = {
   },
 
   // ---------- Gigs ----------
-  async listGigs(opts: { category?: string; q?: string; sellerId?: string; activeOnly?: boolean } = {}) {
-    const conditions = []
+  async listGigs(opts: {
+    category?: string
+    q?: string
+    sellerId?: string
+    activeOnly?: boolean
+    minBudget?: number
+    maxBudget?: number
+    sort?: (typeof gigSortEnum)[number]
+  } = {}) {
+    const conditions: SQL[] = []
     if (opts.activeOnly !== false) conditions.push(eq(gigs.active, true))
     if (opts.category) conditions.push(eq(gigs.category, opts.category))
     if (opts.sellerId) conditions.push(eq(gigs.sellerId, opts.sellerId))
     if (opts.q) {
       const term = `%${opts.q}%`
-      conditions.push(or(ilike(gigs.title, term), ilike(gigs.description, term)))
+      // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
+      conditions.push(or(ilike(gigs.title, term), ilike(gigs.description, term))!)
     }
+    if (opts.minBudget != null) {
+      conditions.push(sql`${basicPriceExpr} >= ${opts.minBudget}`)
+    }
+    if (opts.maxBudget != null) {
+      conditions.push(sql`${basicPriceExpr} <= ${opts.maxBudget}`)
+    }
+
+    // Build ORDER BY directly to keep TypeScript happy with drizzle's ValueOrArray<AnyColumn | SQL>
+    const getOrderBy = (): SQL | SQL[] => {
+      switch (opts.sort) {
+        case 'budget_asc': return asc(basicPriceExpr)
+        case 'budget_desc': return desc(basicPriceExpr)
+        case 'rating': return desc(gigs.rating)
+        case 'newest': return desc(gigs.createdAt)
+        default: return [desc(gigs.featured), desc(gigs.createdAt)]
+      }
+    }
+
     return db.query.gigs.findMany({
       where: conditions.length ? and(...conditions) : undefined,
       with: { seller: true },
-      orderBy: [desc(gigs.featured), desc(gigs.createdAt)],
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      orderBy: getOrderBy() as any,
     })
   },
 
@@ -75,6 +109,44 @@ export const storage = {
   }): Promise<Gig> {
     const [row] = await db.insert(gigs).values({ ...data, sellerId }).returning()
     return row
+  },
+
+  // ---------- Saved gigs (bookmarks) ----------
+
+  /** Toggle-save: insert on first call; idempotent on repeat (ON CONFLICT DO NOTHING). */
+  async saveGig(userId: string, gigId: string): Promise<void> {
+    await db.insert(savedGigs).values({ userId, gigId }).onConflictDoNothing()
+  },
+
+  /** Remove a saved bookmark. No-op if not saved. */
+  async unsaveGig(userId: string, gigId: string): Promise<void> {
+    await db.delete(savedGigs).where(and(eq(savedGigs.userId, userId), eq(savedGigs.gigId, gigId)))
+  },
+
+  /** List all gigs bookmarked by this user (active gigs only, newest bookmark first). */
+  async listSavedGigs(userId: string) {
+    const rows = await db
+      .select()
+      .from(savedGigs)
+      .innerJoin(gigs, eq(savedGigs.gigId, gigs.id))
+      .innerJoin(users, eq(gigs.sellerId, users.id))
+      .where(and(eq(savedGigs.userId, userId), eq(gigs.active, true)))
+      .orderBy(desc(savedGigs.savedAt))
+    return rows.map((r) => ({ ...r.gigs, seller: r.users }))
+  },
+
+  /** Return the set of gig IDs saved by this user (for bulk bookmark state on listing pages). */
+  async listSavedGigIds(userId: string): Promise<string[]> {
+    const rows = await db.select({ gigId: savedGigs.gigId }).from(savedGigs).where(eq(savedGigs.userId, userId))
+    return rows.map((r) => r.gigId)
+  },
+
+  /** Check whether a specific gig is saved by this user. */
+  async isSavedGig(userId: string, gigId: string): Promise<boolean> {
+    const row = await db.query.savedGigs.findFirst({
+      where: and(eq(savedGigs.userId, userId), eq(savedGigs.gigId, gigId)),
+    })
+    return !!row
   },
 
   // ---------- Orders ----------
