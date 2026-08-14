@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { Search, Menu, X, LogOut, LayoutDashboard, ChevronDown, Briefcase, User } from 'lucide-react'
+import { Search, Menu, X, LogOut, LayoutDashboard, ChevronDown, Briefcase, User, Bookmark } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
 
 /** Masks a Pi UID like a credit card: first 4 + ••••• + last 4. */
@@ -222,6 +222,15 @@ export default function Navbar() {
                       onMouseLeave={(e) => (e.currentTarget.style.background = 'none')}
                     >
                       <User size={15} color="var(--text-muted)" /> My Profile
+                    </Link>
+                    <Link
+                      to="/saved"
+                      onClick={() => setDropdownOpen(false)}
+                      style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 12px', borderRadius: 'var(--radius-sm)', color: 'var(--text-primary)', fontSize: 13, transition: 'background 0.15s' }}
+                      onMouseEnter={(e) => (e.currentTarget.style.background = 'rgba(255,255,255,0.05)')}
+                      onMouseLeave={(e) => (e.currentTarget.style.background = 'none')}
+                    >
+                      <Bookmark size={15} color="#F0C040" /> Saved Gigs
                     </Link>
                     {!user.isFreelancer && (
                       <Link

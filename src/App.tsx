@@ -11,6 +11,7 @@ import PostGig from './pages/PostGig'
 import Login from './pages/Login'
 import Onboarding from './pages/Onboarding'
 import OrderDetail from './pages/OrderDetail'
+import Saved from './pages/Saved'
 import { useAuth } from './context/AuthContext'
 
 function Protected({ children }: { children: ReactNode }) {
@@ -46,6 +47,7 @@ export default function App() {
             <Route path="/onboarding" element={<Protected><Onboarding /></Protected>} />
             <Route path="/post-gig" element={<Protected><PostGig /></Protected>} />
             <Route path="/order/:id" element={<Protected><OrderDetail /></Protected>} />
+            <Route path="/saved" element={<Protected><Saved /></Protected>} />
           </Routes>
         </main>
         <Footer />
