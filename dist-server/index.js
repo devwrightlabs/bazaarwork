@@ -125,6 +125,7 @@ var init_schema = __esm({
       createdAt: timestamp("created_at").notNull().defaultNow(),
       fundedAt: timestamp("funded_at"),
       deliveredAt: timestamp("delivered_at"),
+      disputedAt: timestamp("disputed_at"),
       completedAt: timestamp("completed_at")
     });
     escrow = pgTable("escrow", {
@@ -228,6 +229,7 @@ async function initDb() {
     const p = new pg.Pool({ connectionString: _url });
     pool = p;
     db = drizzle(p, { schema: schema_exports });
+    await ensureSchema();
   } else {
     const { PGlite } = await import("@electric-sql/pglite");
     const { drizzle } = await import("drizzle-orm/pglite");
@@ -251,7 +253,6 @@ async function initDb() {
   }
 }
 async function ensureSchema() {
-  if (dbKind !== "pglite") return;
   const __dir = dirname(fileURLToPath(import.meta.url));
   const migrationsDir = join(__dir, "..", "drizzle");
   let files;
@@ -278,7 +279,7 @@ async function ensureSchema() {
       }
     }
   }
-  console.log("[db] Schema ensured via pglite migration.");
+  console.log(`[db] Schema ensured via ${dbKind} migration.`);
 }
 var _url, dbKind, db, pool;
 var init_db = __esm({
@@ -813,6 +814,138 @@ var PI_MODE = process.env.PI_MODE === "live" ? "live" : "mock";
 var piAuth = PI_MODE === "live" ? liveAuth : mockAuth;
 var piPayments = PI_MODE === "live" ? livePayments : mockPayments;
 
+// shared/buyerProtection.ts
+var DISPUTE_REVIEW_WINDOW_HOURS = 48;
+var PROTECTED_SHOWCASE_SELLERS = /* @__PURE__ */ new Set([
+  "alexrivera",
+  "priyasharma",
+  "marcochen",
+  "fatimaalrashid",
+  "lucasmoreira",
+  "davidkim"
+]);
+var MS_PER_HOUR = 60 * 60 * 1e3;
+var MS_PER_DAY = 24 * MS_PER_HOUR;
+function toValidDate(val) {
+  if (!val) return null;
+  const d = new Date(val);
+  return Number.isNaN(d.getTime()) ? null : d;
+}
+function getBuyerProtectionStatus(order, now = /* @__PURE__ */ new Date()) {
+  const fundedDate = toValidDate(order.fundedAt);
+  const deliveredDate = toValidDate(order.deliveredAt);
+  const disputedDate = toValidDate(order.disputedAt);
+  const deadlineDate = fundedDate ? new Date(fundedDate.getTime() + Math.max(1, order.deliveryDays) * MS_PER_DAY) : null;
+  const deadlineAt = deadlineDate ? deadlineDate.toISOString() : null;
+  const isActiveUndelivered = (order.status === "funded" || order.status === "in_progress") && deliveredDate === null;
+  const isOverdue = isActiveUndelivered && deadlineDate !== null && now.getTime() >= deadlineDate.getTime();
+  if (order.status === "created") {
+    return {
+      eligibleForBuyerRefund: false,
+      canCancelUnfunded: true,
+      canOpenDispute: false,
+      isOverdue: false,
+      inReviewWindow: false,
+      deadlineAt: null,
+      reviewWindowEndsAt: null,
+      reason: null,
+      summary: "Escrow has not been funded yet. You may cancel this order at no cost."
+    };
+  }
+  if (isOverdue) {
+    return {
+      eligibleForBuyerRefund: true,
+      canCancelUnfunded: false,
+      canOpenDispute: true,
+      isOverdue: true,
+      inReviewWindow: false,
+      deadlineAt,
+      reviewWindowEndsAt: null,
+      reason: "overdue_non_delivery",
+      summary: "Delivery deadline has passed without delivery. You are eligible for an immediate 100% Buyer-Protection escrow refund."
+    };
+  }
+  if (order.status === "disputed") {
+    if (deliveredDate !== null) {
+      const reviewStart = disputedDate ?? now;
+      const reviewEnd = new Date(reviewStart.getTime() + DISPUTE_REVIEW_WINDOW_HOURS * MS_PER_HOUR);
+      const reviewWindowEndsAt = reviewEnd.toISOString();
+      if (now.getTime() < reviewEnd.getTime()) {
+        return {
+          eligibleForBuyerRefund: false,
+          canCancelUnfunded: false,
+          canOpenDispute: false,
+          isOverdue: false,
+          inReviewWindow: true,
+          deadlineAt,
+          reviewWindowEndsAt,
+          reason: "dispute_review_window",
+          summary: `Delivered orders under dispute require a ${DISPUTE_REVIEW_WINDOW_HOURS}-hour seller-response and review window before buyer self-refund unlocks (unlocks ${reviewWindowEndsAt}).`
+        };
+      }
+      return {
+        eligibleForBuyerRefund: true,
+        canCancelUnfunded: false,
+        canOpenDispute: false,
+        isOverdue: false,
+        inReviewWindow: false,
+        deadlineAt,
+        reviewWindowEndsAt,
+        reason: "disputed_order",
+        summary: "The 48-hour dispute review window has elapsed without resolution. You may now claim a full Buyer-Protection escrow refund."
+      };
+    }
+    return {
+      eligibleForBuyerRefund: true,
+      canCancelUnfunded: false,
+      canOpenDispute: false,
+      isOverdue: false,
+      inReviewWindow: false,
+      deadlineAt,
+      reviewWindowEndsAt: null,
+      reason: "disputed_order",
+      summary: "This undelivered order is under dispute. Under BazaarWork Buyer Protection, you may claim a full escrow refund."
+    };
+  }
+  if (isActiveUndelivered) {
+    return {
+      eligibleForBuyerRefund: false,
+      canCancelUnfunded: false,
+      canOpenDispute: true,
+      isOverdue: false,
+      inReviewWindow: false,
+      deadlineAt,
+      reviewWindowEndsAt: null,
+      reason: null,
+      summary: "Your Pi is held in escrow. If the seller misses the delivery deadline or fails to meet requirements, you can open a dispute or claim an automatic overdue refund."
+    };
+  }
+  if (order.status === "delivered") {
+    return {
+      eligibleForBuyerRefund: false,
+      canCancelUnfunded: false,
+      canOpenDispute: true,
+      isOverdue: false,
+      inReviewWindow: false,
+      deadlineAt,
+      reviewWindowEndsAt: null,
+      reason: null,
+      summary: `Review the delivery before releasing escrow. If the delivery does not match your order, open a dispute (subject to a ${DISPUTE_REVIEW_WINDOW_HOURS}-hour seller-response review window).`
+    };
+  }
+  return {
+    eligibleForBuyerRefund: false,
+    canCancelUnfunded: false,
+    canOpenDispute: false,
+    isOverdue: false,
+    inReviewWindow: false,
+    deadlineAt,
+    reviewWindowEndsAt: null,
+    reason: null,
+    summary: order.status === "refunded" ? "Escrow has been refunded to the buyer." : order.status === "cancelled" ? "This order was cancelled before funding." : "This order is completed and escrow has been released."
+  };
+}
+
 // server/routes.ts
 init_schema();
 var CATEGORIES = [
@@ -855,7 +988,23 @@ function createApiRouter() {
   router.post(
     "/auth/login",
     h(async (req, res) => {
-      const identity = await piAuth.verify(req.body?.payload ?? req.body);
+      const rawPayload = req.body?.payload ?? req.body;
+      if (PI_MODE === "live") {
+        if (!process.env.PI_API_KEY) {
+          return res.status(503).json({ error: "Live Pi authentication is not configured on this server." });
+        }
+        if (!rawPayload || typeof rawPayload.accessToken !== "string" || !rawPayload.accessToken.trim()) {
+          return res.status(401).json({ error: "Live mode requires a verified Pi Network accessToken." });
+        }
+      } else {
+        const requested = String(rawPayload?.username ?? "").trim().toLowerCase().replace(/[^a-z0-9_.-]/g, "");
+        if (PROTECTED_SHOWCASE_SELLERS.has(requested)) {
+          return res.status(403).json({
+            error: "Seeded showcase seller accounts are protected in sandbox mode. Please sign in with your own demo username."
+          });
+        }
+      }
+      const identity = await piAuth.verify(rawPayload);
       let user = await storage.getUserByPiUid(identity.piUid);
       if (!user) user = await storage.createUserFromPi(identity.piUid, identity.username);
       req.session.userId = user.id;
@@ -1050,7 +1199,7 @@ function createApiRouter() {
       if (order.buyerId !== req.currentUser.id && order.sellerId !== req.currentUser.id) {
         return res.status(403).json({ error: "You do not have access to this order." });
       }
-      res.json({ order });
+      res.json({ order: { ...order, buyerProtection: getBuyerProtectionStatus(order) } });
     })
   );
   router.post(
@@ -1179,41 +1328,69 @@ function createApiRouter() {
     })
   );
   router.post(
+    "/orders/:id/cancel",
+    requireAuth,
+    h(async (req, res) => {
+      const order = await loadOrderForParty(req, res, "buyer");
+      if (!order) return;
+      if (order.status !== "created") {
+        return res.status(400).json({ error: "Only unfunded orders can be cancelled." });
+      }
+      const updated = await storage.updateOrder(order.id, { status: "cancelled" });
+      res.json({ order: updated });
+    })
+  );
+  router.post(
     "/orders/:id/dispute",
     requireAuth,
     h(async (req, res) => {
       const order = await loadOrderForParty(req, res, "any");
       if (!order) return;
-      if (!["in_progress", "delivered"].includes(order.status)) {
+      if (!["funded", "in_progress", "delivered"].includes(order.status)) {
         return res.status(400).json({ error: "Only active orders can be disputed." });
       }
       const reason = z2.string().min(4).max(1e3).parse(req.body?.reason ?? "");
-      const updated = await storage.updateOrder(order.id, { status: "disputed", disputeReason: reason });
+      const updated = await storage.updateOrder(order.id, { status: "disputed", disputeReason: reason, disputedAt: /* @__PURE__ */ new Date() });
       res.json({ order: updated });
     })
   );
   router.post(
     "/orders/:id/refund",
     requireAuth,
-    // Refunds are seller-initiated only: the seller may voluntarily return escrow to
-    // the buyer (e.g. they cannot deliver, or to resolve a dispute). Buyers must not be
-    // able to unilaterally reclaim funded escrow while work is in progress or delivered.
+    // Refunds support both seller voluntary refunds AND Buyer-Protection refunds:
+    // - Sellers may voluntarily refund funded/in_progress/delivered/disputed orders.
+    // - Buyers may claim a direct 100% Buyer-Protection escrow refund when:
+    //   (1) the order is funded/in_progress and past its delivery deadline (overdue non-delivery), or
+    //   (2) the order is in 'disputed' status (so buyers are never trapped by an unresponsive seller).
     h(async (req, res) => {
-      const order = await loadOrderForParty(req, res, "seller");
+      const order = await loadOrderForParty(req, res, "any");
       if (!order) return;
-      if (!["in_progress", "delivered", "disputed"].includes(order.status)) {
+      if (!["funded", "in_progress", "delivered", "disputed"].includes(order.status)) {
         return res.status(400).json({ error: "This order cannot be refunded." });
       }
+      const isSeller = order.sellerId === req.currentUser.id;
+      const protection = getBuyerProtectionStatus(order);
+      if (!isSeller && !protection.eligibleForBuyerRefund) {
+        return res.status(400).json({
+          error: protection.inReviewWindow ? protection.summary : order.status === "delivered" ? "Open a dispute first to initiate the 48-hour seller-response and review window." : "Buyer-Protection refund is available once the delivery deadline passes or after opening a dispute.",
+          reviewWindowEndsAt: protection.reviewWindowEndsAt
+        });
+      }
+      const refundInitiator = isSeller ? "seller" : "buyer_protection";
+      const reasonText = typeof req.body?.reason === "string" ? req.body.reason.trim().slice(0, 1e3) : "";
       const buyer = await storage.getUser(order.buyerId);
       await piPayments.refund({
         uid: buyer.piUid,
         amountPi: order.amountPi,
-        memo: `BazaarWork escrow refund for ${order.title}`,
-        metadata: { orderId: order.id }
+        memo: `BazaarWork ${isSeller ? "escrow" : "buyer-protection"} refund for ${order.title}`,
+        metadata: { orderId: order.id, initiator: refundInitiator }
       });
       await storage.updateEscrow(order.id, { status: "refunded", refundedAt: /* @__PURE__ */ new Date() });
-      const updated = await storage.updateOrder(order.id, { status: "refunded" });
-      res.json({ order: updated });
+      const updated = await storage.updateOrder(order.id, {
+        status: "refunded",
+        ...reasonText && !order.disputeReason ? { disputeReason: reasonText } : {}
+      });
+      res.json({ order: updated, refundInitiator });
     })
   );
   router.post(
@@ -1345,7 +1522,7 @@ function buildApp() {
 }
 async function main() {
   await initDb();
-  if (!isProd && dbKind !== "pg") {
+  if (process.env.AUTO_SEED !== "false") {
     try {
       const [row] = await db.select({ count: sql4`count(*)::int` }).from(gigs);
       if (!row || !row.count) {

@@ -35,6 +35,7 @@ export default function OrderDetail() {
   const [error, setError] = useState('')
   const [deliveryNote, setDeliveryNote] = useState('')
   const [disputeReason, setDisputeReason] = useState('')
+  const [disputeError, setDisputeError] = useState('')
   const [reviewRating, setReviewRating] = useState(5)
   const [reviewComment, setReviewComment] = useState('')
   const [reviewed, setReviewed] = useState(false)
@@ -97,7 +98,24 @@ export default function OrderDetail() {
   const handleCancel = () => run(() => api.cancelOrder(order.id))
   const handleDeliver = () => run(() => api.deliverOrder(order.id, deliveryNote.trim()))
   const handleComplete = () => run(() => api.completeOrder(order.id))
-  const handleDispute = () => run(() => api.disputeOrder(order.id, disputeReason.trim()))
+  const handleDispute = async () => {
+    const reason = disputeReason.trim()
+    if (reason.length < 4) {
+      setDisputeError('A dispute reason is required (minimum 4 characters).')
+      return
+    }
+    setDisputeError('')
+    setBusy(true)
+    setError('')
+    try {
+      await api.disputeOrder(order.id, reason)
+      await load()
+    } catch (err) {
+      setDisputeError(err instanceof Error ? err.message : 'Could not open the dispute. Please try again.')
+    } finally {
+      setBusy(false)
+    }
+  }
   const handleRefund = () => run(() => api.refundOrder(order.id, disputeReason.trim() || undefined))
   const protection = order.buyerProtection ?? getBuyerProtectionStatus(order)
   const handleReview = () =>
@@ -225,12 +243,18 @@ export default function OrderDetail() {
                 <>
                   <textarea
                     value={disputeReason}
-                    onChange={(e) => setDisputeReason(e.target.value)}
-                    placeholder="Reason for dispute (min 4 chars)..."
+                    onChange={(e) => { setDisputeReason(e.target.value); if (disputeError) setDisputeError('') }}
+                    placeholder="Reason for dispute (required, min 4 characters)..."
                     rows={2}
+                    required
+                    minLength={4}
+                    aria-invalid={disputeError ? true : undefined}
                     style={textareaStyle}
                   />
-                  <button className="btn btn-outline" style={{ width: '100%', justifyContent: 'center', padding: '10px', marginTop: 8, color: 'var(--warning)', borderColor: 'rgba(245,158,11,0.4)' }} onClick={handleDispute} disabled={busy || disputeReason.trim().length < 4}>
+                  {disputeError && (
+                    <p role="alert" style={{ color: 'var(--error)', fontSize: 12, marginTop: 6 }}>{disputeError}</p>
+                  )}
+                  <button className="btn btn-outline" style={{ width: '100%', justifyContent: 'center', padding: '10px', marginTop: 8, color: 'var(--warning)', borderColor: 'rgba(245,158,11,0.4)' }} onClick={handleDispute} disabled={busy}>
                     <AlertTriangle size={15} /> Open Dispute
                   </button>
                 </>
@@ -267,11 +291,17 @@ export default function OrderDetail() {
               </button>
               <textarea
                 value={disputeReason}
-                onChange={(e) => setDisputeReason(e.target.value)}
-                placeholder="Reason for dispute (optional)..."
+                onChange={(e) => { setDisputeReason(e.target.value); if (disputeError) setDisputeError('') }}
+                placeholder="Reason for dispute (required, min 4 characters)..."
                 rows={2}
+                required
+                minLength={4}
+                aria-invalid={disputeError ? true : undefined}
                 style={textareaStyle}
               />
+              {disputeError && (
+                <p role="alert" style={{ color: 'var(--error)', fontSize: 12, marginTop: 6 }}>{disputeError}</p>
+              )}
               <button className="btn btn-outline" style={{ width: '100%', justifyContent: 'center', padding: '10px', marginTop: 8, color: 'var(--warning)', borderColor: 'rgba(245,158,11,0.4)' }} onClick={handleDispute} disabled={busy}>
                 <AlertTriangle size={15} /> Open Dispute
               </button>

@@ -187,7 +187,7 @@ export default function Login() {
 
             <div style={{ marginTop: 24 }}>
               <p style={{ fontSize: 12, color: 'var(--text-muted)', marginBottom: 10, textAlign: 'center' }}>
-                Or try a demo seller account
+                Or try a demo sandbox account
               </p>
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'center' }}>
                 {DEMO_ACCOUNTS.map((acct) => (
