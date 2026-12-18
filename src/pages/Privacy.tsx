@@ -30,7 +30,7 @@ export default function Privacy() {
       <section style={{ marginBottom: 20 }}>
         <h2 style={{ fontSize: 18, marginBottom: 8 }}>3. Storage &amp; Your Rights</h2>
         <p style={{ color: 'var(--text-secondary)', fontSize: 14, lineHeight: 1.7 }}>
-          Data is stored on secured cloud PostgreSQL infrastructure over HTTPS/TLS. You may request access, correction, or deletion of your profile data by contacting us.
+          Production data is stored on Cloudflare D1 over HTTPS/TLS (with PostgreSQL supported for self-hosted deployments). You may request access, correction, or deletion of your profile data by contacting us.
         </p>
       </section>
 
