@@ -247,7 +247,9 @@ export default function GigDetail() {
 
               <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: 6, marginTop: 16 }}>
                 <Shield size={13} color="var(--text-muted)" />
-                <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>Escrow protection · Safe Pi payment</span>
+                <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+                  <Link to="/terms#buyer-protection" style={{ color: 'var(--text-secondary)', textDecoration: 'underline' }}>Buyer Protection</Link> · Escrow &amp; refund guarantee
+                </span>
               </div>
             </div>
           </div>
@@ -282,7 +284,11 @@ export default function GigDetail() {
             </button>
             <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: 6, marginTop: 14 }}>
               <Shield size={13} color="var(--text-muted)" />
-              <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>You'll fund escrow on the next screen</span>
+              <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+                Protected by <Link to="/terms#buyer-protection" style={{ color: 'var(--primary-light)', textDecoration: 'underline' }}>Buyer Protection</Link> ·{' '}
+                <Link to="/terms" style={{ color: 'var(--text-secondary)', textDecoration: 'underline' }}>Terms</Link> &amp;{' '}
+                <Link to="/privacy" style={{ color: 'var(--text-secondary)', textDecoration: 'underline' }}>Privacy</Link>
+              </span>
             </div>
           </div>
         </div>

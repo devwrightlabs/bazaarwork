@@ -115,6 +115,15 @@ export interface Order {
   buyer?: PublicUser
   seller?: PublicUser
   escrow?: EscrowInfo | null
+  buyerProtection?: {
+    eligibleForBuyerRefund: boolean
+    canCancelUnfunded: boolean
+    canOpenDispute: boolean
+    isOverdue: boolean
+    deadlineAt: string | null
+    reason: 'overdue_non_delivery' | 'disputed_order' | null
+    summary: string
+  }
 }
 
 export interface Category {

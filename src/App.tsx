@@ -12,6 +12,8 @@ import Login from './pages/Login'
 import Onboarding from './pages/Onboarding'
 import OrderDetail from './pages/OrderDetail'
 import Saved from './pages/Saved'
+import Terms from './pages/Terms'
+import Privacy from './pages/Privacy'
 import { useAuth } from './context/AuthContext'
 
 function Protected({ children }: { children: ReactNode }) {
@@ -43,6 +45,8 @@ export default function App() {
             <Route path="/gig/:id" element={<GigDetail />} />
             <Route path="/seller/:id" element={<Profile />} />
             <Route path="/login" element={<Login />} />
+            <Route path="/terms" element={<Terms />} />
+            <Route path="/privacy" element={<Privacy />} />
             <Route path="/dashboard" element={<Protected><Dashboard /></Protected>} />
             <Route path="/onboarding" element={<Protected><Onboarding /></Protected>} />
             <Route path="/post-gig" element={<Protected><PostGig /></Protected>} />

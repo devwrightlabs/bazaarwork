@@ -1,6 +1,6 @@
 import express, { type Express, type NextFunction, type Request, type Response } from 'express'
 import { ZodError } from 'zod'
-import { initDb, dbKind, db } from './db'
+import { initDb, db } from './db'
 import { sessionMiddleware } from './auth'
 import { createApiRouter } from './routes'
 import { setupVite, serveStatic } from './vite'
@@ -85,7 +85,7 @@ async function main() {
   // Auto-seed demo data on an empty local (pglite) DB so zero-setup previews
   // (StackBlitz / Replit / local dev) show a populated marketplace. Never runs
   // in production, and only when the DB is actually empty — idempotent + safe.
-  if (!isProd && dbKind !== 'pg') {
+  if (process.env.AUTO_SEED !== 'false') {
     try {
       const [row] = await db.select({ count: sql<number>`count(*)::int` }).from(gigs)
       if (!row || !row.count) {

@@ -35,6 +35,7 @@ export async function initDb(): Promise<void> {
     const p = new pg.Pool({ connectionString: _url })
     pool = p
     db = drizzle(p, { schema }) as NodePgDatabase<typeof schema>
+    await ensureSchema()
   } else {
     const { PGlite } = await import('@electric-sql/pglite')
     const { drizzle } = await import('drizzle-orm/pglite')
@@ -62,7 +63,6 @@ export async function initDb(): Promise<void> {
 }
 
 export async function ensureSchema(): Promise<void> {
-  if (dbKind !== 'pglite') return   // prod applies migrations externally
 
   const __dir = dirname(fileURLToPath(import.meta.url))
   const migrationsDir = join(__dir, '..', 'drizzle')
@@ -95,5 +95,5 @@ export async function ensureSchema(): Promise<void> {
       }
     }
   }
-  console.log('[db] Schema ensured via pglite migration.')
+  console.log(`[db] Schema ensured via ${dbKind} migration.`)
 }

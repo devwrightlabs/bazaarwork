@@ -78,13 +78,20 @@ export default function Footer() {
           </div>
 
           <div>
-            <p style={{ fontWeight: 600, marginBottom: 16, fontSize: 14 }}>Support</p>
-            <p style={{ marginBottom: 10 }}>
-              <Link to="/dashboard" style={{ color: 'var(--text-secondary)', fontSize: 14, transition: 'color 0.15s' }}
-                onMouseEnter={(e) => (e.currentTarget.style.color = 'var(--text-primary)')}
-                onMouseLeave={(e) => (e.currentTarget.style.color = 'var(--text-secondary)')}
-              >My Dashboard</Link>
-            </p>
+            <p style={{ fontWeight: 600, marginBottom: 16, fontSize: 14 }}>Support &amp; Legal</p>
+            {[
+              { label: 'My Dashboard', to: '/dashboard' },
+              { label: 'Buyer Protection', to: '/terms#buyer-protection' },
+              { label: 'Terms of Service', to: '/terms' },
+              { label: 'Privacy Policy', to: '/privacy' },
+            ].map((item) => (
+              <p key={item.label} style={{ marginBottom: 10 }}>
+                <Link to={item.to} style={{ color: 'var(--text-secondary)', fontSize: 14, transition: 'color 0.15s' }}
+                  onMouseEnter={(e) => (e.currentTarget.style.color = 'var(--text-primary)')}
+                  onMouseLeave={(e) => (e.currentTarget.style.color = 'var(--text-secondary)')}
+                >{item.label}</Link>
+              </p>
+            ))}
           </div>
         </div>
 
@@ -92,8 +99,12 @@ export default function Footer() {
 
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 16, flexWrap: 'wrap' }}>
           <p style={{ color: 'var(--text-muted)', fontSize: 13 }}>
-            © 2026 BazaarWork. All rights reserved.
+            © 2026 BazaarWork · DevWright Labs. All rights reserved.
           </p>
+          <div style={{ display: 'flex', gap: 16 }}>
+            <Link to="/terms" style={{ color: 'var(--text-muted)', fontSize: 13 }}>Terms of Service</Link>
+            <Link to="/privacy" style={{ color: 'var(--text-muted)', fontSize: 13 }}>Privacy Policy</Link>
+          </div>
         </div>
       </div>
     </footer>

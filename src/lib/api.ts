@@ -80,9 +80,14 @@ export const api = {
   deliverOrder: (id: string, deliveryNote: string) =>
     request<{ order: Order }>(`/orders/${id}/deliver`, { method: 'POST', body: JSON.stringify({ deliveryNote }) }),
   completeOrder: (id: string) => request<{ order: Order }>(`/orders/${id}/complete`, { method: 'POST' }),
+  cancelOrder: (id: string) => request<{ order: Order }>(`/orders/${id}/cancel`, { method: 'POST' }),
   disputeOrder: (id: string, reason: string) =>
     request<{ order: Order }>(`/orders/${id}/dispute`, { method: 'POST', body: JSON.stringify({ reason }) }),
-  refundOrder: (id: string) => request<{ order: Order }>(`/orders/${id}/refund`, { method: 'POST' }),
+  refundOrder: (id: string, reason?: string) =>
+    request<{ order: Order; refundInitiator?: 'seller' | 'buyer_protection' }>(`/orders/${id}/refund`, {
+      method: 'POST',
+      body: JSON.stringify(reason ? { reason } : {}),
+    }),
   reviewOrder: (id: string, rating: number, comment: string) =>
     request<{ review: unknown }>(`/orders/${id}/review`, { method: 'POST', body: JSON.stringify({ rating, comment }) }),
 }

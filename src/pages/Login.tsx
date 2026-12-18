@@ -221,7 +221,14 @@ export default function Login() {
         </div>
       </div>
 
-      <p style={{ textAlign: 'center', marginTop: 20, fontSize: 13, color: 'var(--text-muted)' }}>
+      <p style={{ textAlign: 'center', marginTop: 16, fontSize: 12, color: 'var(--text-muted)' }}>
+        By signing in, you agree to our{' '}
+        <Link to="/terms" style={{ color: 'var(--primary-light)', textDecoration: 'underline' }}>Terms of Service</Link>
+        {' '}and{' '}
+        <Link to="/privacy" style={{ color: 'var(--primary-light)', textDecoration: 'underline' }}>Privacy Policy</Link>.
+      </p>
+
+      <p style={{ textAlign: 'center', marginTop: 12, fontSize: 13, color: 'var(--text-muted)' }}>
         New to selling? <Link to="/onboarding" style={{ color: 'var(--primary-light)' }}>Become a freelancer</Link>
       </p>
     </div>

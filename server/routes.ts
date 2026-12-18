@@ -2,6 +2,7 @@ import { Router, type Request, type Response, type NextFunction } from 'express'
 import { z } from 'zod'
 import { storage } from './storage'
 import { piAuth, piPayments, PI_MODE } from './pi'
+import { getBuyerProtectionStatus } from '../shared/buyerProtection'
 import { attachUser, requireAuth, requireApprovedFreelancer } from './auth'
 import {
   insertGigSchema,
@@ -299,7 +300,7 @@ export function createApiRouter(): Router {
       if (order.buyerId !== req.currentUser!.id && order.sellerId !== req.currentUser!.id) {
         return res.status(403).json({ error: 'You do not have access to this order.' })
       }
-      res.json({ order })
+      res.json({ order: { ...order, buyerProtection: getBuyerProtectionStatus(order) } })
     }),
   )
 
@@ -436,12 +437,26 @@ export function createApiRouter(): Router {
   )
 
   router.post(
+    '/orders/:id/cancel',
+    requireAuth,
+    h(async (req, res) => {
+      const order = await loadOrderForParty(req, res, 'buyer')
+      if (!order) return
+      if (order.status !== 'created') {
+        return res.status(400).json({ error: 'Only unfunded orders can be cancelled.' })
+      }
+      const updated = await storage.updateOrder(order.id, { status: 'cancelled' })
+      res.json({ order: updated })
+    }),
+  )
+
+  router.post(
     '/orders/:id/dispute',
     requireAuth,
     h(async (req, res) => {
       const order = await loadOrderForParty(req, res, 'any')
       if (!order) return
-      if (!['in_progress', 'delivered'].includes(order.status)) {
+      if (!['funded', 'in_progress', 'delivered'].includes(order.status)) {
         return res.status(400).json({ error: 'Only active orders can be disputed.' })
       }
       const reason = z.string().min(4).max(1000).parse(req.body?.reason ?? '')
@@ -453,25 +468,45 @@ export function createApiRouter(): Router {
   router.post(
     '/orders/:id/refund',
     requireAuth,
-    // Refunds are seller-initiated only: the seller may voluntarily return escrow to
-    // the buyer (e.g. they cannot deliver, or to resolve a dispute). Buyers must not be
-    // able to unilaterally reclaim funded escrow while work is in progress or delivered.
+    // Refunds support both seller voluntary refunds AND Buyer-Protection refunds:
+    // - Sellers may voluntarily refund funded/in_progress/delivered/disputed orders.
+    // - Buyers may claim a direct 100% Buyer-Protection escrow refund when:
+    //   (1) the order is funded/in_progress and past its delivery deadline (overdue non-delivery), or
+    //   (2) the order is in 'disputed' status (so buyers are never trapped by an unresponsive seller).
     h(async (req, res) => {
-      const order = await loadOrderForParty(req, res, 'seller')
+      const order = await loadOrderForParty(req, res, 'any')
       if (!order) return
-      if (!['in_progress', 'delivered', 'disputed'].includes(order.status)) {
+      if (!['funded', 'in_progress', 'delivered', 'disputed'].includes(order.status)) {
         return res.status(400).json({ error: 'This order cannot be refunded.' })
       }
+
+      const isSeller = order.sellerId === req.currentUser!.id
+      const protection = getBuyerProtectionStatus(order)
+
+      if (!isSeller && !protection.eligibleForBuyerRefund) {
+        return res.status(400).json({
+          error:
+            order.status === 'delivered'
+              ? 'Open a dispute first to activate Buyer-Protection refund eligibility.'
+              : 'Buyer-Protection refund is available once the delivery deadline passes or after opening a dispute.',
+        })
+      }
+
+      const refundInitiator = isSeller ? 'seller' : 'buyer_protection'
+      const reasonText = typeof req.body?.reason === 'string' ? req.body.reason.trim().slice(0, 1000) : ''
       const buyer = await storage.getUser(order.buyerId)
       await piPayments.refund({
         uid: buyer!.piUid,
         amountPi: order.amountPi,
-        memo: `BazaarWork escrow refund for ${order.title}`,
-        metadata: { orderId: order.id },
+        memo: `BazaarWork ${isSeller ? 'escrow' : 'buyer-protection'} refund for ${order.title}`,
+        metadata: { orderId: order.id, initiator: refundInitiator },
       })
       await storage.updateEscrow(order.id, { status: 'refunded', refundedAt: new Date() })
-      const updated = await storage.updateOrder(order.id, { status: 'refunded' })
-      res.json({ order: updated })
+      const updated = await storage.updateOrder(order.id, {
+        status: 'refunded',
+        ...(reasonText && !order.disputeReason ? { disputeReason: reasonText } : {}),
+      })
+      res.json({ order: updated, refundInitiator })
     }),
   )
 

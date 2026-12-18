@@ -1,10 +1,11 @@
 import { useEffect, useState, useCallback } from 'react'
 import { useParams, Link } from 'react-router-dom'
-import { Shield, Clock, CheckCircle, Star, AlertTriangle, ArrowLeft, Lock } from 'lucide-react'
+import { Clock, CheckCircle, Star, AlertTriangle, ArrowLeft, Lock } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
 import { api, ApiError } from '../lib/api'
 import { fundEscrowPayment } from '../lib/pi'
 import { statusColors, statusLabels, formatDate } from '../lib/orderStatus'
+import { getBuyerProtectionStatus } from '../../shared/buyerProtection'
 import type { Order } from '../types'
 
 const TIMELINE: { key: string; label: string }[] = [
@@ -93,10 +94,12 @@ export default function OrderDetail() {
       })
     })
 
+  const handleCancel = () => run(() => api.cancelOrder(order.id))
   const handleDeliver = () => run(() => api.deliverOrder(order.id, deliveryNote.trim()))
   const handleComplete = () => run(() => api.completeOrder(order.id))
   const handleDispute = () => run(() => api.disputeOrder(order.id, disputeReason.trim()))
-  const handleRefund = () => run(() => api.refundOrder(order.id))
+  const handleRefund = () => run(() => api.refundOrder(order.id, disputeReason.trim() || undefined))
+  const protection = order.buyerProtection ?? getBuyerProtectionStatus(order)
   const handleReview = () =>
     run(async () => {
       await api.reviewOrder(order.id, reviewRating, reviewComment.trim())
@@ -183,9 +186,11 @@ export default function OrderDetail() {
               <span style={{ color: 'var(--text-muted)', fontSize: 13 }}>Provider</span>
               <span style={{ fontSize: 13, fontWeight: 600, textTransform: 'capitalize' }}>{order.escrow?.provider ?? 'pi'}</span>
             </div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 16, paddingTop: 16, borderTop: '1px solid var(--border)' }}>
-              <Shield size={13} color="var(--success)" />
-              <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>Funds held safely until delivery is approved</span>
+            <div style={{ marginTop: 16, paddingTop: 16, borderTop: '1px solid var(--border)' }}>
+              <p style={{ fontSize: 12, color: 'var(--text-muted)', lineHeight: 1.6 }}>
+                <strong style={{ color: 'var(--text-primary)' }}>Buyer Protection:</strong> {protection.summary}{' '}
+                <Link to="/terms#buyer-protection" style={{ color: 'var(--primary-light)', textDecoration: 'underline' }}>Policy</Link>
+              </p>
             </div>
           </div>
 
@@ -195,6 +200,39 @@ export default function OrderDetail() {
               <button className="btn btn-primary" style={{ width: '100%', justifyContent: 'center', padding: '12px' }} onClick={handleFund} disabled={busy}>
                 <span className="pi-symbol">π</span> {busy ? 'Processing...' : `Fund ${order.amountPi} Pi`}
               </button>
+              <button className="btn btn-ghost" style={{ width: '100%', justifyContent: 'center', padding: '10px', marginTop: 8, color: 'var(--text-muted)' }} onClick={handleCancel} disabled={busy}>
+                Cancel Order
+              </button>
+            </ActionCard>
+          )}
+
+          {isBuyer && (order.status === 'funded' || order.status === 'in_progress') && (
+            <ActionCard
+              title={protection.isOverdue ? 'Delivery overdue' : 'Buyer Protection'}
+              desc={
+                protection.isOverdue
+                  ? 'Delivery deadline passed. Claim a 100% escrow refund under Buyer Protection.'
+                  : 'Need help? Open a dispute to activate Buyer-Protection refund eligibility.'
+              }
+            >
+              {protection.isOverdue ? (
+                <button className="btn btn-outline" style={{ width: '100%', justifyContent: 'center', padding: '10px', color: 'var(--error)', borderColor: 'rgba(239,68,68,0.4)' }} onClick={handleRefund} disabled={busy}>
+                  {busy ? 'Refunding...' : 'Claim Buyer-Protection Refund'}
+                </button>
+              ) : (
+                <>
+                  <textarea
+                    value={disputeReason}
+                    onChange={(e) => setDisputeReason(e.target.value)}
+                    placeholder="Reason for dispute (min 4 chars)..."
+                    rows={2}
+                    style={textareaStyle}
+                  />
+                  <button className="btn btn-outline" style={{ width: '100%', justifyContent: 'center', padding: '10px', marginTop: 8, color: 'var(--warning)', borderColor: 'rgba(245,158,11,0.4)' }} onClick={handleDispute} disabled={busy || disputeReason.trim().length < 4}>
+                    <AlertTriangle size={15} /> Open Dispute
+                  </button>
+                </>
+              )}
             </ActionCard>
           )}
 
@@ -240,6 +278,11 @@ export default function OrderDetail() {
 
           {order.status === 'disputed' && (
             <ActionCard title="Order disputed" desc={order.disputeReason || 'This order is under dispute.'}>
+              {isBuyer && (
+                <button className="btn btn-outline" style={{ width: '100%', justifyContent: 'center', padding: '10px', color: 'var(--error)', borderColor: 'rgba(239,68,68,0.4)' }} onClick={handleRefund} disabled={busy}>
+                  {busy ? 'Refunding...' : 'Claim Buyer-Protection Refund'}
+                </button>
+              )}
               {isSeller && (
                 <button className="btn btn-outline" style={{ width: '100%', justifyContent: 'center', padding: '10px', color: 'var(--error)', borderColor: 'rgba(239,68,68,0.4)' }} onClick={handleRefund} disabled={busy}>
                   Refund Buyer

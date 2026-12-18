@@ -2,7 +2,9 @@
  * E2E test — full order lifecycle on in-memory PGlite (NODE_ENV=test).
  * No external services. Run with: npm run test:e2e
  */
-import { initDb, pool } from '../server/db'
+import { initDb, pool, db } from '../server/db'
+import { orders } from '../shared/schema'
+import { eq } from 'drizzle-orm'
 
 // Must initDb BEFORE importing anything that accesses `db` at module level.
 await initDb()
@@ -349,6 +351,63 @@ console.log('\n[l] Saved gigs — bookmark CRUD + cross-user isolation')
   // Idempotent delete (already unsaved) → no error
   const unsaveAgain = await agent.delete(`/api/me/saved/${gigId}`)
   assertStatus('DELETE /me/saved/:gigId (idempotent) → 200', unsaveAgain, 200)
+}
+
+
+// ── m) Buyer Protection & Refunds ───────────────────────────────────────────
+console.log('\n[m] Buyer Protection & Refunds')
+{
+  // 1. Buyer cancels unfunded order
+  const o1 = await agent.post('/api/orders').send({ gigId, packageTier: 'basic', requirements: 'Cancel test' })
+  assertStatus('POST /api/orders (for cancel) → 201', o1, 201)
+  const o1Id = o1.body?.order?.id
+  const cancelRes = await agent.post(`/api/orders/${o1Id}/cancel`).send({})
+  assertStatus('POST /api/orders/:id/cancel (buyer, created) → 200', cancelRes, 200)
+  assert('cancelled order has status cancelled', cancelRes.body?.order?.status === 'cancelled', cancelRes.body?.order?.status)
+
+  // 2. Active non-overdue order: buyer cannot refund before disputing, then disputes & claims Buyer-Protection refund
+  const o2 = await agent.post('/api/orders').send({ gigId, packageTier: 'basic', requirements: 'Dispute refund test' })
+  assertStatus('POST /api/orders (for dispute refund) → 201', o2, 201)
+  const o2Id = o2.body?.order?.id
+  await agent.post(`/api/orders/${o2Id}/fund`).send({})
+
+  const earlyRefund = await agent.post(`/api/orders/${o2Id}/refund`).send({})
+  assertStatus('POST /api/orders/:id/refund (buyer, non-overdue in_progress) → 400', earlyRefund, 400)
+
+  const disputeRes = await agent.post(`/api/orders/${o2Id}/dispute`).send({ reason: 'Seller stopped responding to messages' })
+  assertStatus('POST /api/orders/:id/dispute (buyer, in_progress) → 200', disputeRes, 200)
+  assert('order status is disputed', disputeRes.body?.order?.status === 'disputed', disputeRes.body?.order?.status)
+
+  const detailDisputed = await agent.get(`/api/orders/${o2Id}`)
+  assert('buyerProtection.eligibleForBuyerRefund is true when disputed', detailDisputed.body?.order?.buyerProtection?.eligibleForBuyerRefund === true)
+
+  const buyerRefund = await agent.post(`/api/orders/${o2Id}/refund`).send({})
+  assertStatus('POST /api/orders/:id/refund (buyer, disputed) → 200', buyerRefund, 200)
+  assert('disputed order refunded by buyer protection', buyerRefund.body?.order?.status === 'refunded' && buyerRefund.body?.refundInitiator === 'buyer_protection')
+
+  // 3. Overdue non-delivery: buyer claims immediate refund without needing to dispute first
+  const o3 = await agent.post('/api/orders').send({ gigId, packageTier: 'basic', requirements: 'Overdue refund test' })
+  assertStatus('POST /api/orders (for overdue refund) → 201', o3, 201)
+  const o3Id = o3.body?.order?.id
+  await agent.post(`/api/orders/${o3Id}/fund`).send({})
+  // Backdate fundedAt past deliveryDays (e.g., 10 days ago)
+  await db.update(orders).set({ fundedAt: new Date(Date.now() - 10 * 24 * 60 * 60 * 1000) }).where(eq(orders.id, o3Id))
+
+  const detailOverdue = await agent.get(`/api/orders/${o3Id}`)
+  assert('buyerProtection.isOverdue is true', detailOverdue.body?.order?.buyerProtection?.isOverdue === true)
+  assert('buyerProtection.eligibleForBuyerRefund is true when overdue', detailOverdue.body?.order?.buyerProtection?.eligibleForBuyerRefund === true)
+
+  const overdueRefund = await agent.post(`/api/orders/${o3Id}/refund`).send({})
+  assertStatus('POST /api/orders/:id/refund (buyer, overdue) → 200', overdueRefund, 200)
+  assert('overdue order refunded by buyer protection', overdueRefund.body?.order?.status === 'refunded' && overdueRefund.body?.refundInitiator === 'buyer_protection')
+
+  // 4. Seller voluntary refund still works (no regression)
+  const o4 = await agent.post('/api/orders').send({ gigId, packageTier: 'basic', requirements: 'Seller refund test' })
+  const o4Id = o4.body?.order?.id
+  await agent.post(`/api/orders/${o4Id}/fund`).send({})
+  const sellerRefund = await agentSam.post(`/api/orders/${o4Id}/refund`).send({})
+  assertStatus('POST /api/orders/:id/refund (seller voluntary) → 200', sellerRefund, 200)
+  assert('seller voluntary refund succeeded', sellerRefund.body?.order?.status === 'refunded' && sellerRefund.body?.refundInitiator === 'seller')
 }
 
 // ── Summary ──────────────────────────────────────────────────────────────────
