@@ -1,0 +1,612 @@
+import { getBuyerProtectionStatus } from '../shared/buyerProtection'
+
+interface D1PreparedStatement {
+  bind(...values: unknown[]): D1PreparedStatement
+  first<T = Record<string, unknown>>(): Promise<T | null>
+  all<T = Record<string, unknown>>(): Promise<{ results: T[] }>
+  run(): Promise<{ success: boolean }>
+}
+
+interface D1Database {
+  prepare(query: string): D1PreparedStatement
+}
+
+interface Fetcher {
+  fetch(request: Request): Promise<Response>
+}
+
+interface Env {
+  DB: D1Database
+  ASSETS: Fetcher
+  SESSION_SECRET?: string
+  PI_MODE?: string
+}
+
+const CATEGORIES = [
+  { id: '1', name: 'Development', icon: '💻', slug: 'development' },
+  { id: '2', name: 'Design', icon: '🎨', slug: 'design' },
+  { id: '3', name: 'Writing', icon: '✍️', slug: 'writing' },
+  { id: '4', name: 'Marketing', icon: '📣', slug: 'marketing' },
+  { id: '5', name: 'Video', icon: '🎬', slug: 'video' },
+  { id: '6', name: 'Music', icon: '🎵', slug: 'music' },
+  { id: '7', name: 'Translation', icon: '🌐', slug: 'translation' },
+  { id: '8', name: 'Business', icon: '📊', slug: 'business' },
+]
+
+function uid(prefix = ''): string {
+  const bytes = new Uint8Array(10)
+  crypto.getRandomValues(bytes)
+  return prefix + Array.from(bytes, (b) => b.toString(36).padStart(2, '0')).join('').slice(0, 14)
+}
+
+function parseJson<T>(val: unknown, fallback: T): T {
+  if (typeof val !== 'string') return (val as T) ?? fallback
+  try {
+    return JSON.parse(val) as T
+  } catch {
+    return fallback
+  }
+}
+
+function mapUser(r: Record<string, unknown>) {
+  return {
+    id: String(r.id),
+    piUid: String(r.pi_uid),
+    username: String(r.username),
+    displayName: String(r.display_name),
+    avatar: String(r.avatar),
+    bio: String(r.bio ?? ''),
+    country: String(r.country ?? ''),
+    isClient: Boolean(r.is_client),
+    isFreelancer: Boolean(r.is_freelancer),
+    freelancerStatus: String(r.freelancer_status ?? 'none'),
+    shopName: r.shop_name ? String(r.shop_name) : null,
+    skills: parseJson<string[]>(r.skills, []),
+    portfolio: parseJson<{ title: string; url: string }[]>(r.portfolio, []),
+    responseTime: String(r.response_time ?? '1 hour'),
+    level: String(r.level ?? 'New'),
+    sellerRating: Number(r.seller_rating ?? 0),
+    sellerReviewCount: Number(r.seller_review_count ?? 0),
+    clientRating: Number(r.client_rating ?? 0),
+    clientReviewCount: Number(r.client_review_count ?? 0),
+    completedOrders: Number(r.completed_orders ?? 0),
+    createdAt: String(r.created_at),
+  }
+}
+
+function publicUser(u: ReturnType<typeof mapUser>) {
+  const { piUid: _piUid, isClient: _isClient, portfolio: _portfolio, createdAt: _createdAt, ...pub } = u
+  return pub
+}
+
+function mapGig(r: Record<string, unknown>, seller?: ReturnType<typeof mapUser>) {
+  return {
+    id: String(r.id),
+    sellerId: String(r.seller_id),
+    title: String(r.title),
+    description: String(r.description),
+    category: String(r.category),
+    image: String(r.image),
+    tags: parseJson<string[]>(r.tags, []),
+    packages: parseJson<Record<string, { name: string; description: string; price: number; deliveryDays: number; revisions: number; features: string[] }>>(r.packages, {}),
+    deliveryDays: Number(r.delivery_days ?? 3),
+    active: Boolean(r.active),
+    featured: Boolean(r.featured),
+    rating: Number(r.rating ?? 0),
+    reviewCount: Number(r.review_count ?? 0),
+    createdAt: String(r.created_at),
+    ...(seller ? { seller: publicUser(seller) } : {}),
+  }
+}
+
+function mapEscrow(r: Record<string, unknown> | null) {
+  if (!r) return null
+  return {
+    id: String(r.id),
+    orderId: String(r.order_id),
+    provider: String(r.provider),
+    providerPaymentId: r.provider_payment_id ? String(r.provider_payment_id) : null,
+    amountPi: Number(r.amount_pi),
+    status: String(r.status),
+    fundedAt: r.funded_at ? String(r.funded_at) : null,
+    releasedAt: r.released_at ? String(r.released_at) : null,
+    refundedAt: r.refunded_at ? String(r.refunded_at) : null,
+  }
+}
+
+function mapOrder(r: Record<string, unknown>) {
+  return {
+    id: String(r.id),
+    gigId: String(r.gig_id),
+    buyerId: String(r.buyer_id),
+    sellerId: String(r.seller_id),
+    packageTier: String(r.package_tier),
+    title: String(r.title),
+    amountPi: Number(r.amount_pi),
+    deliveryDays: Number(r.delivery_days),
+    requirements: String(r.requirements ?? ''),
+    status: String(r.status),
+    deliveryNote: r.delivery_note ? String(r.delivery_note) : null,
+    disputeReason: r.dispute_reason ? String(r.dispute_reason) : null,
+    createdAt: String(r.created_at),
+    fundedAt: r.funded_at ? String(r.funded_at) : null,
+    deliveredAt: r.delivered_at ? String(r.delivered_at) : null,
+    completedAt: r.completed_at ? String(r.completed_at) : null,
+  }
+}
+
+async function signSession(userId: string, secret: string): Promise<string> {
+  const key = await crypto.subtle.importKey(
+    'raw',
+    new TextEncoder().encode(secret),
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['sign'],
+  )
+  const sig = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(userId))
+  const hex = Array.from(new Uint8Array(sig), (b) => b.toString(16).padStart(2, '0')).join('')
+  return `${userId}.${hex}`
+}
+
+async function verifySession(cookieVal: string, secret: string): Promise<string | null> {
+  const dot = cookieVal.lastIndexOf('.')
+  if (dot <= 0) return null
+  const userId = cookieVal.slice(0, dot)
+  const expected = await signSession(userId, secret)
+  return expected === cookieVal ? userId : null
+}
+
+function getCookie(req: Request, name: string): string | null {
+  const raw = req.headers.get('cookie') ?? ''
+  for (const part of raw.split(';')) {
+    const [k, ...rest] = part.trim().split('=')
+    if (k === name) return decodeURIComponent(rest.join('='))
+  }
+  return null
+}
+
+function json(data: unknown, status = 200, extraHeaders: Record<string, string> = {}): Response {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: {
+      'Content-Type': 'application/json; charset=utf-8',
+      'X-Content-Type-Options': 'nosniff',
+      'Referrer-Policy': 'strict-origin-when-cross-origin',
+      ...extraHeaders,
+    },
+  })
+}
+
+async function enrichOrder(db: D1Database, row: Record<string, unknown>) {
+  const o = mapOrder(row)
+  const [gigRow, buyerRow, sellerRow, escrowRow] = await Promise.all([
+    db.prepare('SELECT * FROM gigs WHERE id = ?').bind(o.gigId).first(),
+    db.prepare('SELECT * FROM users WHERE id = ?').bind(o.buyerId).first(),
+    db.prepare('SELECT * FROM users WHERE id = ?').bind(o.sellerId).first(),
+    db.prepare('SELECT * FROM escrow WHERE order_id = ?').bind(o.id).first(),
+  ])
+  return {
+    ...o,
+    gig: gigRow ? mapGig(gigRow) : undefined,
+    buyer: buyerRow ? publicUser(mapUser(buyerRow)) : undefined,
+    seller: sellerRow ? publicUser(mapUser(sellerRow)) : undefined,
+    escrow: mapEscrow(escrowRow),
+    buyerProtection: getBuyerProtectionStatus(o),
+  }
+}
+
+export default {
+  async fetch(request: Request, env: Env): Promise<Response> {
+    const url = new URL(request.url)
+    const path = url.pathname
+    const method = request.method.toUpperCase()
+    const piMode = env.PI_MODE === 'live' ? 'live' : 'mock'
+    const secret = env.SESSION_SECRET || 'bazaarwork-cf-session-secret'
+
+    if (!path.startsWith('/api')) {
+      return env.ASSETS.fetch(request)
+    }
+
+    if (method === 'OPTIONS') {
+      return new Response(null, { status: 204 })
+    }
+
+    try {
+      if (path === '/api/health' && method === 'GET') {
+        return json({ ok: true, piMode, runtime: 'cloudflare-workers-d1' })
+      }
+
+      // Resolve authenticated user from signed cookie
+      let currentUser: ReturnType<typeof mapUser> | null = null
+      const sid = getCookie(request, 'bw_sid')
+      if (sid) {
+        const verifiedUid = await verifySession(sid, secret)
+        if (verifiedUid) {
+          const row = await env.DB.prepare('SELECT * FROM users WHERE id = ?').bind(verifiedUid).first()
+          if (row) currentUser = mapUser(row)
+        }
+      }
+
+      const body = method === 'POST' || method === 'PATCH' ? await request.json().catch(() => ({})) as Record<string, unknown> : {}
+
+      // ---------- Auth ----------
+      if (path === '/api/auth/me' && method === 'GET') {
+        return json({ user: currentUser, piMode })
+      }
+
+      if (path === '/api/auth/login' && method === 'POST') {
+        const payload = (body.payload as Record<string, unknown>) ?? body
+        const rawUsername = String(payload?.username ?? '').trim().toLowerCase().replace(/[^a-z0-9_.-]/g, '') || 'pioneer'
+        const piUid = `mock_${rawUsername}`
+        let row = await env.DB.prepare('SELECT * FROM users WHERE pi_uid = ?').bind(piUid).first()
+        if (!row) {
+          const newId = uid('usr_')
+          const now = new Date().toISOString()
+          const avatar = `https://api.dicebear.com/7.x/avataaars/svg?seed=${encodeURIComponent(rawUsername)}`
+          await env.DB.prepare(
+            'INSERT INTO users (id, pi_uid, username, display_name, avatar, bio, country, is_client, is_freelancer, freelancer_status, skills, portfolio, response_time, level, seller_rating, seller_review_count, client_rating, client_review_count, completed_orders, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, 1, 0, ?, ?, ?, ?, ?, 0, 0, 0, 0, 0, ?)'
+          ).bind(newId, piUid, rawUsername, rawUsername, avatar, '', '', 'none', '[]', '[]', '1 hour', 'New', now).run()
+          row = await env.DB.prepare('SELECT * FROM users WHERE id = ?').bind(newId).first()
+        }
+        const user = mapUser(row!)
+        const token = await signSession(user.id, secret)
+        return json({ user, piMode }, 200, {
+          'Set-Cookie': `bw_sid=${encodeURIComponent(token)}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=2592000`,
+        })
+      }
+
+      if (path === '/api/auth/logout' && method === 'POST') {
+        return json({ ok: true }, 200, {
+          'Set-Cookie': 'bw_sid=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0',
+        })
+      }
+
+      // ---------- Categories ----------
+      if (path === '/api/categories' && method === 'GET') {
+        const rows = (await env.DB.prepare('SELECT category, COUNT(*) as cnt FROM gigs WHERE active = 1 GROUP BY category').all()).results
+        const counts = new Map(rows.map((r) => [String(r.category), Number(r.cnt)]))
+        return json(CATEGORIES.map((c) => ({ ...c, gigCount: counts.get(c.slug) ?? 0 })))
+      }
+
+      // ---------- Gigs ----------
+      if (path === '/api/gigs' && method === 'GET') {
+        const q = (url.searchParams.get('q') ?? '').trim().toLowerCase()
+        const category = (url.searchParams.get('category') ?? '').trim()
+        const minBudget = url.searchParams.get('minBudget') ? Number(url.searchParams.get('minBudget')) : undefined
+        const maxBudget = url.searchParams.get('maxBudget') ? Number(url.searchParams.get('maxBudget')) : undefined
+        const sort = url.searchParams.get('sort') ?? undefined
+        if (sort && !['newest', 'budget_asc', 'budget_desc', 'rating'].includes(sort)) {
+          return json({ error: 'Invalid sort parameter.' }, 400)
+        }
+
+        const gigRows = (await env.DB.prepare('SELECT * FROM gigs WHERE active = 1 ORDER BY created_at DESC').all()).results
+        const userRows = (await env.DB.prepare('SELECT * FROM users').all()).results
+        const userMap = new Map(userRows.map((u) => [String(u.id), mapUser(u)]))
+
+        let list = gigRows.map((g) => mapGig(g, userMap.get(String(g.seller_id))))
+        if (category && category !== 'all') list = list.filter((g) => g.category === category)
+        if (q) {
+          list = list.filter(
+            (g) =>
+              g.title.toLowerCase().includes(q) ||
+              g.description.toLowerCase().includes(q) ||
+              g.tags.some((t) => t.toLowerCase().includes(q)),
+          )
+        }
+        if (minBudget !== undefined && !Number.isNaN(minBudget)) {
+          list = list.filter((g) => (g.packages?.basic?.price ?? 0) >= minBudget)
+        }
+        if (maxBudget !== undefined && !Number.isNaN(maxBudget)) {
+          list = list.filter((g) => (g.packages?.basic?.price ?? 0) <= maxBudget)
+        }
+        if (sort === 'budget_asc') list.sort((a, b) => (a.packages?.basic?.price ?? 0) - (b.packages?.basic?.price ?? 0))
+        else if (sort === 'budget_desc') list.sort((a, b) => (b.packages?.basic?.price ?? 0) - (a.packages?.basic?.price ?? 0))
+        else if (sort === 'rating') list.sort((a, b) => b.rating - a.rating)
+        else if (sort === 'newest') list.sort((a, b) => +new Date(b.createdAt) - +new Date(a.createdAt))
+
+        return json(list)
+      }
+
+      const gigMatch = path.match(/^\/api\/gigs\/([^/]+)$/)
+      if (gigMatch && method === 'GET') {
+        const gRow = await env.DB.prepare('SELECT * FROM gigs WHERE id = ?').bind(gigMatch[1]).first()
+        if (!gRow) return json({ error: 'Gig not found.' }, 404)
+        const sRow = await env.DB.prepare('SELECT * FROM users WHERE id = ?').bind(String(gRow.seller_id)).first()
+        const revRows = (await env.DB.prepare('SELECT r.*, u.display_name, u.avatar FROM reviews r LEFT JOIN users u ON r.author_id = u.id WHERE r.gig_id = ? ORDER BY r.created_at DESC').bind(gigMatch[1]).all()).results
+        const reviews = revRows.map((r) => ({
+          id: String(r.id),
+          rating: Number(r.rating),
+          comment: String(r.comment ?? ''),
+          createdAt: String(r.created_at),
+          authorName: String(r.display_name ?? 'Pioneer'),
+          authorAvatar: String(r.avatar ?? ''),
+        }))
+        return json({ ...mapGig(gRow, sRow ? mapUser(sRow) : undefined), reviews })
+      }
+
+      // ---------- Users ----------
+      const userMatch = path.match(/^\/api\/users\/([^/]+)$/)
+      if (userMatch && method === 'GET') {
+        const uRow = await env.DB.prepare('SELECT * FROM users WHERE id = ?').bind(userMatch[1]).first()
+        if (!uRow) return json({ error: 'User not found.' }, 404)
+        const u = mapUser(uRow)
+        const gRows = (await env.DB.prepare('SELECT * FROM gigs WHERE seller_id = ? AND active = 1').bind(u.id).all()).results
+        const rRows = (await env.DB.prepare('SELECT r.*, a.display_name, a.avatar FROM reviews r LEFT JOIN users a ON r.author_id = a.id WHERE r.target_id = ? ORDER BY r.created_at DESC').bind(u.id).all()).results
+        return json({
+          user: publicUser(u),
+          gigs: gRows.map((g) => mapGig(g, u)),
+          reviews: rRows.map((r) => ({
+            id: String(r.id),
+            rating: Number(r.rating),
+            comment: String(r.comment ?? ''),
+            role: String(r.role),
+            createdAt: String(r.created_at),
+            authorName: String(r.display_name ?? 'Pioneer'),
+            authorAvatar: String(r.avatar ?? ''),
+          })),
+        })
+      }
+
+      // ---------- Authenticated routes below ----------
+      if (!currentUser) {
+        return json({ error: 'Sign in with Pi to continue.' }, 401)
+      }
+
+      // Profile patch
+      if (path === '/api/me' && method === 'PATCH') {
+        const displayName = body.displayName ? String(body.displayName) : currentUser.displayName
+        const bio = body.bio !== undefined ? String(body.bio) : currentUser.bio
+        const country = body.country !== undefined ? String(body.country) : currentUser.country
+        const avatar = body.avatar ? String(body.avatar) : currentUser.avatar
+        await env.DB.prepare('UPDATE users SET display_name = ?, bio = ?, country = ?, avatar = ? WHERE id = ?')
+          .bind(displayName, bio, country, avatar, currentUser.id).run()
+        const updated = await env.DB.prepare('SELECT * FROM users WHERE id = ?').bind(currentUser.id).first()
+        return json({ user: mapUser(updated!) })
+      }
+
+      // Freelancer apply & vet
+      if (path === '/api/freelancer/apply' && method === 'POST') {
+        const shopName = String(body.shopName ?? '').trim()
+        const bio = String(body.bio ?? '').trim()
+        const skills = Array.isArray(body.skills) ? body.skills : []
+        const portfolio = Array.isArray(body.portfolio) ? body.portfolio : []
+        if (shopName.length < 2 || bio.length < 20 || skills.length < 1) {
+          return json({ error: 'Validation failed.' }, 400)
+        }
+        await env.DB.prepare('INSERT INTO freelancer_applications (id, user_id, shop_name, bio, skills, portfolio, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+          .bind(uid('app_'), currentUser.id, shopName, bio, JSON.stringify(skills), JSON.stringify(portfolio), 'pending', new Date().toISOString()).run()
+        await env.DB.prepare('UPDATE users SET shop_name = ?, bio = ?, skills = ?, portfolio = ?, freelancer_status = ? WHERE id = ?')
+          .bind(shopName, bio, JSON.stringify(skills), JSON.stringify(portfolio), 'pending', currentUser.id).run()
+        const updated = await env.DB.prepare('SELECT * FROM users WHERE id = ?').bind(currentUser.id).first()
+        return json({ user: mapUser(updated!) }, 201)
+      }
+
+      if (path === '/api/freelancer/vet' && method === 'POST') {
+        if (currentUser.freelancerStatus !== 'pending') {
+          return json({ error: 'No pending freelancer application.' }, 400)
+        }
+        await env.DB.prepare('UPDATE users SET is_freelancer = 1, freelancer_status = ? WHERE id = ?').bind('approved', currentUser.id).run()
+        await env.DB.prepare('UPDATE freelancer_applications SET status = ? WHERE user_id = ?').bind('approved', currentUser.id).run()
+        const updated = await env.DB.prepare('SELECT * FROM users WHERE id = ?').bind(currentUser.id).first()
+        return json({ user: mapUser(updated!) })
+      }
+
+      // Create gig
+      if (path === '/api/gigs' && method === 'POST') {
+        if (!currentUser.isFreelancer || currentUser.freelancerStatus !== 'approved') {
+          return json({ error: 'Complete freelancer onboarding and vetting before selling services.' }, 403)
+        }
+        const id = uid('gig_')
+        const now = new Date().toISOString()
+        await env.DB.prepare(
+          'INSERT INTO gigs (id, seller_id, title, description, category, image, tags, packages, delivery_days, active, featured, rating, review_count, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 0, 0, 0, ?)'
+        ).bind(
+          id,
+          currentUser.id,
+          String(body.title ?? ''),
+          String(body.description ?? ''),
+          String(body.category ?? 'development'),
+          String(body.image ?? 'https://images.unsplash.com/photo-1555066931-4365d14bab8c?w=600&q=80'),
+          JSON.stringify(Array.isArray(body.tags) ? body.tags : []),
+          JSON.stringify(body.packages ?? {}),
+          Number(body.deliveryDays ?? 3),
+          now,
+        ).run()
+        const created = await env.DB.prepare('SELECT * FROM gigs WHERE id = ?').bind(id).first()
+        return json({ gig: mapGig(created!, currentUser) }, 201)
+      }
+
+      // Saved gigs
+      if (path === '/api/me/saved' && method === 'GET') {
+        const rows = (await env.DB.prepare('SELECT g.* FROM saved_gigs s JOIN gigs g ON s.gig_id = g.id WHERE s.user_id = ? ORDER BY s.saved_at DESC').bind(currentUser.id).all()).results
+        const userRows = (await env.DB.prepare('SELECT * FROM users').all()).results
+        const userMap = new Map(userRows.map((u) => [String(u.id), mapUser(u)]))
+        return json(rows.map((g) => mapGig(g, userMap.get(String(g.seller_id)))))
+      }
+      if (path === '/api/me/saved/ids' && method === 'GET') {
+        const rows = (await env.DB.prepare('SELECT gig_id FROM saved_gigs WHERE user_id = ?').bind(currentUser.id).all()).results
+        return json(rows.map((r) => String(r.gig_id)))
+      }
+      const savedMatch = path.match(/^\/api\/me\/saved\/([^/]+)$/)
+      if (savedMatch && method === 'POST') {
+        const gRow = await env.DB.prepare('SELECT id FROM gigs WHERE id = ?').bind(savedMatch[1]).first()
+        if (!gRow) return json({ error: 'Gig not found.' }, 404)
+        await env.DB.prepare('INSERT OR IGNORE INTO saved_gigs (id, user_id, gig_id, saved_at) VALUES (?, ?, ?, ?)')
+          .bind(uid('sav_'), currentUser.id, savedMatch[1], new Date().toISOString()).run()
+        return json({ saved: true, gigId: savedMatch[1] }, 201)
+      }
+      if (savedMatch && method === 'DELETE') {
+        await env.DB.prepare('DELETE FROM saved_gigs WHERE user_id = ? AND gig_id = ?').bind(currentUser.id, savedMatch[1]).run()
+        return json({ saved: false, gigId: savedMatch[1] })
+      }
+
+      // ---------- Orders & Buyer Protection ----------
+      if (path === '/api/orders' && method === 'GET') {
+        const [bRows, sRows] = await Promise.all([
+          env.DB.prepare('SELECT * FROM orders WHERE buyer_id = ? ORDER BY created_at DESC').bind(currentUser.id).all(),
+          env.DB.prepare('SELECT * FROM orders WHERE seller_id = ? ORDER BY created_at DESC').bind(currentUser.id).all(),
+        ])
+        const [asBuyer, asSeller] = await Promise.all([
+          Promise.all(bRows.results.map((r) => enrichOrder(env.DB, r))),
+          Promise.all(sRows.results.map((r) => enrichOrder(env.DB, r))),
+        ])
+        return json({ asBuyer, asSeller })
+      }
+
+      if (path === '/api/orders' && method === 'POST') {
+        const gigId = String(body.gigId ?? '')
+        const packageTier = String(body.packageTier ?? 'basic')
+        const requirements = String(body.requirements ?? '').slice(0, 2000)
+        if (!gigId || !['basic', 'standard', 'premium'].includes(packageTier)) {
+          return json({ error: 'Validation failed.' }, 400)
+        }
+        const gRow = await env.DB.prepare('SELECT * FROM gigs WHERE id = ?').bind(gigId).first()
+        if (!gRow) return json({ error: 'Gig not found.' }, 404)
+        const gig = mapGig(gRow)
+        if (gig.sellerId === currentUser.id) return json({ error: 'You cannot order your own gig.' }, 400)
+        const pkg = gig.packages[packageTier]
+        if (!pkg) return json({ error: 'Invalid package tier.' }, 400)
+
+        const orderId = uid('ord_')
+        const now = new Date().toISOString()
+        await env.DB.prepare(
+          'INSERT INTO orders (id, gig_id, buyer_id, seller_id, package_tier, title, amount_pi, delivery_days, requirements, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+        ).bind(orderId, gig.id, currentUser.id, gig.sellerId, packageTier, gig.title, pkg.price, pkg.deliveryDays, requirements, 'created', now).run()
+        await env.DB.prepare(
+          'INSERT INTO escrow (id, order_id, provider, amount_pi, status) VALUES (?, ?, ?, ?, ?)'
+        ).bind(uid('esc_'), orderId, piMode, pkg.price, 'awaiting_funding').run()
+        const oRow = await env.DB.prepare('SELECT * FROM orders WHERE id = ?').bind(orderId).first()
+        return json({ order: await enrichOrder(env.DB, oRow!), piMode }, 201)
+      }
+
+      const orderDetailMatch = path.match(/^\/api\/orders\/([^/]+)$/)
+      if (orderDetailMatch && method === 'GET') {
+        const oRow = await env.DB.prepare('SELECT * FROM orders WHERE id = ?').bind(orderDetailMatch[1]).first()
+        if (!oRow) return json({ error: 'Order not found.' }, 404)
+        if (String(oRow.buyer_id) !== currentUser.id && String(oRow.seller_id) !== currentUser.id) {
+          return json({ error: 'You do not have access to this order.' }, 403)
+        }
+        return json({ order: await enrichOrder(env.DB, oRow) })
+      }
+
+      const orderActionMatch = path.match(/^\/api\/orders\/([^/]+)\/(approve-payment|fund|deliver|complete|cancel|dispute|refund|review)$/)
+      if (orderActionMatch && method === 'POST') {
+        const [, orderId, action] = orderActionMatch
+        const oRow = await env.DB.prepare('SELECT * FROM orders WHERE id = ?').bind(orderId).first()
+        if (!oRow) return json({ error: 'Order not found.' }, 404)
+        const order = mapOrder(oRow)
+        const isBuyer = order.buyerId === currentUser.id
+        const isSeller = order.sellerId === currentUser.id
+        if (!isBuyer && !isSeller) return json({ error: 'You do not have access to this order.' }, 403)
+
+        const now = new Date().toISOString()
+
+        if (action === 'approve-payment') {
+          if (!isBuyer) return json({ error: 'Only the buyer can do that.' }, 403)
+          const paymentId = String(body.paymentId ?? '')
+          await env.DB.prepare('UPDATE escrow SET provider_payment_id = ? WHERE order_id = ?').bind(paymentId, orderId).run()
+          return json({ ok: true })
+        }
+
+        if (action === 'fund') {
+          if (!isBuyer) return json({ error: 'Only the buyer can do that.' }, 403)
+          if (order.status !== 'created') return json({ error: 'Order is already funded.' }, 400)
+          await env.DB.prepare('UPDATE escrow SET status = ?, funded_at = ? WHERE order_id = ?').bind('held', now, orderId).run()
+          await env.DB.prepare('UPDATE orders SET status = ?, funded_at = ? WHERE id = ?').bind('in_progress', now, orderId).run()
+          const updated = await env.DB.prepare('SELECT * FROM orders WHERE id = ?').bind(orderId).first()
+          return json({ order: await enrichOrder(env.DB, updated!) })
+        }
+
+        if (action === 'cancel') {
+          if (!isBuyer) return json({ error: 'Only the buyer can do that.' }, 403)
+          if (order.status !== 'created') return json({ error: 'Only unfunded orders can be cancelled.' }, 400)
+          await env.DB.prepare('UPDATE orders SET status = ? WHERE id = ?').bind('cancelled', orderId).run()
+          const updated = await env.DB.prepare('SELECT * FROM orders WHERE id = ?').bind(orderId).first()
+          return json({ order: await enrichOrder(env.DB, updated!) })
+        }
+
+        if (action === 'deliver') {
+          if (!isSeller) return json({ error: 'Only the seller can do that.' }, 403)
+          if (!['funded', 'in_progress'].includes(order.status)) {
+            return json({ error: 'Order must be funded and in progress to deliver.' }, 400)
+          }
+          const note = String(body.deliveryNote ?? '').slice(0, 2000)
+          await env.DB.prepare('UPDATE orders SET status = ?, delivery_note = ?, delivered_at = ? WHERE id = ?')
+            .bind('delivered', note, now, orderId).run()
+          const updated = await env.DB.prepare('SELECT * FROM orders WHERE id = ?').bind(orderId).first()
+          return json({ order: await enrichOrder(env.DB, updated!) })
+        }
+
+        if (action === 'complete') {
+          if (!isBuyer) return json({ error: 'Only the buyer can do that.' }, 403)
+          if (order.status !== 'delivered') {
+            return json({ error: 'Order must be delivered before you can release payment.' }, 400)
+          }
+          await env.DB.prepare('UPDATE escrow SET status = ?, released_at = ? WHERE order_id = ?').bind('released', now, orderId).run()
+          await env.DB.prepare('UPDATE orders SET status = ?, completed_at = ? WHERE id = ?').bind('completed', now, orderId).run()
+          await env.DB.prepare('UPDATE users SET completed_orders = completed_orders + 1 WHERE id = ?').bind(order.sellerId).run()
+          const updated = await env.DB.prepare('SELECT * FROM orders WHERE id = ?').bind(orderId).first()
+          return json({ order: await enrichOrder(env.DB, updated!) })
+        }
+
+        if (action === 'dispute') {
+          if (!['funded', 'in_progress', 'delivered'].includes(order.status)) {
+            return json({ error: 'Only active orders can be disputed.' }, 400)
+          }
+          const reason = String(body.reason ?? '').trim()
+          if (reason.length < 4 || reason.length > 1000) {
+            return json({ error: 'Dispute reason must be between 4 and 1000 characters.' }, 400)
+          }
+          await env.DB.prepare('UPDATE orders SET status = ?, dispute_reason = ? WHERE id = ?').bind('disputed', reason, orderId).run()
+          const updated = await env.DB.prepare('SELECT * FROM orders WHERE id = ?').bind(orderId).first()
+          return json({ order: await enrichOrder(env.DB, updated!) })
+        }
+
+        if (action === 'refund') {
+          if (!['funded', 'in_progress', 'delivered', 'disputed'].includes(order.status)) {
+            return json({ error: 'This order cannot be refunded.' }, 400)
+          }
+          const protection = getBuyerProtectionStatus(order)
+          if (!isSeller && !protection.eligibleForBuyerRefund) {
+            return json({
+              error:
+                order.status === 'delivered'
+                  ? 'Open a dispute first to activate Buyer-Protection refund eligibility.'
+                  : 'Buyer-Protection refund is available once the delivery deadline passes or after opening a dispute.',
+            }, 400)
+          }
+          const refundInitiator = isSeller ? 'seller' : 'buyer_protection'
+          const reasonText = typeof body.reason === 'string' ? body.reason.trim().slice(0, 1000) : ''
+          await env.DB.prepare('UPDATE escrow SET status = ?, refunded_at = ? WHERE order_id = ?').bind('refunded', now, orderId).run()
+          if (reasonText && !order.disputeReason) {
+            await env.DB.prepare('UPDATE orders SET status = ?, dispute_reason = ? WHERE id = ?').bind('refunded', reasonText, orderId).run()
+          } else {
+            await env.DB.prepare('UPDATE orders SET status = ? WHERE id = ?').bind('refunded', orderId).run()
+          }
+          const updated = await env.DB.prepare('SELECT * FROM orders WHERE id = ?').bind(orderId).first()
+          return json({ order: await enrichOrder(env.DB, updated!), refundInitiator })
+        }
+
+        if (action === 'review') {
+          if (order.status !== 'completed') return json({ error: 'You can only review completed orders.' }, 400)
+          const existing = await env.DB.prepare('SELECT id FROM reviews WHERE order_id = ? AND author_id = ?').bind(orderId, currentUser.id).first()
+          if (existing) return json({ error: 'You already reviewed this order.' }, 409)
+          const rating = Number(body.rating)
+          const comment = String(body.comment ?? '').slice(0, 1000)
+          if (!Number.isInteger(rating) || rating < 1 || rating > 5) return json({ error: 'Invalid rating.' }, 400)
+          const role = isBuyer ? 'freelancer' : 'client'
+          const targetId = isBuyer ? order.sellerId : order.buyerId
+          const revId = uid('rev_')
+          await env.DB.prepare(
+            'INSERT INTO reviews (id, order_id, gig_id, author_id, target_id, role, rating, comment, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
+          ).bind(revId, orderId, isBuyer ? order.gigId : null, currentUser.id, targetId, role, rating, comment, now).run()
+          return json({ review: { id: revId, orderId, rating, comment, role, createdAt: now } }, 201)
+        }
+      }
+
+      return json({ error: `Unknown API endpoint: ${method} ${path}` }, 404)
+    } catch (err) {
+      return json({ error: err instanceof Error ? err.message : 'Unexpected server error.' }, 500)
+    }
+  },
+}
