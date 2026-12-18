@@ -88,6 +88,7 @@ export const orders = pgTable('orders', {
   createdAt: timestamp('created_at').notNull().defaultNow(),
   fundedAt: timestamp('funded_at'),
   deliveredAt: timestamp('delivered_at'),
+  disputedAt: timestamp('disputed_at'),
   completedAt: timestamp('completed_at'),
 })
 

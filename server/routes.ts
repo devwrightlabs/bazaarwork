@@ -2,7 +2,7 @@ import { Router, type Request, type Response, type NextFunction } from 'express'
 import { z } from 'zod'
 import { storage } from './storage'
 import { piAuth, piPayments, PI_MODE } from './pi'
-import { getBuyerProtectionStatus } from '../shared/buyerProtection'
+import { getBuyerProtectionStatus, PROTECTED_SHOWCASE_SELLERS } from '../shared/buyerProtection'
 import { attachUser, requireAuth, requireApprovedFreelancer } from './auth'
 import {
   insertGigSchema,
@@ -78,7 +78,23 @@ export function createApiRouter(): Router {
   router.post(
     '/auth/login',
     h(async (req, res) => {
-      const identity = await piAuth.verify(req.body?.payload ?? req.body)
+      const rawPayload = req.body?.payload ?? req.body
+      if (PI_MODE === 'live') {
+        if (!process.env.PI_API_KEY) {
+          return res.status(503).json({ error: 'Live Pi authentication is not configured on this server.' })
+        }
+        if (!rawPayload || typeof rawPayload.accessToken !== 'string' || !rawPayload.accessToken.trim()) {
+          return res.status(401).json({ error: 'Live mode requires a verified Pi Network accessToken.' })
+        }
+      } else {
+        const requested = String(rawPayload?.username ?? '').trim().toLowerCase().replace(/[^a-z0-9_.-]/g, '')
+        if (PROTECTED_SHOWCASE_SELLERS.has(requested)) {
+          return res.status(403).json({
+            error: 'Seeded showcase seller accounts are protected in sandbox mode. Please sign in with your own demo username.',
+          })
+        }
+      }
+      const identity = await piAuth.verify(rawPayload)
       let user = await storage.getUserByPiUid(identity.piUid)
       if (!user) user = await storage.createUserFromPi(identity.piUid, identity.username)
       req.session.userId = user.id
@@ -460,7 +476,7 @@ export function createApiRouter(): Router {
         return res.status(400).json({ error: 'Only active orders can be disputed.' })
       }
       const reason = z.string().min(4).max(1000).parse(req.body?.reason ?? '')
-      const updated = await storage.updateOrder(order.id, { status: 'disputed', disputeReason: reason })
+      const updated = await storage.updateOrder(order.id, { status: 'disputed', disputeReason: reason, disputedAt: new Date() })
       res.json({ order: updated })
     }),
   )
@@ -485,10 +501,12 @@ export function createApiRouter(): Router {
 
       if (!isSeller && !protection.eligibleForBuyerRefund) {
         return res.status(400).json({
-          error:
-            order.status === 'delivered'
-              ? 'Open a dispute first to activate Buyer-Protection refund eligibility.'
+          error: protection.inReviewWindow
+            ? protection.summary
+            : order.status === 'delivered'
+              ? 'Open a dispute first to initiate the 48-hour seller-response and review window.'
               : 'Buyer-Protection refund is available once the delivery deadline passes or after opening a dispute.',
+          reviewWindowEndsAt: protection.reviewWindowEndsAt,
         })
       }
 

@@ -31,7 +31,7 @@ export default function Terms() {
         <ul style={{ color: 'var(--text-secondary)', fontSize: 14, lineHeight: 1.8, paddingLeft: 20 }}>
           <li><strong>Cancel Before Funding:</strong> Buyers may cancel unfunded orders (status: created) at any time.</li>
           <li><strong>Overdue Non-Delivery Guarantee:</strong> If a funded order passes its delivery deadline without delivery, the buyer may claim a 100% escrow refund directly from the order page.</li>
-          <li><strong>Dispute &amp; Buyer-Protection Refund:</strong> Either party may open a dispute on an active or delivered order. While disputed, the buyer may claim a Buyer-Protection refund directly, or the seller may issue a voluntary refund.</li>
+          <li><strong>Dispute &amp; 48-Hour Review Window:</strong> Either party may open a dispute on an active or delivered order. Undelivered disputed orders qualify for direct Buyer-Protection refund; delivered orders under dispute are subject to a 48-hour seller-response and review window before buyer self-refund unlocks (sellers may still refund immediately).</li>
           <li><strong>Seller Voluntary Refunds:</strong> Sellers may refund held escrow at any time before completion.</li>
           <li><strong>Finality:</strong> Once the buyer approves delivery and releases escrow (completed), payment is final.</li>
         </ul>

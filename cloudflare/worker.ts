@@ -1,4 +1,4 @@
-import { getBuyerProtectionStatus } from '../shared/buyerProtection'
+import { getBuyerProtectionStatus, PROTECTED_SHOWCASE_SELLERS } from '../shared/buyerProtection'
 
 interface D1PreparedStatement {
   bind(...values: unknown[]): D1PreparedStatement
@@ -20,6 +20,7 @@ interface Env {
   ASSETS: Fetcher
   SESSION_SECRET?: string
   PI_MODE?: string
+  PI_API_KEY?: string
 }
 
 const CATEGORIES = [
@@ -131,6 +132,7 @@ function mapOrder(r: Record<string, unknown>) {
     createdAt: String(r.created_at),
     fundedAt: r.funded_at ? String(r.funded_at) : null,
     deliveredAt: r.delivered_at ? String(r.delivered_at) : null,
+    disputedAt: r.disputed_at ? String(r.disputed_at) : null,
     completedAt: r.completed_at ? String(r.completed_at) : null,
   }
 }
@@ -195,6 +197,20 @@ async function enrichOrder(db: D1Database, row: Record<string, unknown>) {
   }
 }
 
+function contentTypeForPath(pathname: string): string | null {
+  const lower = pathname.toLowerCase()
+  if (lower.endsWith('.js') || lower.endsWith('.mjs')) return 'text/javascript; charset=utf-8'
+  if (lower.endsWith('.css')) return 'text/css; charset=utf-8'
+  if (lower.endsWith('.html') || lower === '/' || !lower.includes('.')) return 'text/html; charset=utf-8'
+  if (lower.endsWith('.svg')) return 'image/svg+xml'
+  if (lower.endsWith('.json')) return 'application/json; charset=utf-8'
+  if (lower.endsWith('.png')) return 'image/png'
+  if (lower.endsWith('.jpg') || lower.endsWith('.jpeg')) return 'image/jpeg'
+  if (lower.endsWith('.webp')) return 'image/webp'
+  if (lower.endsWith('.ico')) return 'image/x-icon'
+  return null
+}
+
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url)
@@ -204,7 +220,17 @@ export default {
     const secret = env.SESSION_SECRET || 'bazaarwork-cf-session-secret'
 
     if (!path.startsWith('/api')) {
-      return env.ASSETS.fetch(request)
+      const assetRes = await env.ASSETS.fetch(request)
+      const headers = new Headers(assetRes.headers)
+      const expectedCt = contentTypeForPath(path)
+      if (expectedCt && !headers.get('content-type')) {
+        headers.set('content-type', expectedCt)
+      }
+      return new Response(assetRes.body, {
+        status: assetRes.status,
+        statusText: assetRes.statusText,
+        headers,
+      })
     }
 
     if (method === 'OPTIONS') {
@@ -236,7 +262,42 @@ export default {
 
       if (path === '/api/auth/login' && method === 'POST') {
         const payload = (body.payload as Record<string, unknown>) ?? body
+        if (piMode === 'live') {
+          if (!env.PI_API_KEY) {
+            return json({ error: 'Live Pi authentication is not configured on this server.' }, 503)
+          }
+          const accessToken = typeof payload?.accessToken === 'string' ? payload.accessToken.trim() : ''
+          if (!accessToken) {
+            return json({ error: 'Live mode requires a verified Pi Network accessToken.' }, 401)
+          }
+          const meRes = await fetch('https://api.minepi.com/v2/me', {
+            headers: { Authorization: `Bearer ${accessToken}` },
+          })
+          if (!meRes.ok) return json({ error: 'Pi Network token verification failed.' }, 401)
+          const piUser = (await meRes.json()) as { uid?: string; username?: string }
+          if (!piUser.uid || !piUser.username) return json({ error: 'Invalid Pi Network user response.' }, 401)
+          let row = await env.DB.prepare('SELECT * FROM users WHERE pi_uid = ?').bind(piUser.uid).first()
+          if (!row) {
+            const newId = uid('usr_')
+            const now = new Date().toISOString()
+            const avatar = `https://api.dicebear.com/7.x/avataaars/svg?seed=${encodeURIComponent(piUser.username)}`
+            await env.DB.prepare(
+              'INSERT INTO users (id, pi_uid, username, display_name, avatar, bio, country, is_client, is_freelancer, freelancer_status, skills, portfolio, response_time, level, seller_rating, seller_review_count, client_rating, client_review_count, completed_orders, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, 1, 0, ?, ?, ?, ?, ?, 0, 0, 0, 0, 0, ?)'
+            ).bind(newId, piUser.uid, piUser.username, piUser.username, avatar, '', '', 'none', '[]', '[]', '1 hour', 'New', now).run()
+            row = await env.DB.prepare('SELECT * FROM users WHERE id = ?').bind(newId).first()
+          }
+          const user = mapUser(row!)
+          const token = await signSession(user.id, secret)
+          return json({ user, piMode }, 200, {
+            'Set-Cookie': `bw_sid=${encodeURIComponent(token)}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=2592000`,
+          })
+        }
         const rawUsername = String(payload?.username ?? '').trim().toLowerCase().replace(/[^a-z0-9_.-]/g, '') || 'pioneer'
+        if (PROTECTED_SHOWCASE_SELLERS.has(rawUsername)) {
+          return json({
+            error: 'Seeded showcase seller accounts are protected in sandbox mode. Please sign in with your own demo username.',
+          }, 403)
+        }
         const piUid = `mock_${rawUsername}`
         let row = await env.DB.prepare('SELECT * FROM users WHERE pi_uid = ?').bind(piUid).first()
         if (!row) {
@@ -350,6 +411,12 @@ export default {
       // ---------- Authenticated routes below ----------
       if (!currentUser) {
         return json({ error: 'Sign in with Pi to continue.' }, 401)
+      }
+
+      // My gigs (seller dashboard)
+      if (path === '/api/me/gigs' && method === 'GET') {
+        const rows = (await env.DB.prepare('SELECT * FROM gigs WHERE seller_id = ? ORDER BY created_at DESC').bind(currentUser.id).all()).results
+        return json(rows.map((g) => mapGig(g, currentUser)))
       }
 
       // Profile patch
@@ -557,7 +624,7 @@ export default {
           if (reason.length < 4 || reason.length > 1000) {
             return json({ error: 'Dispute reason must be between 4 and 1000 characters.' }, 400)
           }
-          await env.DB.prepare('UPDATE orders SET status = ?, dispute_reason = ? WHERE id = ?').bind('disputed', reason, orderId).run()
+          await env.DB.prepare('UPDATE orders SET status = ?, dispute_reason = ?, disputed_at = ? WHERE id = ?').bind('disputed', reason, now, orderId).run()
           const updated = await env.DB.prepare('SELECT * FROM orders WHERE id = ?').bind(orderId).first()
           return json({ order: await enrichOrder(env.DB, updated!) })
         }
@@ -569,10 +636,12 @@ export default {
           const protection = getBuyerProtectionStatus(order)
           if (!isSeller && !protection.eligibleForBuyerRefund) {
             return json({
-              error:
-                order.status === 'delivered'
-                  ? 'Open a dispute first to activate Buyer-Protection refund eligibility.'
+              error: protection.inReviewWindow
+                ? protection.summary
+                : order.status === 'delivered'
+                  ? 'Open a dispute first to initiate the 48-hour seller-response and review window.'
                   : 'Buyer-Protection refund is available once the delivery deadline passes or after opening a dispute.',
+              reviewWindowEndsAt: protection.reviewWindowEndsAt,
             }, 400)
           }
           const refundInitiator = isSeller ? 'seller' : 'buyer_protection'

@@ -44,7 +44,16 @@ export default function Navbar() {
     return () => document.removeEventListener('mousedown', handle)
   }, [])
 
-  const categories = ['Development', 'Design', 'Writing', 'Marketing', 'Video & Audio', 'Translation', 'Business', 'Consulting']
+  const categories = [
+    { label: 'Development', slug: 'development' },
+    { label: 'Design', slug: 'design' },
+    { label: 'Writing', slug: 'writing' },
+    { label: 'Marketing', slug: 'marketing' },
+    { label: 'Video & Audio', slug: 'video' },
+    { label: 'Music', slug: 'music' },
+    { label: 'Translation', slug: 'translation' },
+    { label: 'Business', slug: 'business' },
+  ]
 
   return (
     <nav style={{
@@ -353,8 +362,8 @@ export default function Navbar() {
         <div className="container nav-categories">
           {categories.map((cat) => (
             <Link
-              key={cat}
-              to={`/browse/${cat.toLowerCase().replace(/\s+/g, '-')}`}
+              key={cat.slug}
+              to={`/browse/${cat.slug}`}
               style={{
                 padding: '5px 14px',
                 fontSize: 13,
@@ -372,7 +381,7 @@ export default function Navbar() {
                 e.currentTarget.style.background = 'none'
               }}
             >
-              {cat}
+              {cat.label}
             </Link>
           ))}
         </div>

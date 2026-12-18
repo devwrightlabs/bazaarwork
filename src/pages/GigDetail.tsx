@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { useParams, Link, useNavigate } from 'react-router-dom'
+import { useParams, Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { Star, Clock, RefreshCw, Shield, ChevronRight, MessageCircle, Heart, Share2, CheckCircle, X } from 'lucide-react'
 import { api, ApiError } from '../lib/api'
 import { useAuth } from '../context/AuthContext'
@@ -10,20 +10,42 @@ type Tier = 'basic' | 'standard' | 'premium'
 export default function GigDetail() {
   const { id } = useParams()
   const navigate = useNavigate()
+  const [searchParams, setSearchParams] = useSearchParams()
   const { user } = useAuth()
+  const tierParam = searchParams.get('tier')
+  const initialTier: Tier =
+    tierParam === 'basic' || tierParam === 'standard' || tierParam === 'premium' ? tierParam : 'standard'
   const [gig, setGig] = useState<(Gig & { reviews: GigReview[] }) | null>(null)
   const [loading, setLoading] = useState(true)
-  const [selectedPackage, setSelectedPackage] = useState<Tier>('standard')
+  const [selectedPackage, setSelectedPackage] = useState<Tier>(initialTier)
   const [showOrder, setShowOrder] = useState(false)
   const [requirements, setRequirements] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [saved, setSaved] = useState(false)
+  const [saveBusy, setSaveBusy] = useState(false)
+  const [copied, setCopied] = useState(false)
+  const [showContactNotice, setShowContactNotice] = useState(false)
+
+  useEffect(() => {
+    if (tierParam === 'basic' || tierParam === 'standard' || tierParam === 'premium') {
+      setSelectedPackage(tierParam)
+    }
+  }, [tierParam])
 
   useEffect(() => {
     if (!id) return
     setLoading(true)
     api.gig(id).then(setGig).catch(() => setGig(null)).finally(() => setLoading(false))
   }, [id])
+
+  useEffect(() => {
+    if (!user || !id) {
+      setSaved(false)
+      return
+    }
+    api.savedGigIds().then((ids) => setSaved(ids.includes(id))).catch(() => {})
+  }, [user, id])
 
   if (loading) {
     return <div className="container" style={{ padding: '64px 0', textAlign: 'center', color: 'var(--text-muted)' }}>Loading gig...</div>
@@ -40,12 +62,46 @@ export default function GigDetail() {
   const pkg = gig.packages[selectedPackage]
   const isOwnGig = user?.id === gig.sellerId
 
+  const selectTier = (tier: Tier) => {
+    setSelectedPackage(tier)
+    setSearchParams({ tier }, { replace: true })
+  }
+
   const startOrder = () => {
     if (!user) {
-      navigate('/login', { state: { from: `/gig/${gig.id}` } })
+      navigate('/login', { state: { from: `/gig/${gig.id}?tier=${selectedPackage}` } })
       return
     }
     setShowOrder(true)
+  }
+
+  const toggleSave = async () => {
+    if (!user) {
+      navigate('/login', { state: { from: `/gig/${gig.id}?tier=${selectedPackage}` } })
+      return
+    }
+    setSaveBusy(true)
+    try {
+      if (saved) {
+        await api.unsaveGig(gig.id)
+        setSaved(false)
+      } else {
+        await api.saveGig(gig.id)
+        setSaved(true)
+      }
+    } finally {
+      setSaveBusy(false)
+    }
+  }
+
+  const handleShare = async () => {
+    try {
+      await navigator.clipboard.writeText(window.location.href)
+      setCopied(true)
+      setTimeout(() => setCopied(false), 2000)
+    } catch {
+      /* clipboard unavailable */
+    }
   }
 
   const placeOrder = async () => {
@@ -86,9 +142,27 @@ export default function GigDetail() {
                 <span style={{ fontSize: 13, color: 'var(--text-muted)' }}>{gig.seller.country}</span>
               </div>
             </div>
-            <div style={{ marginLeft: 'auto', display: 'flex', gap: 8 }}>
-              <button className="btn btn-ghost" style={{ padding: '8px' }}><Heart size={16} /></button>
-              <button className="btn btn-ghost" style={{ padding: '8px' }}><Share2 size={16} /></button>
+            <div style={{ marginLeft: 'auto', display: 'flex', gap: 8, alignItems: 'center' }}>
+              <button
+                className="btn btn-ghost"
+                style={{ padding: '8px', color: saved ? 'var(--error)' : undefined }}
+                onClick={toggleSave}
+                disabled={saveBusy}
+                aria-label={saved ? 'Remove from saved gigs' : 'Save gig'}
+                title={saved ? 'Saved' : 'Save gig'}
+              >
+                <Heart size={16} fill={saved ? 'currentColor' : 'none'} />
+              </button>
+              <button
+                className="btn btn-ghost"
+                style={{ padding: '8px', fontSize: 12, gap: 4 }}
+                onClick={handleShare}
+                aria-label="Share gig"
+                title="Copy gig link"
+              >
+                <Share2 size={16} />
+                {copied && <span>Copied!</span>}
+              </button>
             </div>
           </div>
 
@@ -155,22 +229,31 @@ export default function GigDetail() {
               </div>
             </div>
             <div style={{ marginTop: 20, display: 'flex', gap: 10 }}>
-              <button className="btn btn-outline" style={{ flex: 1 }}>
+              <button className="btn btn-outline" style={{ flex: 1 }} onClick={() => setShowContactNotice((v) => !v)}>
                 <MessageCircle size={15} /> Contact Seller
               </button>
               <Link to={`/seller/${gig.seller.id}`} className="btn btn-ghost" style={{ flex: 1 }}>
                 View Profile
               </Link>
             </div>
+            {showContactNotice && (
+              <div style={{ marginTop: 12, padding: '10px 12px', borderRadius: 'var(--radius-sm)', background: 'var(--bg-surface)', border: '1px solid var(--border)', fontSize: 13, color: 'var(--text-secondary)' }}>
+                Direct seller messaging opens automatically once you place an order so requirements and deliverables stay tied to escrow protection.
+              </div>
+            )}
           </div>
 
           <div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 24 }}>
               <h2 style={{ fontSize: 20 }}>Reviews</h2>
-              <span style={{ fontSize: 14, color: 'var(--text-muted)' }}>({gig.reviewCount})</span>
+              <span style={{ fontSize: 14, color: 'var(--text-muted)' }}>({gig.reviews.length})</span>
             </div>
             {gig.reviews.length === 0 ? (
-              <p style={{ color: 'var(--text-muted)', fontSize: 14 }}>No reviews yet. Be the first to order and review.</p>
+              <p style={{ color: 'var(--text-muted)', fontSize: 14 }}>
+                {gig.reviewCount > 0
+                  ? `${gig.reviewCount} historical ratings on file · No written on-platform reviews yet.`
+                  : 'No reviews yet. Be the first to order and review.'}
+              </p>
             ) : (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
                 {gig.reviews.map((review) => (
@@ -202,7 +285,7 @@ export default function GigDetail() {
           <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 'var(--radius-lg)', overflow: 'hidden' }} className="sticky-panel">
             <div style={{ display: 'flex', borderBottom: '1px solid var(--border)' }}>
               {(['basic', 'standard', 'premium'] as const).map((p) => (
-                <button key={p} onClick={() => setSelectedPackage(p)} style={{ flex: 1, padding: '14px 8px', fontSize: 13, fontWeight: 600, background: selectedPackage === p ? 'var(--primary-glow)' : 'none', color: selectedPackage === p ? 'var(--primary-light)' : 'var(--text-secondary)', borderBottom: selectedPackage === p ? '2px solid var(--primary)' : '2px solid transparent', transition: 'all 0.2s', cursor: 'pointer', textTransform: 'capitalize' }}>
+                <button key={p} onClick={() => selectTier(p)} style={{ flex: 1, padding: '14px 8px', fontSize: 13, fontWeight: 600, background: selectedPackage === p ? 'var(--primary-glow)' : 'none', color: selectedPackage === p ? 'var(--primary-light)' : 'var(--text-secondary)', borderBottom: selectedPackage === p ? '2px solid var(--primary)' : '2px solid transparent', transition: 'all 0.2s', cursor: 'pointer', textTransform: 'capitalize' }}>
                   {p}
                 </button>
               ))}

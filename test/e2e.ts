@@ -410,6 +410,41 @@ console.log('\n[m] Buyer Protection & Refunds')
   assert('seller voluntary refund succeeded', sellerRefund.body?.order?.status === 'refunded' && sellerRefund.body?.refundInitiator === 'seller')
 }
 
+
+// ── n) QA Bugfix Regressions (my-gigs, impersonation guard, 48h review window) ─
+console.log('\n[n] QA Bugfix Regressions')
+{
+  // 1. GET /api/me/gigs
+  const anonMyGigs = await request(app).get('/api/me/gigs')
+  assertStatus('GET /api/me/gigs (no auth) → 401', anonMyGigs, 401)
+  const samMyGigs = await agentSam.get('/api/me/gigs')
+  assertStatus('GET /api/me/gigs (sellersam) → 200', samMyGigs, 200)
+  assert('sellersam /api/me/gigs contains created gig', Array.isArray(samMyGigs.body) && samMyGigs.body.some((g: { id: string }) => g.id === gigId))
+
+  // 2. Mock login impersonation guard blocks seeded showcase sellers
+  const impRes = await request(app).post('/api/auth/login').send({ username: 'priyasharma' })
+  assertStatus('POST /api/auth/login (seeded seller priyasharma) → 403', impRes, 403)
+
+  // 3. Delivered order -> dispute -> immediate buyer self-refund blocked (48h review window) -> unlocks after 48h
+  const o5 = await agent.post('/api/orders').send({ gigId, packageTier: 'basic', requirements: 'Delivered dispute review window test' })
+  assertStatus('POST /api/orders (for delivered dispute) → 201', o5, 201)
+  const o5Id = o5.body?.order?.id
+  await agent.post(`/api/orders/${o5Id}/fund`).send({})
+  await agentSam.post(`/api/orders/${o5Id}/deliver`).send({ deliveryNote: 'Completed work attached' })
+  const d5 = await agent.post(`/api/orders/${o5Id}/dispute`).send({ reason: 'Checking 48h review window enforcement' })
+  assertStatus('POST /api/orders/:id/dispute (delivered) → 200', d5, 200)
+
+  const instantRefund = await agent.post(`/api/orders/${o5Id}/refund`).send({})
+  assertStatus('POST /api/orders/:id/refund (buyer, delivered dispute within 48h) → 400', instantRefund, 400)
+  assert('reviewWindowEndsAt returned on 400', typeof instantRefund.body?.reviewWindowEndsAt === 'string')
+
+  // Backdate disputedAt > 48h ago -> buyer refund now unlocks
+  await db.update(orders).set({ disputedAt: new Date(Date.now() - 49 * 60 * 60 * 1000) }).where(eq(orders.id, o5Id))
+  const afterWindowRefund = await agent.post(`/api/orders/${o5Id}/refund`).send({})
+  assertStatus('POST /api/orders/:id/refund (buyer, delivered dispute after 48h) → 200', afterWindowRefund, 200)
+  assert('refund succeeded after 48h review window', afterWindowRefund.body?.order?.status === 'refunded')
+}
+
 // ── Summary ──────────────────────────────────────────────────────────────────
 console.log(`\n${'─'.repeat(50)}`)
 console.log(`Results: ${passed} passed, ${failed} failed`)

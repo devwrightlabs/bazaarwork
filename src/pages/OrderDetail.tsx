@@ -179,7 +179,9 @@ export default function OrderDetail() {
             <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 10 }}>
               <span style={{ color: 'var(--text-muted)', fontSize: 13 }}>Status</span>
               <span style={{ fontSize: 13, fontWeight: 600, textTransform: 'capitalize' }}>
-                {order.escrow?.status?.replace('_', ' ') ?? 'awaiting funding'}
+                {order.status === 'cancelled'
+                  ? 'Cancelled — No Escrow Held'
+                  : (order.escrow?.status?.replace('_', ' ') ?? 'awaiting funding')}
               </span>
             </div>
             <div style={{ display: 'flex', justifyContent: 'space-between' }}>
@@ -278,7 +280,13 @@ export default function OrderDetail() {
 
           {order.status === 'disputed' && (
             <ActionCard title="Order disputed" desc={order.disputeReason || 'This order is under dispute.'}>
-              {isBuyer && (
+              {isBuyer && protection.inReviewWindow && (
+                <p style={{ fontSize: 13, color: 'var(--warning)', lineHeight: 1.6, marginBottom: 8 }}>
+                  48-hour seller-response and review window active. Buyer-Protection self-refund unlocks at{' '}
+                  {protection.reviewWindowEndsAt ? formatDate(protection.reviewWindowEndsAt) : 'the end of the review window'} unless the seller resolves or refunds sooner.
+                </p>
+              )}
+              {isBuyer && protection.eligibleForBuyerRefund && (
                 <button className="btn btn-outline" style={{ width: '100%', justifyContent: 'center', padding: '10px', color: 'var(--error)', borderColor: 'rgba(239,68,68,0.4)' }} onClick={handleRefund} disabled={busy}>
                   {busy ? 'Refunding...' : 'Claim Buyer-Protection Refund'}
                 </button>

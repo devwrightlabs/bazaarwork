@@ -110,6 +110,7 @@ export interface Order {
   createdAt: string
   fundedAt: string | null
   deliveredAt: string | null
+  disputedAt?: string | null
   completedAt: string | null
   gig?: Gig
   buyer?: PublicUser
@@ -120,8 +121,10 @@ export interface Order {
     canCancelUnfunded: boolean
     canOpenDispute: boolean
     isOverdue: boolean
+    inReviewWindow?: boolean
     deadlineAt: string | null
-    reason: 'overdue_non_delivery' | 'disputed_order' | null
+    reviewWindowEndsAt?: string | null
+    reason: 'overdue_non_delivery' | 'disputed_order' | 'dispute_review_window' | null
     summary: string
   }
 }

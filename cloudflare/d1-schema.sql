@@ -64,6 +64,7 @@ CREATE TABLE IF NOT EXISTS orders (
   created_at TEXT NOT NULL,
   funded_at TEXT,
   delivered_at TEXT,
+  disputed_at TEXT,
   completed_at TEXT
 );
 

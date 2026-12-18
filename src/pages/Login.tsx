@@ -4,7 +4,7 @@ import { Shield, Zap } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
 import { PI_MODE } from '../lib/pi'
 
-const DEMO_ACCOUNTS = ['fatimaalrashid', 'alexrivera', 'priyasharma']
+const DEMO_ACCOUNTS = ['demo_buyer', 'pioneer_demo', 'sandbox_user']
 
 export default function Login() {
   const navigate = useNavigate()
