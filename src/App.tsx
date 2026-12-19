@@ -15,6 +15,7 @@ import Saved from './pages/Saved'
 import Terms from './pages/Terms'
 import Privacy from './pages/Privacy'
 import { useAuth } from './context/AuthContext'
+import { DetailPageSkeleton, EmptyState } from './components/ScreenStates'
 
 function Protected({ children }: { children: ReactNode }) {
   const { user, loading } = useAuth()
@@ -26,30 +27,26 @@ function Protected({ children }: { children: ReactNode }) {
 
 function NotFound() {
   return (
-    <div className="container" style={{ padding: '72px 0', textAlign: 'center', maxWidth: 520 }}>
-      <h1 style={{ fontSize: 28, marginBottom: 10 }}>404 — Page Not Found</h1>
-      <p style={{ color: 'var(--text-muted)', fontSize: 14, marginBottom: 20 }}>
-        The page you requested does not exist on BazaarWork.
-      </p>
-      <Link to="/" className="btn btn-primary">Back to Home</Link>
+    <div className="container" style={{ paddingTop: 64, paddingBottom: 64 }}>
+      <EmptyState
+        title="Page not found"
+        description="That link doesn't match any service or page on BazaarWork. Head back to explore Pi freelancers."
+        action={<Link to="/" className="btn btn-primary">Back to Home</Link>}
+      />
     </div>
   )
 }
 
 function PageLoader() {
-  return (
-    <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: '50vh', color: 'var(--text-muted)' }}>
-      Loading...
-    </div>
-  )
+  return <DetailPageSkeleton />
 }
 
 export default function App() {
   return (
     <BrowserRouter>
-      <div style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>
+      <div style={{ minHeight: '100vh', width: '100%', overflowX: 'hidden', display: 'flex', flexDirection: 'column' }}>
         <Navbar />
-        <main style={{ flex: 1 }}>
+        <main style={{ flex: 1, width: '100%', minWidth: 0 }}>
           <Routes>
             <Route path="/" element={<Home />} />
             <Route path="/browse" element={<Browse />} />

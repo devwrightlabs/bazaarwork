@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ArrowRight, Shield, Zap, Globe, TrendingUp, ChevronRight } from 'lucide-react'
 import GigCard from '../components/GigCard'
+import { GigGridSkeleton, EmptyState, ErrorState } from '../components/ScreenStates'
 import { api } from '../lib/api'
 import type { Category, Gig } from '../types'
 
@@ -12,13 +13,25 @@ import type { Category, Gig } from '../types'
 export default function Home() {
   const [featuredGigs, setFeaturedGigs] = useState<Gig[]>([])
   const [categories, setCategories] = useState<Category[]>([])
+  const [loading, setLoading] = useState(true)
+  const [loadError, setLoadError] = useState(false)
+
+  const loadHome = () => {
+    setLoading(true)
+    setLoadError(false)
+    Promise.all([
+      api.gigs().then((gigs) => {
+        const featured = gigs.filter((g) => g.featured || g.isSponsored)
+        setFeaturedGigs((featured.length ? featured : gigs).slice(0, 8))
+      }),
+      api.categories().then(setCategories).catch(() => {}),
+    ])
+      .catch(() => setLoadError(true))
+      .finally(() => setLoading(false))
+  }
 
   useEffect(() => {
-    api.gigs().then((gigs) => {
-      const featured = gigs.filter((g) => g.featured)
-      setFeaturedGigs((featured.length ? featured : gigs).slice(0, 8))
-    }).catch(() => {})
-    api.categories().then(setCategories).catch(() => {})
+    loadHome()
   }, [])
 
   return (
@@ -160,11 +173,27 @@ export default function Home() {
             </Link>
           </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: 20 }}>
-            {featuredGigs.map((gig) => (
-              <GigCard key={gig.id} gig={gig} />
-            ))}
-          </div>
+          {loading ? (
+            <GigGridSkeleton count={4} />
+          ) : loadError ? (
+            <ErrorState
+              title="Couldn't load featured services"
+              description="Check your connection and try again. Marketplace listings are safe."
+              onRetry={loadHome}
+            />
+          ) : featuredGigs.length === 0 ? (
+            <EmptyState
+              title="No services listed yet"
+              description="Be the first verified Pioneer freelancer to publish a Pi service on BazaarWork."
+              action={<Link to="/onboarding" className="btn btn-primary">Start Selling</Link>}
+            />
+          ) : (
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 260px), 1fr))', gap: 20 }}>
+              {featuredGigs.map((gig) => (
+                <GigCard key={gig.id} gig={gig} />
+              ))}
+            </div>
+          )}
         </div>
       </section>
 

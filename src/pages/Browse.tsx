@@ -356,7 +356,7 @@ export default function Browse() {
 
           {/* Loading skeleton */}
           {loading && (
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))', gap: 16 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 260px), 1fr))', gap: 16 }}>
               {Array.from({ length: 6 }).map((_, i) => (
                 <div
                   key={i}
@@ -386,7 +386,7 @@ export default function Browse() {
             <div
               style={{
                 display: 'grid',
-                gridTemplateColumns: view === 'grid' ? 'repeat(auto-fill, minmax(260px, 1fr))' : '1fr',
+                gridTemplateColumns: view === 'grid' ? 'repeat(auto-fill, minmax(min(100%, 260px), 1fr))' : '1fr',
                 gap: 16,
               }}
             >

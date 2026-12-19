@@ -5,6 +5,7 @@ import { useAuth } from '../context/AuthContext'
 import { api, ApiError } from '../lib/api'
 import { fundEscrowPayment } from '../lib/pi'
 import { statusColors, statusLabels, formatDate } from '../lib/orderStatus'
+import { DetailPageSkeleton, ErrorState, SuccessToast } from '../components/ScreenStates'
 import { getBuyerProtectionStatus } from '../../shared/buyerProtection'
 import type { Order, OrderDeliverable } from '../types'
 
@@ -45,6 +46,8 @@ export default function OrderDetail() {
   const [reviewRating, setReviewRating] = useState(5)
   const [reviewComment, setReviewComment] = useState('')
   const [reviewed, setReviewed] = useState(false)
+  const [loadError, setLoadError] = useState(false)
+  const [toast, setToast] = useState<string | null>(null)
   const [deliverables, setDeliverables] = useState<OrderDeliverable[]>([])
   const [delivFileName, setDelivFileName] = useState('')
   const [delivMime, setDelivMime] = useState('text/plain')
@@ -54,6 +57,7 @@ export default function OrderDetail() {
   const load = useCallback(async () => {
     if (!id) return
     try {
+      setLoadError(false)
       const [res, delRes] = await Promise.all([
         api.order(id),
         api.deliverables(id).catch(() => ({ locked: true, deliverables: [] as OrderDeliverable[] })),
@@ -61,6 +65,7 @@ export default function OrderDetail() {
       setOrder(res.order)
       setDeliverables(delRes.deliverables)
     } catch (err) {
+      setLoadError(true)
       setError(err instanceof ApiError ? err.message : 'Could not load order')
     } finally {
       setLoading(false)
@@ -69,14 +74,15 @@ export default function OrderDetail() {
 
   useEffect(() => { load() }, [load])
 
-  if (loading) {
-    return <div className="container" style={{ padding: '64px 0', textAlign: 'center', color: 'var(--text-muted)' }}>Loading order...</div>
-  }
-  if (!order || !user) {
+  if (loading) return <DetailPageSkeleton />
+  if (loadError || !order || !user) {
     return (
-      <div className="container" style={{ padding: '64px 0', textAlign: 'center' }}>
-        <p style={{ color: 'var(--text-muted)', marginBottom: 16 }}>{error || 'Order not found'}</p>
-        <Link to="/dashboard" className="btn btn-outline">Back to Dashboard</Link>
+      <div className="container" style={{ paddingTop: 48, paddingBottom: 48 }}>
+        <ErrorState
+          title="Couldn't load this order"
+          description="Check your connection and try again. Your escrow funds and order history are safe."
+          onRetry={load}
+        />
       </div>
     )
   }
@@ -116,8 +122,8 @@ export default function OrderDetail() {
     })
 
   const handleCancel = () => run(() => api.cancelOrder(order.id))
-  const handleDeliver = () => run(async () => { await api.deliverOrder(order.id, deliveryNote.trim()); setDeliveryNote('') })
-  const handleComplete = () => run(() => api.completeOrder(order.id))
+  const handleDeliver = () => run(async () => { await api.deliverOrder(order.id, deliveryNote.trim()); setDeliveryNote(''); setToast('Delivery submitted') })
+  const handleComplete = () => run(async () => { await api.completeOrder(order.id); setToast('Order completed') })
 
   const handleRequestRevision = async () => {
     const note = revisionNote.trim()
@@ -131,6 +137,7 @@ export default function OrderDetail() {
     try {
       await api.requestRevision(order.id, note)
       setRevisionNote('')
+      setToast('Revision requested')
       await load()
     } catch (err) {
       setRevisionError(err instanceof Error ? err.message : 'Could not request revision.')
@@ -192,6 +199,7 @@ export default function OrderDetail() {
       setDelivFileName('')
       setDelivData('')
       setDelivMsg('Deliverable added to Watermarked Locker!')
+      setToast('Deliverable uploaded')
     })
   }
   const handleDownloadDeliverable = async (d: OrderDeliverable) => {
@@ -214,6 +222,7 @@ export default function OrderDetail() {
     run(async () => {
       await api.reviewOrder(order.id, reviewRating, reviewComment.trim())
       setReviewed(true)
+      setToast('Review submitted')
     })
 
   return (
@@ -426,7 +435,7 @@ export default function OrderDetail() {
         )}
       </div>
 
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 20 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 260px), 1fr))', gap: 20 }}>
         {/* Left column: details & escrow */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
           {counterparty && (
@@ -503,12 +512,17 @@ export default function OrderDetail() {
         {/* Right column: action panels */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
           {isBuyer && order.status === 'created' && (
-            <ActionCard title="Fund the escrow" desc="Lock your Pi in escrow so the freelancer can begin. Funds are only released when you approve the delivery.">
-              <button className="btn btn-primary" style={{ width: '100%', justifyContent: 'center', padding: '12px' }} onClick={handleFund} disabled={busy}>
-                <span className="pi-symbol">π</span> {busy ? 'Processing...' : `Fund ${order.amountPi} Pi`}
+            <ActionCard title="Confirm & Pay in Pi" desc={`You're sending ${order.totalPi ?? order.amountPi} Pi to @${order.seller?.username ?? 'freelancer'} via BazaarWork escrow. You'll confirm it in your Pi Wallet.`}>
+              <button className="btn btn-primary" style={{ width: '100%', justifyContent: 'center', padding: '13px', fontSize: 15, fontWeight: 700 }} onClick={handleFund} disabled={busy}>
+                <span className="pi-symbol">π</span> {busy ? 'Opening Pi Wallet...' : `Pay ${order.totalPi ?? order.amountPi} Pi`}
               </button>
-              <button className="btn btn-ghost" style={{ width: '100%', justifyContent: 'center', padding: '10px', marginTop: 8, color: 'var(--text-muted)' }} onClick={handleCancel} disabled={busy}>
-                Cancel Order
+              <button
+                type="button"
+                style={{ width: '100%', textAlign: 'center', padding: '10px 0 2px', marginTop: 6, color: 'var(--text-muted)', fontSize: 13, textDecoration: 'underline' }}
+                onClick={handleCancel}
+                disabled={busy}
+              >
+                Cancel order
               </button>
             </ActionCard>
           )}
@@ -672,6 +686,7 @@ export default function OrderDetail() {
           ) : null}
         </div>
       </div>
+      <SuccessToast message={toast} onClose={() => setToast(null)} />
     </div>
   )
 }

@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom'
 import { TrendingUp, ShoppingBag, Star, Plus, Eye, ArrowRight, Briefcase, MessageSquare, Shield, RotateCcw, Share2, Trash2, CheckCircle } from 'lucide-react'
 import ShareGigModal from '../components/ShareGigModal'
 import InquiryChatDrawer from '../components/InquiryChatDrawer'
+import { DashboardSkeleton, EmptyState, ErrorState, SuccessToast } from '../components/ScreenStates'
 import { useAuth } from '../context/AuthContext'
 import { api } from '../lib/api'
 import { statusColors, statusLabels, formatDate } from '../lib/orderStatus'
@@ -35,6 +36,8 @@ export default function Dashboard() {
   const [reviews, setReviews] = useState<UserReview[]>([])
   const [inquiries, setInquiries] = useState<InquiryThread[]>([])
   const [loading, setLoading] = useState(true)
+  const [loadError, setLoadError] = useState(false)
+  const [toast, setToast] = useState<string | null>(null)
   const [reviewsLoading, setReviewsLoading] = useState(false)
   const [rebookingId, setRebookingId] = useState<string | null>(null)
   const [shareGig, setShareGig] = useState<Gig | null>(null)
@@ -59,16 +62,24 @@ export default function Dashboard() {
 
   const isApprovedSeller = user?.freelancerStatus === 'approved'
 
-  useEffect(() => {
+  const loadDashboard = () => {
+    setLoading(true)
+    setLoadError(false)
     Promise.all([
-      api.orders().then((res) => { setAsBuyer(res.asBuyer); setAsSeller(res.asSeller) }).catch(() => {}),
+      api.orders().then((res) => { setAsBuyer(res.asBuyer); setAsSeller(res.asSeller) }),
       isApprovedSeller ? api.myGigs().then(setMyGigs).catch(() => {}) : Promise.resolve(),
       api.inquiries().then((res) => setInquiries(res.inquiries)).catch(() => {}),
       api.myBoosts().then((res) => setMyBoosts(res.boosts)).catch(() => {}),
       api.proSubscription().then((res) => setProSub(res.subscription)).catch(() => {}),
       api.briefs().then((res) => setBriefs(res.briefs)).catch(() => {}),
       api.platformRevenue().then(setRevenue).catch(() => {}),
-    ]).finally(() => setLoading(false))
+    ])
+      .catch(() => setLoadError(true))
+      .finally(() => setLoading(false))
+  }
+
+  useEffect(() => {
+    loadDashboard()
   }, [isApprovedSeller])
 
   // Fetch reviews when tab selected
@@ -130,7 +141,7 @@ export default function Dashboard() {
       const verifiedSkills = verifiedSkillsInput.split(',').map((s) => s.trim()).filter(Boolean)
       await api.updateProfile({ portfolio: portfolioItems, verifiedSkills })
       await refresh()
-      setProfileSaved(true)
+      setProfileSaved(true); setToast('Profile updated')
       setTimeout(() => setProfileSaved(false), 3000)
     } finally {
       setSavingProfile(false)
@@ -213,7 +224,13 @@ export default function Dashboard() {
       </div>
 
       {loading ? (
-        <p style={{ color: 'var(--text-muted)', textAlign: 'center', padding: '40px 0' }}>Loading...</p>
+        <DashboardSkeleton />
+      ) : loadError ? (
+        <ErrorState
+          title="Couldn't load your dashboard"
+          description="Check your connection and try again. Your orders, gigs, and Pi escrow records are safe."
+          onRetry={loadDashboard}
+        />
       ) : (
         <>
           {(tab === 'overview' || tab === 'buying') && (
@@ -238,7 +255,7 @@ export default function Dashboard() {
                   </Link>
                 </div>
               ) : (
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(300px, 1fr))', gap: 16 }}>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 260px), 1fr))', gap: 16 }}>
                   {myGigs.map((gig) => (
                     <div key={gig.id} style={{ background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 'var(--radius-md)', overflow: 'hidden' }}>
                       <img src={gig.image} alt={gig.title} style={{ width: '100%', height: 140, objectFit: 'cover' }} />
@@ -347,7 +364,7 @@ export default function Dashboard() {
 
                 <div style={{ padding: 14, borderRadius: 10, background: 'var(--bg-surface)', border: '1px solid var(--border)', marginBottom: 16 }}>
                   <h3 style={{ fontSize: 14, fontWeight: 600, marginBottom: 10 }}>Add Portfolio Project</h3>
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 10, marginBottom: 10 }}>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 200px), 1fr))', gap: 10, marginBottom: 10 }}>
                     <input className="input" placeholder="Project title *" value={newItemTitle} onChange={(e) => setNewItemTitle(e.target.value)} />
                     <input className="input" placeholder="Category (e.g. Development, Design)" value={newItemCat} onChange={(e) => setNewItemCat(e.target.value)} />
                     <input className="input" placeholder="Cover image URL (https://...)" value={newItemImg} onChange={(e) => setNewItemImg(e.target.value)} />
@@ -394,7 +411,7 @@ export default function Dashboard() {
                       onClick={async () => {
                         const res = await api.subscribePro()
                         setProSub(res.subscription)
-                        setPromoMsg('Verified Pioneer Pro activated with 2 boost credits!')
+                        setPromoMsg('Verified Pioneer Pro activated with 2 boost credits!'); setToast('Pro plan activated')
                         api.platformRevenue().then(setRevenue).catch(() => {})
                       }}
                     >
@@ -418,12 +435,12 @@ export default function Dashboard() {
                           <button type="button" className="btn btn-outline" style={{ fontSize: 12, padding: '6px 10px' }} onClick={async () => {
                             const r = await api.boostGig({ gigId: g.id, placement: 'category_pin' })
                             setMyBoosts((prev) => [r.boost, ...prev])
-                            setPromoMsg(`Boosted "${g.title}" with 7-day Category Top Pin (38 π)!`)
+                            setPromoMsg(`Boosted "${g.title}" with 7-day Category Top Pin (38 π)!`); setToast('Boost activated')
                           }}>Category Pin (38 π)</button>
                           <button type="button" className="btn btn-primary" style={{ fontSize: 12, padding: '6px 10px' }} onClick={async () => {
                             const r = await api.boostGig({ gigId: g.id, placement: 'homepage_spotlight' })
                             setMyBoosts((prev) => [r.boost, ...prev])
-                            setPromoMsg(`Boosted "${g.title}" with 7-day Homepage Spotlight (95 π)!`)
+                            setPromoMsg(`Boosted "${g.title}" with 7-day Homepage Spotlight (95 π)!`); setToast('Boost activated')
                           }}>Homepage Spotlight (95 π)</button>
                         </div>
                       </div>
@@ -461,6 +478,7 @@ export default function Dashboard() {
                       setBriefs((prev) => [res.brief, ...prev])
                       setBriefTitle('')
                       setBriefDesc('')
+                      setToast('Brief posted')
                     }}>Post Brief</button>
                   </div>
                 </div>
@@ -497,7 +515,7 @@ export default function Dashboard() {
               </div>
               <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 'var(--radius-md)', padding: 20 }}>
                 <h3 style={{ fontSize: 16, marginBottom: 12 }}>Revenue Breakdown by Source</h3>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 12 }}>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 160px), 1fr))', gap: 12 }}>
                   {Object.entries(revenue.bySource).map(([src, s]) => (
                     <div key={src} style={{ padding: 12, borderRadius: 10, background: 'var(--bg-surface)', border: '1px solid var(--border)' }}>
                       <div style={{ fontSize: 12, color: 'var(--text-muted)', textTransform: 'capitalize' }}>{src.replace(/_/g, ' ')}</div>
@@ -520,6 +538,7 @@ export default function Dashboard() {
           )}
         </>
       )}
+      <SuccessToast message={toast} onClose={() => setToast(null)} />
       {shareGig && <ShareGigModal gig={shareGig} onClose={() => setShareGig(null)} />}
       {activeInquiry && (
         <InquiryChatDrawer
@@ -667,9 +686,11 @@ function OrderTable({ title, orders, counterpartyLabel, counterpartyKey, emptyTe
     <div>
       <h2 style={{ fontSize: 18, marginBottom: 16 }}>{title}</h2>
       {orders.length === 0 ? (
-        <div style={{ padding: '32px 20px', background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 'var(--radius-md)', color: 'var(--text-muted)', fontSize: 14 }}>
-          {emptyText}
-        </div>
+        <EmptyState
+          title={title}
+          description={emptyText}
+          action={<Link to="/browse" className="btn btn-primary">Explore Gigs</Link>}
+        />
       ) : (
         <div className="table-wrap" style={{ background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 'var(--radius-md)' }}>
           <table className="data-table">

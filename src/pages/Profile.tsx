@@ -3,6 +3,7 @@ import { useParams, Link, useNavigate } from 'react-router-dom'
 import { Star, MapPin, Clock, CheckCircle, MessageCircle, Shield, Award, ShieldCheck, ExternalLink, X, Briefcase } from 'lucide-react'
 import GigCard from '../components/GigCard'
 import InquiryChatDrawer from '../components/InquiryChatDrawer'
+import { DetailPageSkeleton, EmptyState, ErrorState } from '../components/ScreenStates'
 import { api } from '../lib/api'
 import { useAuth } from '../context/AuthContext'
 import type { Gig, PortfolioItem, PublicUser, UserReview } from '../types'
@@ -15,30 +16,51 @@ export default function Profile() {
   const [gigs, setGigs] = useState<Gig[]>([])
   const [reviews, setReviews] = useState<UserReview[]>([])
   const [loading, setLoading] = useState(true)
+  const [loadError, setLoadError] = useState(false)
   const [showInquiry, setShowInquiry] = useState(false)
   const [lightboxItem, setLightboxItem] = useState<PortfolioItem | null>(null)
 
-  useEffect(() => {
+  const loadProfile = () => {
     if (!id) return
     setLoading(true)
+    setLoadError(false)
     api.user(id)
       .then((res) => {
         setUser(res.user)
         setGigs(res.gigs)
         setReviews(res.reviews)
       })
-      .catch(() => setUser(null))
+      .catch(() => {
+        setUser(null)
+        setLoadError(true)
+      })
       .finally(() => setLoading(false))
+  }
+
+  useEffect(() => {
+    loadProfile()
   }, [id])
 
-  if (loading) {
-    return <div className="container" style={{ padding: '64px 0', textAlign: 'center', color: 'var(--text-muted)' }}>Loading profile...</div>
+  if (loading) return <DetailPageSkeleton />
+  if (loadError && !user) {
+    return (
+      <div className="container" style={{ paddingTop: 48, paddingBottom: 48 }}>
+        <ErrorState
+          title="Couldn't load freelancer profile"
+          description="Check your connection and try again. Seller profiles and reviews are safe."
+          onRetry={loadProfile}
+        />
+      </div>
+    )
   }
   if (!user) {
     return (
-      <div className="container" style={{ padding: '64px 0', textAlign: 'center' }}>
-        <p style={{ color: 'var(--text-muted)', marginBottom: 16 }}>Profile not found</p>
-        <Link to="/browse" className="btn btn-outline">Browse Gigs</Link>
+      <div className="container" style={{ paddingTop: 48, paddingBottom: 48 }}>
+        <EmptyState
+          title="Profile not found"
+          description="This freelancer profile may have moved or is no longer active."
+          action={<Link to="/browse" className="btn btn-primary">Browse Gigs</Link>}
+        />
       </div>
     )
   }
@@ -167,7 +189,7 @@ export default function Profile() {
                   <Briefcase size={20} color="var(--accent)" /> Portfolio Gallery ({portfolio.length})
                 </h2>
               </div>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))', gap: 16 }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 240px), 1fr))', gap: 16 }}>
                 {portfolio.map((item, idx) => (
                   <div
                     key={item.id ?? idx}
@@ -205,7 +227,7 @@ export default function Profile() {
             {gigs.length === 0 ? (
               <p style={{ color: 'var(--text-muted)', fontSize: 14 }}>No active services yet.</p>
             ) : (
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))', gap: 20 }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 260px), 1fr))', gap: 20 }}>
                 {gigs.map((gig) => <GigCard key={gig.id} gig={gig} />)}
               </div>
             )}

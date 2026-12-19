@@ -3,6 +3,7 @@ import { useParams, Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { Star, Clock, RefreshCw, Shield, ChevronRight, MessageCircle, Heart, Share2, CheckCircle, X, Award, ShieldCheck, Layers } from 'lucide-react'
 import ShareGigModal from '../components/ShareGigModal'
 import InquiryChatDrawer from '../components/InquiryChatDrawer'
+import { DetailPageSkeleton, ErrorState, SuccessToast } from '../components/ScreenStates'
 import { api, ApiError } from '../lib/api'
 import { useAuth } from '../context/AuthContext'
 import type { Gig, GigReview, PiUsdRateQuote } from '../types'
@@ -26,6 +27,8 @@ export default function GigDetail() {
         : 'standard'
   const [gig, setGig] = useState<(Gig & { reviews: GigReview[] }) | null>(null)
   const [loading, setLoading] = useState(true)
+  const [loadError, setLoadError] = useState(false)
+  const [toast, setToast] = useState<string | null>(null)
   const [selectedPackage, setSelectedPackage] = useState<Tier>(initialTier)
   const [showOrder, setShowOrder] = useState(false)
   const [requirements, setRequirements] = useState('')
@@ -46,11 +49,22 @@ export default function GigDetail() {
     }
   }, [tierParam])
 
-  useEffect(() => {
+  const loadGig = () => {
     if (!id) return
     setLoading(true)
-    api.gig(id).then(setGig).catch(() => setGig(null)).finally(() => setLoading(false))
+    setLoadError(false)
+    api.gig(id)
+      .then(setGig)
+      .catch(() => {
+        setGig(null)
+        setLoadError(true)
+      })
+      .finally(() => setLoading(false))
     api.piUsdRate().then(setRateQuote).catch(() => {})
+  }
+
+  useEffect(() => {
+    loadGig()
   }, [id])
 
   useEffect(() => {
@@ -61,14 +75,15 @@ export default function GigDetail() {
     api.savedGigIds().then((ids) => setSaved(ids.includes(id))).catch(() => {})
   }, [user, id])
 
-  if (loading) {
-    return <div className="container" style={{ padding: '64px 0', textAlign: 'center', color: 'var(--text-muted)' }}>Loading gig...</div>
-  }
-  if (!gig) {
+  if (loading) return <DetailPageSkeleton />
+  if (loadError || !gig) {
     return (
-      <div className="container" style={{ padding: '64px 0', textAlign: 'center' }}>
-        <p style={{ color: 'var(--text-muted)', marginBottom: 16 }}>Gig not found</p>
-        <Link to="/browse" className="btn btn-outline">Browse Gigs</Link>
+      <div className="container" style={{ paddingTop: 48, paddingBottom: 48 }}>
+        <ErrorState
+          title="Couldn't load this service"
+          description="Check your connection and try again, or browse other verified Pi freelancers."
+          onRetry={loadGig}
+        />
       </div>
     )
   }
@@ -102,9 +117,11 @@ export default function GigDetail() {
       if (saved) {
         await api.unsaveGig(gig.id)
         setSaved(false)
+        setToast('Removed from saved')
       } else {
         await api.saveGig(gig.id)
         setSaved(true)
+        setToast('Gig saved')
       }
     } finally {
       setSaveBusy(false)
@@ -159,7 +176,10 @@ export default function GigDetail() {
   }
 
   return (
-    <div className="container" style={{ paddingTop: 32, paddingBottom: 32 }}>
+    <div className="container" style={{ paddingTop: 24, paddingBottom: 96 }}>
+      <Link to="/browse" style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: 'var(--text-secondary)', fontSize: 13, fontWeight: 500, marginBottom: 12 }}>
+        ← Back to Gigs
+      </Link>
       <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 6, marginBottom: 24, fontSize: 13, color: 'var(--text-muted)' }}>
         <Link to="/" style={{ color: 'var(--text-muted)' }}>Home</Link>
         <ChevronRight size={12} />
@@ -446,7 +466,19 @@ export default function GigDetail() {
                   <span>Total Due</span><span style={{ color: 'var(--accent)' }}>{feeBreakdown.totalPi} π</span>
                 </div>
               </div>
-              <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: 6, marginTop: 14 }}>
+              <p style={{ fontSize: 12, color: 'var(--text-secondary)', textAlign: 'center', lineHeight: 1.5, marginTop: 12 }}>
+                You're sending <strong>{feeBreakdown.totalPi} π</strong> to <strong>@{gig.seller.username}</strong> via BazaarWork escrow. You'll confirm it in your Pi Wallet.
+              </p>
+              {!isOwnGig && (
+                <button
+                  type="button"
+                  onClick={openContactSeller}
+                  style={{ width: '100%', textAlign: 'center', marginTop: 8, fontSize: 13, color: 'var(--text-secondary)', textDecoration: 'underline', padding: '6px 0' }}
+                >
+                  Message @{gig.seller.username} first
+                </button>
+              )}
+              <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: 6, marginTop: 10 }}>
                 <Shield size={13} color="var(--text-muted)" />
                 <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>
                   <Link to="/terms#buyer-protection" style={{ color: 'var(--text-secondary)', textDecoration: 'underline' }}>Buyer Protection</Link> · Escrow &amp; refund guarantee
@@ -524,6 +556,18 @@ export default function GigDetail() {
           </div>
         </div>
       )}
+      {!isOwnGig && (
+        <div className="mobile-thumb-cta">
+          <div style={{ minWidth: 0 }}>
+            <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>Total incl. 5% fee</div>
+            <div style={{ fontSize: 18, fontWeight: 800, color: 'var(--accent)' }}>{feeBreakdown.totalPi} π</div>
+          </div>
+          <button type="button" className="btn btn-primary" style={{ padding: '12px 20px', fontSize: 14, fontWeight: 700, flexShrink: 0 }} onClick={startOrder}>
+            Order for {feeBreakdown.totalPi} π
+          </button>
+        </div>
+      )}
+      <SuccessToast message={toast} onClose={() => setToast(null)} />
       {showShareModal && <ShareGigModal gig={gig} onClose={() => setShowShareModal(false)} />}
       {showInquiryDrawer && (
         <InquiryChatDrawer
