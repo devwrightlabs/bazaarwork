@@ -11,6 +11,12 @@ import {
   orderMilestones,
   inquiries,
   inquiryMessages,
+  platformFeeLedger,
+  orderDeliverables,
+  gigBoosts,
+  proSubscriptions,
+  jobBriefs,
+  briefProposals,
   type User,
   type Gig,
   type Order,
@@ -107,6 +113,7 @@ export const storage = {
     category: string
     image: string
     tags: string[]
+    pricingMode?: string
     packages: GigPackages
     deliveryDays: number
   }): Promise<Gig> {
@@ -358,6 +365,150 @@ export const storage = {
       })
       .from(orders)
       .where(eq(orders.sellerId, sellerId))
+  },
+
+
+  // ---------- Platform Fee Ledger ----------
+  async createLedgerEntry(data: typeof platformFeeLedger.$inferInsert) {
+    const [row] = await db.insert(platformFeeLedger).values(data).returning()
+    return row
+  },
+
+  async updateLedgerStatusByOrder(orderId: string, status: 'pending' | 'collected' | 'refunded') {
+    return db
+      .update(platformFeeLedger)
+      .set({ status })
+      .where(and(eq(platformFeeLedger.orderId, orderId), eq(platformFeeLedger.revenueSource, 'buyer_service_fee')))
+      .returning()
+  },
+
+  async listLedgerEntries(limit = 100) {
+    return db
+      .select()
+      .from(platformFeeLedger)
+      .orderBy(desc(platformFeeLedger.createdAt))
+      .limit(limit)
+  },
+
+  // ---------- Order Deliverables (Watermarked Locker) ----------
+  async createDeliverable(data: typeof orderDeliverables.$inferInsert) {
+    const [row] = await db.insert(orderDeliverables).values(data).returning()
+    return row
+  },
+
+  async listDeliverables(orderId: string) {
+    return db
+      .select()
+      .from(orderDeliverables)
+      .where(eq(orderDeliverables.orderId, orderId))
+      .orderBy(desc(orderDeliverables.createdAt))
+  },
+
+  async getDeliverable(id: string) {
+    const rows = await db.select().from(orderDeliverables).where(eq(orderDeliverables.id, id)).limit(1)
+    return rows[0]
+  },
+
+  async unlockOrderDeliverables(orderId: string) {
+    return db
+      .update(orderDeliverables)
+      .set({ unlockedAt: new Date() })
+      .where(eq(orderDeliverables.orderId, orderId))
+      .returning()
+  },
+
+  // ---------- Gig Boosts & Pro Subscriptions ----------
+  async createGigBoost(data: typeof gigBoosts.$inferInsert) {
+    const [row] = await db.insert(gigBoosts).values(data).returning()
+    return row
+  },
+
+  async listActiveGigBoosts() {
+    const all = await db.select().from(gigBoosts).where(eq(gigBoosts.status, 'active')).orderBy(desc(gigBoosts.createdAt))
+    const now = Date.now()
+    return all.filter((b) => new Date(b.expiresAt).getTime() > now)
+  },
+
+  async listSellerGigBoosts(sellerId: string) {
+    return db.select().from(gigBoosts).where(eq(gigBoosts.sellerId, sellerId)).orderBy(desc(gigBoosts.createdAt))
+  },
+
+  async incrementBoostMetric(boostId: string, field: 'impressions' | 'clicks') {
+    const col = field === 'impressions' ? gigBoosts.impressions : gigBoosts.clicks
+    const [row] = await db
+      .update(gigBoosts)
+      .set(field === 'impressions' ? { impressions: sql`${col} + 1` } : { clicks: sql`${col} + 1` })
+      .where(eq(gigBoosts.id, boostId))
+      .returning()
+    return row
+  },
+
+  async createProSubscription(data: typeof proSubscriptions.$inferInsert) {
+    const [row] = await db.insert(proSubscriptions).values(data).returning()
+    return row
+  },
+
+  async getActiveProSubscription(userId: string) {
+    const rows = await db
+      .select()
+      .from(proSubscriptions)
+      .where(and(eq(proSubscriptions.userId, userId), eq(proSubscriptions.status, 'active')))
+      .orderBy(desc(proSubscriptions.expiresAt))
+      .limit(1)
+    const sub = rows[0]
+    if (!sub) return null
+    return new Date(sub.expiresAt).getTime() > Date.now() ? sub : null
+  },
+
+  async decrementProBoostCredit(subId: string) {
+    const [row] = await db
+      .update(proSubscriptions)
+      .set({ boostCreditsRemaining: sql`GREATEST(${proSubscriptions.boostCreditsRemaining} - 1, 0)` })
+      .where(eq(proSubscriptions.id, subId))
+      .returning()
+    return row
+  },
+
+  // ---------- Job Briefs & Featured Proposals ----------
+  async createJobBrief(data: typeof jobBriefs.$inferInsert) {
+    const [row] = await db.insert(jobBriefs).values(data).returning()
+    return row
+  },
+
+  async listJobBriefs() {
+    return db.select().from(jobBriefs).orderBy(desc(jobBriefs.createdAt))
+  },
+
+  async getJobBrief(id: string) {
+    const rows = await db.select().from(jobBriefs).where(eq(jobBriefs.id, id)).limit(1)
+    return rows[0]
+  },
+
+  async createBriefProposal(data: typeof briefProposals.$inferInsert) {
+    const [row] = await db.insert(briefProposals).values(data).returning()
+    return row
+  },
+
+  async getBriefProposal(id: string) {
+    const rows = await db.select().from(briefProposals).where(eq(briefProposals.id, id)).limit(1)
+    return rows[0]
+  },
+
+  async listBriefProposals(briefId: string) {
+    return db
+      .select()
+      .from(briefProposals)
+      .where(eq(briefProposals.briefId, briefId))
+      .orderBy(desc(briefProposals.featured), desc(briefProposals.boostedAt), desc(briefProposals.createdAt))
+  },
+
+  async markProposalFeatured(proposalId: string) {
+    const [row] = await db
+      .update(briefProposals)
+      .set({ featured: true, boostedAt: new Date() })
+      .where(eq(briefProposals.id, proposalId))
+      .returning()
+    return row
   },
 
   // ---------- Freelancer applications ----------

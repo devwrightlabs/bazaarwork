@@ -8,6 +8,13 @@ import type {
   InquiryThread,
   Order,
   OrderMilestone,
+  OrderDeliverable,
+  PiUsdRateQuote,
+  PlatformRevenueSummary,
+  GigBoost,
+  ProSubscription,
+  JobBrief,
+  BriefProposal,
   PortfolioItem,
   PublicUser,
   SessionUser,
@@ -192,4 +199,48 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ body, attachments }),
     }),
+
+  // Feature 1: Platform Revenue Ledger
+  platformRevenue: () => request<PlatformRevenueSummary>('/platform/revenue'),
+
+  // Feature 2: Watermarked Deliverable Locker
+  deliverables: (orderId: string) =>
+    request<{ locked: boolean; deliverables: OrderDeliverable[] }>(`/orders/${orderId}/deliverables`),
+  uploadDeliverable: (orderId: string, data: { filename: string; mimeType: string; data: string }) =>
+    request<{ deliverable: OrderDeliverable }>(`/orders/${orderId}/deliverables`, {
+      method: 'POST',
+      body: JSON.stringify(data),
+    }),
+  downloadDeliverable: (orderId: string, deliverableId: string) =>
+    request<{ id: string; filename: string; mimeType: string; originalFileData: string }>(
+      `/orders/${orderId}/deliverables/${deliverableId}/download`,
+    ),
+
+  // Feature 3: Live Pi/USD Rate
+  piUsdRate: () => request<PiUsdRateQuote>('/rates/pi-usd'),
+
+  // Feature 4: Seller Advertising & Visibility Suite
+  boostGig: (data: { gigId: string; placement: 'category_pin' | 'homepage_spotlight'; useProCredit?: boolean }) =>
+    request<{ boost: GigBoost; usedCredit: boolean }>('/boosts/gigs', { method: 'POST', body: JSON.stringify(data) }),
+  myBoosts: () => request<{ boosts: GigBoost[] }>('/boosts/gigs/me'),
+  recordBoostImpression: (boostId: string) =>
+    request<{ boost: GigBoost }>(`/boosts/gigs/${boostId}/impression`, { method: 'POST' }),
+  recordBoostClick: (boostId: string) =>
+    request<{ boost: GigBoost }>(`/boosts/gigs/${boostId}/click`, { method: 'POST' }),
+  proSubscription: () =>
+    request<{ active: boolean; subscription: ProSubscription | null; planPricePi: number; includedBoostCredits: number }>(
+      '/subscriptions/pro/me',
+    ),
+  subscribePro: () => request<{ subscription: ProSubscription }>('/subscriptions/pro', { method: 'POST' }),
+  briefs: () => request<{ briefs: JobBrief[] }>('/briefs'),
+  brief: (id: string) => request<{ brief: JobBrief; proposals: BriefProposal[] }>(`/briefs/${id}`),
+  createBrief: (data: { title: string; description: string; category: string; budgetPi: number; budgetUsd?: number }) =>
+    request<{ brief: JobBrief }>('/briefs', { method: 'POST', body: JSON.stringify(data) }),
+  submitProposal: (briefId: string, data: { coverLetter: string; bidPi: number; deliveryDays: number }) =>
+    request<{ proposal: BriefProposal }>(`/briefs/${briefId}/proposals`, { method: 'POST', body: JSON.stringify(data) }),
+  boostProposal: (briefId: string, proposalId: string, useProCredit = false) =>
+    request<{ proposal: BriefProposal; pricePi: number; usedCredit: boolean }>(
+      `/briefs/${briefId}/proposals/${proposalId}/boost`,
+      { method: 'POST', body: JSON.stringify({ useProCredit }) },
+    ),
 }

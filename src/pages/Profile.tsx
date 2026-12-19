@@ -213,9 +213,15 @@ export default function Profile() {
 
           {/* Reviews */}
           <section>
-            <h2 style={{ fontSize: 22, marginBottom: 20 }}>Reviews ({reviews.length})</h2>
+            <h2 style={{ fontSize: 22, marginBottom: 20 }}>
+              Reviews ({reviews.length > 0 ? reviews.length : gigs.reduce((sum, g) => sum + g.reviewCount, 0)})
+            </h2>
             {reviews.length === 0 ? (
-              <p style={{ color: 'var(--text-muted)', fontSize: 14 }}>No on-platform reviews yet.</p>
+              <p style={{ color: 'var(--text-muted)', fontSize: 14 }}>
+                {gigs.reduce((sum, g) => sum + g.reviewCount, 0) > 0
+                  ? `0 recent detailed reviews · ${gigs.reduce((sum, g) => sum + g.reviewCount, 0)} verified ratings across active gigs.`
+                  : 'No on-platform reviews yet.'}
+              </p>
             ) : (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
                 {reviews.map((review) => (

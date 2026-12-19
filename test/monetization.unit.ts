@@ -1,0 +1,178 @@
+/**
+ * Comprehensive unit tests for BazaarWork Monetization & Anti-Leakage Suite:
+ * - Feature 1: Exact integer micro-Pi fee math (0% freelancer commission, zero float drift)
+ * - Feature 2: Watermarked preview generation (image SVG & text excerpt redaction)
+ * - Feature 3: USD-pegged Pi conversion & 15-minute checkout rate lock math
+ * - Feature 4: Seller ad pricing constants & exact ledger aggregation
+ *
+ * Run with: npm run test:unit
+ */
+import assert from 'node:assert/strict'
+import {
+  calculateBuyerFee,
+  getConfiguredFeeBps,
+  toMicroPi,
+  fromMicroPi,
+  sumMicroPiToPi,
+  GIG_BOOST_PRICES_PI,
+  PRO_SUBSCRIPTION_PRICE_PI,
+  BID_BOOST_PRICE_PI,
+} from '../shared/fees'
+import { usdToLockedPi, setTestPiUsdRate, getPiUsdRate, DEFAULT_PI_USD_RATE } from '../shared/piPrice'
+import { generateWatermarkedPreview } from '../shared/watermark'
+
+let passed = 0
+let failed = 0
+
+function test(name: string, fn: () => void | Promise<void>) {
+  return Promise.resolve()
+    .then(fn)
+    .then(() => {
+      passed++
+      console.log(`  PASS  ${name}`)
+    })
+    .catch((err) => {
+      failed++
+      console.error(`  FAIL  ${name}
+       ${err instanceof Error ? err.message : String(err)}`)
+    })
+}
+
+console.log('\n[Unit] BazaarWork Monetization Exact-Math & Anti-Leakage Suite')
+
+// ── Feature 1: Exact Integer Micro-Pi Fee Math ───────────────────────────────
+await test('toMicroPi / fromMicroPi avoids binary float drift on 19.99 and 0.33', () => {
+  assert.equal(toMicroPi(19.99), 19_990_000)
+  assert.equal(fromMicroPi(19_990_000), 19.99)
+  assert.equal(toMicroPi(0.33), 330_000)
+  assert.equal(fromMicroPi(330_000), 0.33)
+})
+
+await test('5% buyer fee on 0.33 Pi → fee=0.0165 Pi, total=0.3465 Pi, freelancer=0.33 Pi (0% commission)', () => {
+  const f = calculateBuyerFee(0.33, 500)
+  assert.equal(f.subtotalPi, 0.33)
+  assert.equal(f.feePi, 0.0165)
+  assert.equal(f.totalPi, 0.3465)
+  assert.equal(f.freelancerPayoutPi, 0.33)
+  assert.equal(f.freelancerCommissionBps, 0)
+  assert.equal(f.totalMicroPi, f.subtotalMicroPi + f.feeMicroPi)
+})
+
+await test('5% buyer fee on 19.99 Pi → fee=0.9995 Pi, total=20.9895 Pi, freelancer=19.99 Pi', () => {
+  const f = calculateBuyerFee(19.99, 500)
+  assert.equal(f.feePi, 0.9995)
+  assert.equal(f.totalPi, 20.9895)
+  assert.equal(f.freelancerPayoutPi, 19.99)
+})
+
+await test('5% buyer fee on 38, 95, 150, 190 Pi exact decimals', () => {
+  const f38 = calculateBuyerFee(38)
+  assert.equal(f38.feePi, 1.9)
+  assert.equal(f38.totalPi, 39.9)
+  assert.equal(f38.freelancerPayoutPi, 38)
+
+  const f95 = calculateBuyerFee(95)
+  assert.equal(f95.feePi, 4.75)
+  assert.equal(f95.totalPi, 99.75)
+  assert.equal(f95.freelancerPayoutPi, 95)
+
+  const f150 = calculateBuyerFee(150)
+  assert.equal(f150.feePi, 7.5)
+  assert.equal(f150.totalPi, 157.5)
+  assert.equal(f150.freelancerPayoutPi, 150)
+
+  const f190 = calculateBuyerFee(190)
+  assert.equal(f190.feePi, 9.5)
+  assert.equal(f190.totalPi, 199.5)
+  assert.equal(f190.freelancerPayoutPi, 190)
+})
+
+await test('Half-up rounding at micro-Pi boundary (0.000001 Pi @ 500 bps)', () => {
+  const f = calculateBuyerFee(0.00001, 500)
+  assert.equal(f.subtotalMicroPi, 10)
+  // 10 * 500 = 5000 -> (5000 + 5000) / 10000 = 1 micro-Pi
+  assert.equal(f.feeMicroPi, 1)
+  assert.equal(f.totalMicroPi, 11)
+})
+
+await test('Custom PLATFORM_FEE_BPS (e.g. 250 = 2.5%, 0 = 0%, invalid falls back to 500)', () => {
+  assert.equal(getConfiguredFeeBps(undefined), 500)
+  assert.equal(getConfiguredFeeBps('250'), 250)
+  assert.equal(getConfiguredFeeBps('0'), 0)
+  assert.equal(getConfiguredFeeBps('-5'), 500)
+  assert.equal(getConfiguredFeeBps('99999'), 500)
+  const fCustom = calculateBuyerFee(100, 250)
+  assert.equal(fCustom.feePi, 2.5)
+  assert.equal(fCustom.totalPi, 102.5)
+  assert.equal(fCustom.freelancerPayoutPi, 100)
+})
+
+await test('sumMicroPiToPi sums multiple revenue buckets with zero decimal drift', () => {
+  const total = sumMicroPiToPi([
+    toMicroPi(7.5),
+    toMicroPi(38),
+    toMicroPi(95),
+    toMicroPi(190),
+    toMicroPi(15),
+  ])
+  assert.equal(total, 345.5)
+})
+
+// ── Feature 2: Watermarked Preview Generator ─────────────────────────────────
+await test('Image deliverable produces watermarked SVG preview without exposing raw payload', () => {
+  const secretRaw = 'data:image/png;base64,SUPER_SECRET_RAW_PIXELS_12345'
+  const wm = generateWatermarkedPreview({
+    filename: 'wallet-ui-final.png',
+    mimeType: 'image/png',
+    originalData: secretRaw,
+    orderId: 'ord_test_999',
+  })
+  assert.ok(wm.previewUrl.startsWith('data:image/svg+xml;base64,'))
+  assert.ok(wm.watermarkText.includes('BAZAARWORK ESCROW PREVIEW'))
+  assert.ok(!wm.previewUrl.includes('SUPER_SECRET_RAW_PIXELS_12345'))
+})
+
+await test('Text deliverable produces watermarked excerpt truncated to safe preview length', () => {
+  const longDoc = 'A'.repeat(350) + 'SECRET_END_MARKER_999' + 'B'.repeat(400)
+  const wm = generateWatermarkedPreview({
+    filename: 'smart-contract-audit.md',
+    mimeType: 'text/markdown',
+    originalData: longDoc,
+    orderId: 'ord_test_888',
+  })
+  const decoded = decodeURIComponent(wm.previewUrl.replace('data:text/plain;charset=utf-8,', ''))
+  assert.ok(decoded.includes('BAZAARWORK ESCROW PREVIEW'))
+  assert.ok(decoded.includes('TRUNCATED — FULL ORIGINAL UNLOCKS ON ESCROW RELEASE'))
+  assert.ok(!decoded.includes('SECRET_END_MARKER_999'))
+})
+
+// ── Feature 3: USD-Pegged Pi Conversion & Live Rate Lock ─────────────────────
+await test('usdToLockedPi computes exact centi-Pi conversion at $0.0526/Pi and $0.26/Pi', () => {
+  // $39.00 at $0.26/Pi = exact 150.00 Pi
+  assert.equal(usdToLockedPi(39, 0.26), 150)
+  // $10.00 at $0.0526/Pi = 190.114... -> 190.11 Pi
+  assert.equal(usdToLockedPi(10, DEFAULT_PI_USD_RATE), 190.11)
+  // $19.99 at $0.25/Pi = 79.96 Pi
+  assert.equal(usdToLockedPi(19.99, 0.25), 79.96)
+})
+
+await test('getPiUsdRate respects deterministic test override and resets cleanly', async () => {
+  setTestPiUsdRate(0.26)
+  const q = await getPiUsdRate({ disableLiveFetch: true })
+  assert.equal(q.piUsdRate, 0.26)
+  assert.equal(q.source, 'test_override')
+  assert.equal(q.lockWindowMinutes, 15)
+  setTestPiUsdRate(null)
+})
+
+// ── Feature 4: Seller Ad Pricing Constants ───────────────────────────────────
+await test('Seller advertising & Pro pricing constants match Pi Idea Vetter spec', () => {
+  assert.equal(GIG_BOOST_PRICES_PI.category_pin, 38)
+  assert.equal(GIG_BOOST_PRICES_PI.homepage_spotlight, 95)
+  assert.equal(PRO_SUBSCRIPTION_PRICE_PI, 190)
+  assert.equal(BID_BOOST_PRICE_PI, 15)
+})
+
+console.log(`\n${'─'.repeat(50)}`)
+console.log(`Unit Results: ${passed} passed, ${failed} failed`)
+if (failed > 0) process.exit(1)

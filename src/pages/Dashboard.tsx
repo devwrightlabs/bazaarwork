@@ -6,9 +6,9 @@ import InquiryChatDrawer from '../components/InquiryChatDrawer'
 import { useAuth } from '../context/AuthContext'
 import { api } from '../lib/api'
 import { statusColors, statusLabels, formatDate } from '../lib/orderStatus'
-import type { Gig, InquiryThread, Order, PortfolioItem, UserReview } from '../types'
+import type { Gig, GigBoost, InquiryThread, JobBrief, Order, PlatformRevenueSummary, PortfolioItem, ProSubscription, UserReview } from '../types'
 
-type Tab = 'overview' | 'buying' | 'selling' | 'gigs' | 'messages' | 'portfolio' | 'reviews'
+type Tab = 'overview' | 'buying' | 'selling' | 'gigs' | 'promote' | 'briefs' | 'revenue' | 'messages' | 'portfolio' | 'reviews'
 
 function StarRow({ rating, size = 14 }: { rating: number; size?: number }) {
   return (
@@ -48,6 +48,14 @@ export default function Dashboard() {
   const [newItemLink, setNewItemLink] = useState('')
   const [savingProfile, setSavingProfile] = useState(false)
   const [profileSaved, setProfileSaved] = useState(false)
+  const [myBoosts, setMyBoosts] = useState<GigBoost[]>([])
+  const [proSub, setProSub] = useState<ProSubscription | null>(null)
+  const [briefs, setBriefs] = useState<JobBrief[]>([])
+  const [revenue, setRevenue] = useState<PlatformRevenueSummary | null>(null)
+  const [briefTitle, setBriefTitle] = useState('')
+  const [briefDesc, setBriefDesc] = useState('')
+  const [briefBudgetPi, setBriefBudgetPi] = useState('50')
+  const [promoMsg, setPromoMsg] = useState('')
 
   const isApprovedSeller = user?.freelancerStatus === 'approved'
 
@@ -56,6 +64,10 @@ export default function Dashboard() {
       api.orders().then((res) => { setAsBuyer(res.asBuyer); setAsSeller(res.asSeller) }).catch(() => {}),
       isApprovedSeller ? api.myGigs().then(setMyGigs).catch(() => {}) : Promise.resolve(),
       api.inquiries().then((res) => setInquiries(res.inquiries)).catch(() => {}),
+      api.myBoosts().then((res) => setMyBoosts(res.boosts)).catch(() => {}),
+      api.proSubscription().then((res) => setProSub(res.subscription)).catch(() => {}),
+      api.briefs().then((res) => setBriefs(res.briefs)).catch(() => {}),
+      api.platformRevenue().then(setRevenue).catch(() => {}),
     ]).finally(() => setLoading(false))
   }, [isApprovedSeller])
 
@@ -187,6 +199,9 @@ export default function Dashboard() {
           ['buying', 'My Purchases'],
           ['selling', 'Sales'],
           ['gigs', 'My Gigs'],
+          ['promote', 'Promote & Pro'],
+          ['briefs', 'Job Briefs'],
+          ['revenue', 'Platform Revenue'],
           ['messages', `Messages (${inquiries.length})`],
           ['portfolio', 'Portfolio & Skills'],
           ['reviews', 'Reviews'],
@@ -353,6 +368,143 @@ export default function Dashboard() {
                       <CheckCircle size={14} /> Profile updated!
                     </span>
                   )}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {tab === 'promote' && (
+            <div style={{ display: 'grid', gap: 20 }}>
+              <div style={{ background: 'var(--bg-card)', border: '1px solid rgba(155,89,182,0.35)', borderRadius: 'var(--radius-md)', padding: 20 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
+                  <div>
+                    <h2 style={{ fontSize: 18, marginBottom: 4 }}>Verified Pioneer Pro (190 π / month)</h2>
+                    <p style={{ fontSize: 13, color: 'var(--text-secondary)' }}>
+                      0% freelancer commission always · Includes Verified Pro badge, priority search visibility, unlimited gigs, and 2 included Boost credits/month.
+                    </p>
+                  </div>
+                  {proSub ? (
+                    <span className="badge" style={{ background: 'rgba(34,197,94,0.16)', color: 'var(--success)', padding: '6px 12px' }}>
+                      Active Pro · {proSub.boostCreditsRemaining} boost credits left
+                    </span>
+                  ) : (
+                    <button
+                      type="button"
+                      className="btn btn-accent"
+                      onClick={async () => {
+                        const res = await api.subscribePro()
+                        setProSub(res.subscription)
+                        setPromoMsg('Verified Pioneer Pro activated with 2 boost credits!')
+                        api.platformRevenue().then(setRevenue).catch(() => {})
+                      }}
+                    >
+                      Upgrade to Pro — 190 π
+                    </button>
+                  )}
+                </div>
+                {promoMsg && <p style={{ fontSize: 13, color: 'var(--success)', marginTop: 10 }}>{promoMsg}</p>}
+              </div>
+
+              <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 'var(--radius-md)', padding: 20 }}>
+                <h3 style={{ fontSize: 16, marginBottom: 12 }}>Boost Your Gigs (7-Day Sponsored Placement)</h3>
+                {myGigs.length === 0 ? (
+                  <p style={{ fontSize: 13, color: 'var(--text-muted)' }}>Create an active gig first to purchase a 38 π Category Top Pin or 95 π Homepage Spotlight.</p>
+                ) : (
+                  <div style={{ display: 'grid', gap: 10 }}>
+                    {myGigs.map((g) => (
+                      <div key={g.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap', padding: 12, borderRadius: 10, background: 'var(--bg-surface)', border: '1px solid var(--border)' }}>
+                        <div style={{ fontWeight: 600, fontSize: 14 }}>{g.title}</div>
+                        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                          <button type="button" className="btn btn-outline" style={{ fontSize: 12, padding: '6px 10px' }} onClick={async () => {
+                            const r = await api.boostGig({ gigId: g.id, placement: 'category_pin' })
+                            setMyBoosts((prev) => [r.boost, ...prev])
+                            setPromoMsg(`Boosted "${g.title}" with 7-day Category Top Pin (38 π)!`)
+                          }}>Category Pin (38 π)</button>
+                          <button type="button" className="btn btn-primary" style={{ fontSize: 12, padding: '6px 10px' }} onClick={async () => {
+                            const r = await api.boostGig({ gigId: g.id, placement: 'homepage_spotlight' })
+                            setMyBoosts((prev) => [r.boost, ...prev])
+                            setPromoMsg(`Boosted "${g.title}" with 7-day Homepage Spotlight (95 π)!`)
+                          }}>Homepage Spotlight (95 π)</button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+                {myBoosts.length > 0 && (
+                  <div style={{ marginTop: 16 }}>
+                    <h4 style={{ fontSize: 14, marginBottom: 8 }}>Active &amp; Past Boost Analytics</h4>
+                    <div style={{ display: 'grid', gap: 8 }}>
+                      {myBoosts.map((b) => (
+                        <div key={b.id} style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13, padding: '8px 12px', borderRadius: 8, background: 'var(--bg-surface)' }}>
+                          <span>{b.placement.replace('_', ' ')} · {b.pricePi} π</span>
+                          <span style={{ color: 'var(--text-secondary)' }}>{b.impressions} impressions · {b.clicks} clicks</span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
+          {tab === 'briefs' && (
+            <div style={{ display: 'grid', gap: 20 }}>
+              <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 'var(--radius-md)', padding: 20 }}>
+                <h2 style={{ fontSize: 18, marginBottom: 10 }}>Post a Job Brief</h2>
+                <div style={{ display: 'grid', gap: 10 }}>
+                  <input className="input" placeholder="Brief title (e.g. Build Pi Wallet Dashboard)" value={briefTitle} onChange={(e) => setBriefTitle(e.target.value)} />
+                  <textarea className="input" rows={3} placeholder="Describe scope, deliverables, and timeline..." value={briefDesc} onChange={(e) => setBriefDesc(e.target.value)} />
+                  <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
+                    <input className="input" type="number" style={{ maxWidth: 160 }} value={briefBudgetPi} onChange={(e) => setBriefBudgetPi(e.target.value)} placeholder="Budget (π)" />
+                    <button type="button" className="btn btn-primary" disabled={briefTitle.trim().length < 5 || briefDesc.trim().length < 10} onClick={async () => {
+                      const res = await api.createBrief({ title: briefTitle.trim(), description: briefDesc.trim(), category: 'development', budgetPi: Number(briefBudgetPi) || 50 })
+                      setBriefs((prev) => [res.brief, ...prev])
+                      setBriefTitle('')
+                      setBriefDesc('')
+                    }}>Post Brief</button>
+                  </div>
+                </div>
+              </div>
+              <div style={{ display: 'grid', gap: 12 }}>
+                {briefs.map((b) => (
+                  <div key={b.id} style={{ background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 'var(--radius-md)', padding: 16 }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+                      <h3 style={{ fontSize: 16 }}>{b.title}</h3>
+                      <span style={{ fontWeight: 700, color: 'var(--accent)' }}>{b.budgetPi} π</span>
+                    </div>
+                    <p style={{ fontSize: 13, color: 'var(--text-secondary)', marginBottom: 8 }}>{b.description}</p>
+                    <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>{b.proposalCount ?? 0} proposals · Featured Bid Boost available (15 π)</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {tab === 'revenue' && revenue && (
+            <div style={{ display: 'grid', gap: 20 }}>
+              <div className="grid-stats-4">
+                {[
+                  { label: 'Collected Platform Revenue', value: `${revenue.totalPlatformRevenuePi} π` },
+                  { label: 'Pending Escrow Fees', value: `${revenue.pendingRevenuePi} π` },
+                  { label: 'Total GMV', value: `${revenue.totalGmvPi} π` },
+                  { label: 'Freelancer Commission', value: '0%' },
+                ].map((c) => (
+                  <div key={c.label} style={{ background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 'var(--radius-md)', padding: 18 }}>
+                    <div style={{ fontSize: 22, fontWeight: 700, color: 'var(--accent)' }}>{c.value}</div>
+                    <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 4 }}>{c.label}</div>
+                  </div>
+                ))}
+              </div>
+              <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 'var(--radius-md)', padding: 20 }}>
+                <h3 style={{ fontSize: 16, marginBottom: 12 }}>Revenue Breakdown by Source</h3>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 12 }}>
+                  {Object.entries(revenue.bySource).map(([src, s]) => (
+                    <div key={src} style={{ padding: 12, borderRadius: 10, background: 'var(--bg-surface)', border: '1px solid var(--border)' }}>
+                      <div style={{ fontSize: 12, color: 'var(--text-muted)', textTransform: 'capitalize' }}>{src.replace(/_/g, ' ')}</div>
+                      <div style={{ fontSize: 18, fontWeight: 700, color: 'var(--primary-light)', marginTop: 4 }}>{s.revenuePi} π</div>
+                      <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>{s.count} collected tx</div>
+                    </div>
+                  ))}
                 </div>
               </div>
             </div>

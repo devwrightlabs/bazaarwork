@@ -10,6 +10,7 @@ type PackageForm = {
   name: string
   description: string
   price: string
+  priceUsd: string
   deliveryDays: string
   revisions: string
   features: string[]
@@ -19,6 +20,7 @@ const emptyPackage = (name: string): PackageForm => ({
   name,
   description: '',
   price: '',
+  priceUsd: '',
   deliveryDays: '',
   revisions: '',
   features: [],
@@ -40,6 +42,7 @@ export default function PostGig() {
   const [tags, setTags] = useState<string[]>([])
   const [tagInput, setTagInput] = useState('')
   const [description, setDescription] = useState('')
+  const [pricingMode, setPricingMode] = useState<'pi_fixed' | 'usd_pegged'>('pi_fixed')
   const [packages, setPackages] = useState<Record<Tier, PackageForm>>({
     basic: emptyPackage('Basic'),
     standard: emptyPackage('Standard'),
@@ -100,6 +103,7 @@ export default function PostGig() {
         name: p.name.trim(),
         description: p.description.trim(),
         price: Number(p.price),
+        ...(pricingMode === 'usd_pegged' && Number(p.priceUsd) > 0 ? { priceUsd: Number(p.priceUsd) } : {}),
         deliveryDays: Number(p.deliveryDays),
         revisions: Number(p.revisions) || 0,
         features: p.features,
@@ -108,6 +112,7 @@ export default function PostGig() {
         title: title.trim(),
         description: description.trim(),
         category,
+        pricingMode,
         image: image.trim(),
         tags,
         deliveryDays: Number(packages.basic.deliveryDays),
@@ -192,6 +197,20 @@ export default function PostGig() {
 
         {step === 1 && (
           <div>
+            <div style={{ display: 'flex', gap: 8, marginBottom: 14, alignItems: 'center', flexWrap: 'wrap' }}>
+              <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-secondary)' }}>Pricing Mode:</span>
+              {(['pi_fixed', 'usd_pegged'] as const).map((m) => (
+                <button
+                  key={m}
+                  type="button"
+                  onClick={() => setPricingMode(m)}
+                  className={pricingMode === m ? 'btn btn-primary' : 'btn btn-outline'}
+                  style={{ padding: '6px 12px', fontSize: 12 }}
+                >
+                  {m === 'pi_fixed' ? 'Fixed Pi (π)' : 'USD-Pegged (Live Pi Lock)'}
+                </button>
+              ))}
+            </div>
             <div style={{ display: 'flex', borderBottom: '1px solid var(--border)', marginBottom: 20 }}>
               {(['basic', 'standard', 'pro'] as Tier[]).map((t) => (
                 <button key={t} onClick={() => setActiveTier(t)} style={{ flex: 1, padding: '12px', fontSize: 13, fontWeight: 600, textTransform: 'capitalize', background: activeTier === t ? 'var(--primary-glow)' : 'none', color: activeTier === t ? 'var(--primary-light)' : 'var(--text-secondary)', borderBottom: activeTier === t ? '2px solid var(--primary)' : '2px solid transparent', cursor: 'pointer' }}>

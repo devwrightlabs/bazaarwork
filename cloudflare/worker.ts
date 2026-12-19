@@ -1,4 +1,19 @@
 import { getBuyerProtectionStatus } from '../shared/buyerProtection'
+import {
+  calculateBuyerFee,
+  getConfiguredFeeBps,
+  toMicroPi,
+  sumMicroPiToPi,
+  GIG_BOOST_PRICES_PI,
+  GIG_BOOST_DURATION_DAYS,
+  PRO_SUBSCRIPTION_PRICE_PI,
+  PRO_SUBSCRIPTION_DURATION_DAYS,
+  PRO_SUBSCRIPTION_INCLUDED_BOOST_CREDITS,
+  BID_BOOST_PRICE_PI,
+  type RevenueSource,
+} from '../shared/fees'
+import { getPiUsdRate, usdToLockedPi, RATE_LOCK_WINDOW_MS } from '../shared/piPrice'
+import { generateWatermarkedPreview } from '../shared/watermark'
 import { normalizeGigPackages, getPackageForTier, normalizeTierKey, computeOnTimeScore, injectGigMetaTags, type OnTimeStats, type PortfolioItem, type InquiryAttachment } from '../shared/marketplace'
 
 interface D1PreparedStatement {
@@ -23,6 +38,8 @@ interface Env {
   PI_MODE?: string
   PI_API_KEY?: string
   PI_APP_STUDIO_AUTH_URL?: string
+  PLATFORM_FEE_BPS?: string
+  PI_USD_RATE?: string
 }
 
 const DEFAULT_APP_STUDIO_AUTH_URL =
@@ -128,6 +145,14 @@ function mapMilestone(r: Record<string, unknown>) {
     title: String(r.title),
     description: String(r.description ?? ''),
     amountPi: Number(r.amount_pi),
+    subtotalPi: r.subtotal_pi != null ? Number(r.subtotal_pi) : Number(r.amount_pi),
+    feeBps: Number(r.fee_bps ?? 500),
+    platformFeePi: Number(r.platform_fee_pi ?? 0),
+    totalPi: r.total_pi != null ? Number(r.total_pi) : Number(r.amount_pi) + Number(r.platform_fee_pi ?? 0),
+    subtotalUsd: r.subtotal_usd != null ? Number(r.subtotal_usd) : null,
+    lockedPiUsdRate: r.locked_pi_usd_rate != null ? Number(r.locked_pi_usd_rate) : null,
+    rateLockedAt: r.rate_locked_at ? String(r.rate_locked_at) : null,
+    rateLockExpiresAt: r.rate_lock_expires_at ? String(r.rate_lock_expires_at) : null,
     dueDays: Number(r.due_days ?? 3),
     status: String(r.status ?? 'pending'),
     deliverableNote: r.deliverable_note ? String(r.deliverable_note) : null,
@@ -147,6 +172,7 @@ function mapGig(r: Record<string, unknown>, seller?: ReturnType<typeof mapUser>,
     category: String(r.category),
     image: String(r.image),
     tags: parseJson<string[]>(r.tags, []),
+    pricingMode: String(r.pricing_mode ?? 'pi_fixed'),
     packages: normalizeGigPackages(parseJson<Record<string, any>>(r.packages, {})),
     deliveryDays: Number(r.delivery_days ?? 3),
     active: Boolean(r.active),
@@ -512,6 +538,37 @@ export default {
         })
       }
 
+
+      // Live Pi/USD rate service (Feature 3)
+      if (path === '/api/rates/pi-usd' && method === 'GET') {
+        const quote = await getPiUsdRate({ fallbackRate: env.PI_USD_RATE })
+        return json(quote)
+      }
+
+      // Boost impression / click counters (Feature 4)
+      const boostMetricMatch = path.match(/^\/api\/boosts\/gigs\/([^/]+)\/(impression|click)$/)
+      if (boostMetricMatch && method === 'POST') {
+        const [, boostId, metric] = boostMetricMatch
+        const col = metric === 'impression' ? 'impressions' : 'clicks'
+        await env.DB.prepare(`UPDATE gig_boosts SET ${col} = ${col} + 1 WHERE id = ?`).bind(boostId).run()
+        const updated = await env.DB.prepare('SELECT * FROM gig_boosts WHERE id = ?').bind(boostId).first()
+        if (!updated) return json({ error: 'Boost not found.' }, 404)
+        return json({ boost: updated })
+      }
+
+      // Public Job Briefs listing & detail (Feature 4)
+      if (path === '/api/briefs' && method === 'GET') {
+        const rows = (await env.DB.prepare('SELECT * FROM job_briefs ORDER BY created_at DESC').all()).results
+        return json({ briefs: rows })
+      }
+      const briefDetailMatch = path.match(/^\/api\/briefs\/([^/]+)$/)
+      if (briefDetailMatch && method === 'GET') {
+        const brief = await env.DB.prepare('SELECT * FROM job_briefs WHERE id = ?').bind(briefDetailMatch[1]).first()
+        if (!brief) return json({ error: 'Job brief not found.' }, 404)
+        const proposals = (await env.DB.prepare('SELECT * FROM brief_proposals WHERE brief_id = ? ORDER BY featured DESC, boosted_at DESC, created_at DESC').bind(briefDetailMatch[1]).all()).results
+        return json({ brief, proposals })
+      }
+
       // ---------- Authenticated routes below ----------
       if (!currentUser) {
         return json({ error: 'Sign in with Pi to continue.' }, 401)
@@ -832,6 +889,186 @@ export default {
           }
           return json({ review: { id: revId, orderId, rating, comment, role, reviewerRole, createdAt: now } }, 201)
         }
+      }
+
+
+      // Platform Revenue Ledger (Feature 1 & 4)
+      if ((path === '/api/platform/revenue' || path === '/api/admin/revenue') && method === 'GET') {
+        const rows = (await env.DB.prepare('SELECT * FROM platform_fee_ledger ORDER BY created_at DESC LIMIT 200').all()).results
+        const collected = rows.filter((r) => String(r.status) === 'collected')
+        const pending = rows.filter((r) => String(r.status) === 'pending')
+        const sources: RevenueSource[] = ['buyer_service_fee', 'gig_boost', 'pro_subscription', 'bid_boost']
+        const bySource = Object.fromEntries(
+          sources.map((src) => {
+            const sub = collected.filter((r) => String(r.revenue_source) === src)
+            return [src, { revenuePi: sumMicroPiToPi(sub.map((x) => Number(x.fee_micro_pi ?? 0))), gmvPi: sumMicroPiToPi(sub.map((x) => Number(x.subtotal_micro_pi ?? 0))), count: sub.length }]
+          }),
+        )
+        return json({
+          totalPlatformRevenuePi: sumMicroPiToPi(collected.map((x) => Number(x.fee_micro_pi ?? 0))),
+          pendingRevenuePi: sumMicroPiToPi(pending.map((x) => Number(x.fee_micro_pi ?? 0))),
+          totalGmvPi: sumMicroPiToPi(collected.map((x) => Number(x.subtotal_micro_pi ?? 0))),
+          transactionCount: collected.length,
+          feeBps: getConfiguredFeeBps(env.PLATFORM_FEE_BPS),
+          freelancerCommissionBps: 0,
+          bySource,
+          recentEntries: rows.slice(0, 50),
+        })
+      }
+
+      // Watermarked Deliverable Locker (Feature 2)
+      const delivListMatch = path.match(/^\/api\/orders\/([^/]+)\/deliverables$/)
+      if (delivListMatch) {
+        const oRow = await env.DB.prepare('SELECT * FROM orders WHERE id = ?').bind(delivListMatch[1]).first()
+        if (!oRow) return json({ error: 'Order not found.' }, 404)
+        const ord = mapOrder(oRow)
+        if (ord.buyerId !== currentUser.id && ord.sellerId !== currentUser.id) return json({ error: 'Forbidden.' }, 403)
+        if (method === 'GET') {
+          const rows = (await env.DB.prepare('SELECT * FROM order_deliverables WHERE order_id = ? ORDER BY created_at DESC').bind(ord.id).all()).results
+          const isUnlocked = ord.status === 'completed'
+          const isSeller = ord.sellerId === currentUser.id
+          return json({
+            locked: !isUnlocked,
+            deliverables: rows.map((d) => ({
+              id: String(d.id),
+              orderId: String(d.order_id),
+              filename: String(d.filename),
+              mimeType: String(d.mime_type),
+              sizeBytes: Number(d.size_bytes ?? 0),
+              previewWatermarkedUrl: String(d.preview_watermarked_url),
+              watermarkText: String(d.watermark_text),
+              locked: !isUnlocked,
+              canDownloadOriginal: isUnlocked || isSeller,
+              downloadUrl: isUnlocked || isSeller ? `/api/orders/${ord.id}/deliverables/${String(d.id)}/download` : null,
+              unlockedAt: d.unlocked_at ? String(d.unlocked_at) : null,
+              createdAt: String(d.created_at),
+            })),
+          })
+        }
+        if (method === 'POST') {
+          if (ord.sellerId !== currentUser.id) return json({ error: 'Only the seller can upload deliverables.' }, 403)
+          const filename = String(body.filename ?? '').trim()
+          const mimeType = String(body.mimeType ?? 'application/octet-stream').trim()
+          const data = String(body.data ?? '')
+          if (!filename || !data) return json({ error: 'filename and data are required.' }, 400)
+          const { previewUrl, watermarkText } = generateWatermarkedPreview({ filename, mimeType, originalData: data, orderId: ord.id })
+          const delId = uid('del_')
+          const now = new Date().toISOString()
+          await env.DB.prepare(
+            'INSERT INTO order_deliverables (id, order_id, seller_id, filename, mime_type, size_bytes, preview_watermarked_url, original_file_data, watermark_text, unlocked_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+          ).bind(delId, ord.id, currentUser.id, filename, mimeType, new TextEncoder().encode(data).length, previewUrl, data, watermarkText, ord.status === 'completed' ? now : null, now).run()
+          return json({ deliverable: { id: delId, orderId: ord.id, filename, mimeType, previewWatermarkedUrl: previewUrl, watermarkText, locked: ord.status !== 'completed', createdAt: now } }, 201)
+        }
+      }
+
+      const delivDlMatch = path.match(/^\/api\/orders\/([^/]+)\/deliverables\/([^/]+)\/download$/)
+      if (delivDlMatch && method === 'GET') {
+        const [, ordId, delId] = delivDlMatch
+        const oRow = await env.DB.prepare('SELECT * FROM orders WHERE id = ?').bind(ordId).first()
+        if (!oRow) return json({ error: 'Order not found.' }, 404)
+        const ord = mapOrder(oRow)
+        if (ord.buyerId !== currentUser.id && ord.sellerId !== currentUser.id) return json({ error: 'Forbidden.' }, 403)
+        const dRow = await env.DB.prepare('SELECT * FROM order_deliverables WHERE id = ? AND order_id = ?').bind(delId, ordId).first()
+        if (!dRow) return json({ error: 'Deliverable not found.' }, 404)
+        if (ord.sellerId !== currentUser.id && ord.status !== 'completed') {
+          return json({ error: 'Deliverable is locked until order completion and escrow release.' }, 403)
+        }
+        return json({ id: String(dRow.id), filename: String(dRow.filename), mimeType: String(dRow.mime_type), sizeBytes: Number(dRow.size_bytes ?? 0), originalFileData: String(dRow.original_file_data), unlockedAt: dRow.unlocked_at ? String(dRow.unlocked_at) : null })
+      }
+
+      // Gig Boosts & Verified Pioneer Pro (Feature 4)
+      if (path === '/api/boosts/gigs' && method === 'POST') {
+        const gigId = String(body.gigId ?? '')
+        const placement = String(body.placement ?? '') as 'category_pin' | 'homepage_spotlight'
+        if (!gigId || !['category_pin', 'homepage_spotlight'].includes(placement)) return json({ error: 'Invalid boost parameters.' }, 400)
+        const gRow = await env.DB.prepare('SELECT * FROM gigs WHERE id = ?').bind(gigId).first()
+        if (!gRow) return json({ error: 'Gig not found.' }, 404)
+        if (String(gRow.seller_id) !== currentUser.id) return json({ error: 'You can only boost your own gigs.' }, 403)
+        let pricePi: number = GIG_BOOST_PRICES_PI[placement]
+        let usedCredit = false
+        if (body.useProCredit) {
+          const sub = await env.DB.prepare("SELECT * FROM pro_subscriptions WHERE user_id = ? AND status = 'active' AND boost_credits_remaining > 0 ORDER BY expires_at DESC LIMIT 1").bind(currentUser.id).first()
+          if (!sub || new Date(String(sub.expires_at)).getTime() <= Date.now()) return json({ error: 'No active Pro boost credits available.' }, 400)
+          await env.DB.prepare('UPDATE pro_subscriptions SET boost_credits_remaining = boost_credits_remaining - 1 WHERE id = ?').bind(String(sub.id)).run()
+          pricePi = 0
+          usedCredit = true
+        }
+        const now = new Date()
+        const expiresAt = new Date(now.getTime() + GIG_BOOST_DURATION_DAYS * 86_400_000).toISOString()
+        const boostId = uid('bst_')
+        await env.DB.prepare('INSERT INTO gig_boosts (id, gig_id, seller_id, placement, price_pi, impressions, clicks, starts_at, expires_at, status, created_at) VALUES (?, ?, ?, ?, ?, 0, 0, ?, ?, ?, ?)')
+          .bind(boostId, gigId, currentUser.id, placement, pricePi, now.toISOString(), expiresAt, 'active', now.toISOString()).run()
+        const micro = toMicroPi(pricePi)
+        await env.DB.prepare('INSERT INTO platform_fee_ledger (id, order_id, buyer_id, freelancer_id, revenue_source, subtotal_micro_pi, fee_bps, fee_micro_pi, total_micro_pi, subtotal_pi, fee_pi, total_pi, status, metadata, created_at) VALUES (?, NULL, ?, ?, ?, ?, 10000, ?, ?, ?, ?, ?, ?, ?, ?)')
+          .bind(uid('led_'), currentUser.id, currentUser.id, 'gig_boost', micro, micro, micro, pricePi, pricePi, pricePi, 'collected', JSON.stringify({ gigId, boostId, placement, usedCredit }), now.toISOString()).run()
+        return json({ boost: { id: boostId, gigId, placement, pricePi, expiresAt, status: 'active' }, usedCredit }, 201)
+      }
+
+      if (path === '/api/boosts/gigs/me' && method === 'GET') {
+        const rows = (await env.DB.prepare('SELECT * FROM gig_boosts WHERE seller_id = ? ORDER BY created_at DESC').bind(currentUser.id).all()).results
+        return json({ boosts: rows })
+      }
+
+      if (path === '/api/subscriptions/pro/me' && method === 'GET') {
+        const sub = await env.DB.prepare("SELECT * FROM pro_subscriptions WHERE user_id = ? AND status = 'active' ORDER BY expires_at DESC LIMIT 1").bind(currentUser.id).first()
+        const active = Boolean(sub && new Date(String(sub.expires_at)).getTime() > Date.now())
+        return json({ active, subscription: active ? sub : null, planPricePi: PRO_SUBSCRIPTION_PRICE_PI, includedBoostCredits: PRO_SUBSCRIPTION_INCLUDED_BOOST_CREDITS })
+      }
+
+      if (path === '/api/subscriptions/pro' && method === 'POST') {
+        const now = new Date()
+        const expiresAt = new Date(now.getTime() + PRO_SUBSCRIPTION_DURATION_DAYS * 86_400_000).toISOString()
+        const subId = uid('pro_')
+        await env.DB.prepare('INSERT INTO pro_subscriptions (id, user_id, plan, price_pi, boost_credits_remaining, starts_at, expires_at, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+          .bind(subId, currentUser.id, 'verified_pioneer_pro', PRO_SUBSCRIPTION_PRICE_PI, PRO_SUBSCRIPTION_INCLUDED_BOOST_CREDITS, now.toISOString(), expiresAt, 'active', now.toISOString()).run()
+        const micro = toMicroPi(PRO_SUBSCRIPTION_PRICE_PI)
+        await env.DB.prepare('INSERT INTO platform_fee_ledger (id, order_id, buyer_id, freelancer_id, revenue_source, subtotal_micro_pi, fee_bps, fee_micro_pi, total_micro_pi, subtotal_pi, fee_pi, total_pi, status, metadata, created_at) VALUES (?, NULL, ?, ?, ?, ?, 10000, ?, ?, ?, ?, ?, ?, ?, ?)')
+          .bind(uid('led_'), currentUser.id, currentUser.id, 'pro_subscription', micro, micro, micro, PRO_SUBSCRIPTION_PRICE_PI, PRO_SUBSCRIPTION_PRICE_PI, PRO_SUBSCRIPTION_PRICE_PI, 'collected', JSON.stringify({ subscriptionId: subId }), now.toISOString()).run()
+        return json({ subscription: { id: subId, plan: 'verified_pioneer_pro', pricePi: PRO_SUBSCRIPTION_PRICE_PI, boostCreditsRemaining: PRO_SUBSCRIPTION_INCLUDED_BOOST_CREDITS, expiresAt, status: 'active' } }, 201)
+      }
+
+      if (path === '/api/briefs' && method === 'POST') {
+        const title = String(body.title ?? '').trim()
+        const description = String(body.description ?? '').trim()
+        const category = String(body.category ?? 'development')
+        const budgetPi = Number(body.budgetPi ?? 0)
+        if (title.length < 5 || description.length < 10 || budgetPi <= 0) return json({ error: 'Invalid job brief.' }, 400)
+        const briefId = uid('brf_')
+        const now = new Date().toISOString()
+        await env.DB.prepare('INSERT INTO job_briefs (id, buyer_id, title, description, category, budget_pi, budget_usd, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+          .bind(briefId, currentUser.id, title, description, category, budgetPi, body.budgetUsd ? Number(body.budgetUsd) : null, 'open', now).run()
+        return json({ brief: { id: briefId, buyerId: currentUser.id, title, description, category, budgetPi, status: 'open', createdAt: now } }, 201)
+      }
+
+      const briefPropMatch = path.match(/^\/api\/briefs\/([^/]+)\/proposals$/)
+      if (briefPropMatch && method === 'POST') {
+        const bRow = await env.DB.prepare('SELECT * FROM job_briefs WHERE id = ?').bind(briefPropMatch[1]).first()
+        if (!bRow) return json({ error: 'Job brief not found.' }, 404)
+        if (String(bRow.buyer_id) === currentUser.id) return json({ error: 'Cannot propose on your own brief.' }, 400)
+        const coverLetter = String(body.coverLetter ?? '').trim()
+        const bidPi = Number(body.bidPi ?? 0)
+        const deliveryDays = Number(body.deliveryDays ?? 5)
+        if (coverLetter.length < 10 || bidPi <= 0) return json({ error: 'Invalid proposal.' }, 400)
+        const propId = uid('prp_')
+        const now = new Date().toISOString()
+        await env.DB.prepare('INSERT INTO brief_proposals (id, brief_id, freelancer_id, cover_letter, bid_pi, delivery_days, featured, created_at) VALUES (?, ?, ?, ?, ?, ?, 0, ?)')
+          .bind(propId, briefPropMatch[1], currentUser.id, coverLetter, bidPi, deliveryDays, now).run()
+        return json({ proposal: { id: propId, briefId: briefPropMatch[1], freelancerId: currentUser.id, coverLetter, bidPi, deliveryDays, featured: false, createdAt: now } }, 201)
+      }
+
+      const propBoostMatch = path.match(/^\/api\/briefs\/([^/]+)\/proposals\/([^/]+)\/boost$/)
+      if (propBoostMatch && method === 'POST') {
+        const [, briefId, propId] = propBoostMatch
+        const pRow = await env.DB.prepare('SELECT * FROM brief_proposals WHERE id = ? AND brief_id = ?').bind(propId, briefId).first()
+        if (!pRow) return json({ error: 'Proposal not found.' }, 404)
+        if (String(pRow.freelancer_id) !== currentUser.id) return json({ error: 'You can only boost your own proposal.' }, 403)
+        const now = new Date().toISOString()
+        const pricePi = BID_BOOST_PRICE_PI
+        await env.DB.prepare('UPDATE brief_proposals SET featured = 1, boosted_at = ? WHERE id = ?').bind(now, propId).run()
+        const micro = toMicroPi(pricePi)
+        await env.DB.prepare('INSERT INTO platform_fee_ledger (id, order_id, buyer_id, freelancer_id, revenue_source, subtotal_micro_pi, fee_bps, fee_micro_pi, total_micro_pi, subtotal_pi, fee_pi, total_pi, status, metadata, created_at) VALUES (?, NULL, ?, ?, ?, ?, 10000, ?, ?, ?, ?, ?, ?, ?, ?)')
+          .bind(uid('led_'), currentUser.id, currentUser.id, 'bid_boost', micro, micro, micro, pricePi, pricePi, pricePi, 'collected', JSON.stringify({ briefId, proposalId: propId }), now).run()
+        return json({ proposal: { id: propId, featured: true, boostedAt: now }, pricePi })
       }
 
       return json({ error: `Unknown API endpoint: ${method} ${path}` }, 404)

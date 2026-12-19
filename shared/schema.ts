@@ -1,4 +1,4 @@
-import { pgTable, text, integer, boolean, timestamp, jsonb, doublePrecision, uniqueIndex } from 'drizzle-orm/pg-core'
+import { pgTable, text, integer, bigint, boolean, timestamp, jsonb, doublePrecision, uniqueIndex } from 'drizzle-orm/pg-core'
 import { relations } from 'drizzle-orm'
 import { createInsertSchema } from 'drizzle-zod'
 import { z } from 'zod'
@@ -59,6 +59,7 @@ export const gigs = pgTable('gigs', {
   category: text('category').notNull(),
   image: text('image').notNull(),
   tags: jsonb('tags').$type<string[]>().notNull().default([]),
+  pricingMode: text('pricing_mode').notNull().default('pi_fixed'),
   packages: jsonb('packages').$type<GigPackages>().notNull(),
   deliveryDays: integer('delivery_days').notNull().default(3),
   active: boolean('active').notNull().default(true),
@@ -85,6 +86,14 @@ export const orders = pgTable('orders', {
   packageTier: text('package_tier').notNull(),
   title: text('title').notNull(),
   amountPi: doublePrecision('amount_pi').notNull(),
+  subtotalPi: doublePrecision('subtotal_pi'),
+  feeBps: integer('fee_bps').notNull().default(500),
+  platformFeePi: doublePrecision('platform_fee_pi').notNull().default(0),
+  totalPi: doublePrecision('total_pi'),
+  subtotalUsd: doublePrecision('subtotal_usd'),
+  lockedPiUsdRate: doublePrecision('locked_pi_usd_rate'),
+  rateLockedAt: timestamp('rate_locked_at'),
+  rateLockExpiresAt: timestamp('rate_lock_expires_at'),
   deliveryDays: integer('delivery_days').notNull(),
   requirements: text('requirements').notNull().default(''),
   status: text('status', { enum: orderStatusEnum }).notNull().default('created'),
@@ -192,6 +201,89 @@ export const freelancerApplications = pgTable('freelancer_applications', {
   reviewedAt: timestamp('reviewed_at'),
 })
 
+
+export const platformFeeLedger = pgTable('platform_fee_ledger', {
+  id: id(),
+  orderId: text('order_id').references(() => orders.id, { onDelete: 'set null' }),
+  buyerId: text('buyer_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  freelancerId: text('freelancer_id').references(() => users.id, { onDelete: 'set null' }),
+  revenueSource: text('revenue_source').notNull(),
+  subtotalMicroPi: bigint('subtotal_micro_pi', { mode: 'number' }).notNull().default(0),
+  feeBps: integer('fee_bps').notNull().default(500),
+  feeMicroPi: bigint('fee_micro_pi', { mode: 'number' }).notNull().default(0),
+  totalMicroPi: bigint('total_micro_pi', { mode: 'number' }).notNull().default(0),
+  subtotalPi: doublePrecision('subtotal_pi').notNull().default(0),
+  feePi: doublePrecision('fee_pi').notNull().default(0),
+  totalPi: doublePrecision('total_pi').notNull().default(0),
+  status: text('status').notNull().default('pending'),
+  metadata: jsonb('metadata').$type<Record<string, unknown>>().notNull().default({}),
+  createdAt: timestamp('created_at').notNull().defaultNow(),
+})
+
+export const orderDeliverables = pgTable('order_deliverables', {
+  id: id(),
+  orderId: text('order_id').notNull().references(() => orders.id, { onDelete: 'cascade' }),
+  sellerId: text('seller_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  filename: text('filename').notNull(),
+  mimeType: text('mime_type').notNull(),
+  sizeBytes: integer('size_bytes').notNull().default(0),
+  previewWatermarkedUrl: text('preview_watermarked_url').notNull(),
+  originalFileData: text('original_file_data').notNull(),
+  watermarkText: text('watermark_text').notNull(),
+  unlockedAt: timestamp('unlocked_at'),
+  createdAt: timestamp('created_at').notNull().defaultNow(),
+})
+
+export const gigBoosts = pgTable('gig_boosts', {
+  id: id(),
+  gigId: text('gig_id').notNull().references(() => gigs.id, { onDelete: 'cascade' }),
+  sellerId: text('seller_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  placement: text('placement').notNull(),
+  pricePi: doublePrecision('price_pi').notNull(),
+  impressions: integer('impressions').notNull().default(0),
+  clicks: integer('clicks').notNull().default(0),
+  startsAt: timestamp('starts_at').notNull().defaultNow(),
+  expiresAt: timestamp('expires_at').notNull(),
+  status: text('status').notNull().default('active'),
+  createdAt: timestamp('created_at').notNull().defaultNow(),
+})
+
+export const proSubscriptions = pgTable('pro_subscriptions', {
+  id: id(),
+  userId: text('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  plan: text('plan').notNull().default('verified_pioneer_pro'),
+  pricePi: doublePrecision('price_pi').notNull().default(190),
+  boostCreditsRemaining: integer('boost_credits_remaining').notNull().default(2),
+  startsAt: timestamp('starts_at').notNull().defaultNow(),
+  expiresAt: timestamp('expires_at').notNull(),
+  status: text('status').notNull().default('active'),
+  createdAt: timestamp('created_at').notNull().defaultNow(),
+})
+
+export const jobBriefs = pgTable('job_briefs', {
+  id: id(),
+  buyerId: text('buyer_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  title: text('title').notNull(),
+  description: text('description').notNull(),
+  category: text('category').notNull(),
+  budgetPi: doublePrecision('budget_pi').notNull(),
+  budgetUsd: doublePrecision('budget_usd'),
+  status: text('status').notNull().default('open'),
+  createdAt: timestamp('created_at').notNull().defaultNow(),
+})
+
+export const briefProposals = pgTable('brief_proposals', {
+  id: id(),
+  briefId: text('brief_id').notNull().references(() => jobBriefs.id, { onDelete: 'cascade' }),
+  freelancerId: text('freelancer_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  coverLetter: text('cover_letter').notNull(),
+  bidPi: doublePrecision('bid_pi').notNull(),
+  deliveryDays: integer('delivery_days').notNull().default(5),
+  featured: boolean('featured').notNull().default(false),
+  boostedAt: timestamp('boosted_at'),
+  createdAt: timestamp('created_at').notNull().defaultNow(),
+})
+
 // ---------- Relations ----------
 
 export const usersRelations = relations(users, ({ many }) => ({
@@ -221,6 +313,7 @@ export type GigPackage = {
   name: string
   description: string
   price: number
+  priceUsd?: number
   deliveryDays: number
   revisions: number
   features: string[]
@@ -249,6 +342,7 @@ export const gigPackageSchema = z.object({
   name: z.string().min(1),
   description: z.string().default(''),
   price: z.number().positive(),
+  priceUsd: z.number().positive().optional(),
   deliveryDays: z.number().int().positive(),
   revisions: z.number().int().min(0),
   features: z.array(z.string()).default([]),
@@ -283,6 +377,7 @@ export const createOrderSchema = z.object({
   packageTier: z.enum(['basic', 'standard', 'pro', 'premium']),
   requirements: z.string().max(2000).default(''),
   milestones: z.array(orderMilestoneInputSchema).max(6).optional(),
+  lockedPiUsdRate: z.number().positive().optional(),
 })
 
 export const reviewSchema = z.object({

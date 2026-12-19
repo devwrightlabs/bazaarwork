@@ -17,11 +17,13 @@ var __export = (target, all) => {
 var schema_exports = {};
 __export(schema_exports, {
   applicationSchema: () => applicationSchema,
+  briefProposals: () => briefProposals,
   createOrderSchema: () => createOrderSchema,
   escrow: () => escrow,
   escrowStatusEnum: () => escrowStatusEnum,
   freelancerApplications: () => freelancerApplications,
   freelancerStatusEnum: () => freelancerStatusEnum,
+  gigBoosts: () => gigBoosts,
   gigPackageSchema: () => gigPackageSchema,
   gigSortEnum: () => gigSortEnum,
   gigs: () => gigs,
@@ -30,12 +32,16 @@ __export(schema_exports, {
   inquiries: () => inquiries,
   inquiryMessages: () => inquiryMessages,
   insertGigSchema: () => insertGigSchema,
+  jobBriefs: () => jobBriefs,
   milestoneStatusEnum: () => milestoneStatusEnum,
+  orderDeliverables: () => orderDeliverables,
   orderMilestoneInputSchema: () => orderMilestoneInputSchema,
   orderMilestones: () => orderMilestones,
   orderStatusEnum: () => orderStatusEnum,
   orders: () => orders,
   ordersRelations: () => ordersRelations,
+  platformFeeLedger: () => platformFeeLedger,
+  proSubscriptions: () => proSubscriptions,
   reviewRoleEnum: () => reviewRoleEnum,
   reviewSchema: () => reviewSchema,
   reviewerRoleEnum: () => reviewerRoleEnum,
@@ -45,12 +51,12 @@ __export(schema_exports, {
   users: () => users,
   usersRelations: () => usersRelations
 });
-import { pgTable, text, integer, boolean, timestamp, jsonb, doublePrecision, uniqueIndex } from "drizzle-orm/pg-core";
+import { pgTable, text, integer, bigint, boolean, timestamp, jsonb, doublePrecision, uniqueIndex } from "drizzle-orm/pg-core";
 import { relations } from "drizzle-orm";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 import { nanoid } from "nanoid";
-var id, freelancerStatusEnum, orderStatusEnum, escrowStatusEnum, milestoneStatusEnum, reviewerRoleEnum, reviewRoleEnum, gigSortEnum, users, gigs, savedGigs, orders, escrow, reviews, orderMilestones, inquiries, inquiryMessages, freelancerApplications, usersRelations, gigsRelations, savedGigsRelations, ordersRelations, gigPackageSchema, insertGigSchema, applicationSchema, orderMilestoneInputSchema, createOrderSchema, reviewSchema, gigsQuerySchema;
+var id, freelancerStatusEnum, orderStatusEnum, escrowStatusEnum, milestoneStatusEnum, reviewerRoleEnum, reviewRoleEnum, gigSortEnum, users, gigs, savedGigs, orders, escrow, reviews, orderMilestones, inquiries, inquiryMessages, freelancerApplications, platformFeeLedger, orderDeliverables, gigBoosts, proSubscriptions, jobBriefs, briefProposals, usersRelations, gigsRelations, savedGigsRelations, ordersRelations, gigPackageSchema, insertGigSchema, applicationSchema, orderMilestoneInputSchema, createOrderSchema, reviewSchema, gigsQuerySchema;
 var init_schema = __esm({
   "shared/schema.ts"() {
     id = () => text("id").primaryKey().$defaultFn(() => nanoid());
@@ -104,6 +110,7 @@ var init_schema = __esm({
       category: text("category").notNull(),
       image: text("image").notNull(),
       tags: jsonb("tags").$type().notNull().default([]),
+      pricingMode: text("pricing_mode").notNull().default("pi_fixed"),
       packages: jsonb("packages").$type().notNull(),
       deliveryDays: integer("delivery_days").notNull().default(3),
       active: boolean("active").notNull().default(true),
@@ -128,6 +135,14 @@ var init_schema = __esm({
       packageTier: text("package_tier").notNull(),
       title: text("title").notNull(),
       amountPi: doublePrecision("amount_pi").notNull(),
+      subtotalPi: doublePrecision("subtotal_pi"),
+      feeBps: integer("fee_bps").notNull().default(500),
+      platformFeePi: doublePrecision("platform_fee_pi").notNull().default(0),
+      totalPi: doublePrecision("total_pi"),
+      subtotalUsd: doublePrecision("subtotal_usd"),
+      lockedPiUsdRate: doublePrecision("locked_pi_usd_rate"),
+      rateLockedAt: timestamp("rate_locked_at"),
+      rateLockExpiresAt: timestamp("rate_lock_expires_at"),
       deliveryDays: integer("delivery_days").notNull(),
       requirements: text("requirements").notNull().default(""),
       status: text("status", { enum: orderStatusEnum }).notNull().default("created"),
@@ -210,6 +225,82 @@ var init_schema = __esm({
       submittedAt: timestamp("submitted_at").notNull().defaultNow(),
       reviewedAt: timestamp("reviewed_at")
     });
+    platformFeeLedger = pgTable("platform_fee_ledger", {
+      id: id(),
+      orderId: text("order_id").references(() => orders.id, { onDelete: "set null" }),
+      buyerId: text("buyer_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+      freelancerId: text("freelancer_id").references(() => users.id, { onDelete: "set null" }),
+      revenueSource: text("revenue_source").notNull(),
+      subtotalMicroPi: bigint("subtotal_micro_pi", { mode: "number" }).notNull().default(0),
+      feeBps: integer("fee_bps").notNull().default(500),
+      feeMicroPi: bigint("fee_micro_pi", { mode: "number" }).notNull().default(0),
+      totalMicroPi: bigint("total_micro_pi", { mode: "number" }).notNull().default(0),
+      subtotalPi: doublePrecision("subtotal_pi").notNull().default(0),
+      feePi: doublePrecision("fee_pi").notNull().default(0),
+      totalPi: doublePrecision("total_pi").notNull().default(0),
+      status: text("status").notNull().default("pending"),
+      metadata: jsonb("metadata").$type().notNull().default({}),
+      createdAt: timestamp("created_at").notNull().defaultNow()
+    });
+    orderDeliverables = pgTable("order_deliverables", {
+      id: id(),
+      orderId: text("order_id").notNull().references(() => orders.id, { onDelete: "cascade" }),
+      sellerId: text("seller_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+      filename: text("filename").notNull(),
+      mimeType: text("mime_type").notNull(),
+      sizeBytes: integer("size_bytes").notNull().default(0),
+      previewWatermarkedUrl: text("preview_watermarked_url").notNull(),
+      originalFileData: text("original_file_data").notNull(),
+      watermarkText: text("watermark_text").notNull(),
+      unlockedAt: timestamp("unlocked_at"),
+      createdAt: timestamp("created_at").notNull().defaultNow()
+    });
+    gigBoosts = pgTable("gig_boosts", {
+      id: id(),
+      gigId: text("gig_id").notNull().references(() => gigs.id, { onDelete: "cascade" }),
+      sellerId: text("seller_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+      placement: text("placement").notNull(),
+      pricePi: doublePrecision("price_pi").notNull(),
+      impressions: integer("impressions").notNull().default(0),
+      clicks: integer("clicks").notNull().default(0),
+      startsAt: timestamp("starts_at").notNull().defaultNow(),
+      expiresAt: timestamp("expires_at").notNull(),
+      status: text("status").notNull().default("active"),
+      createdAt: timestamp("created_at").notNull().defaultNow()
+    });
+    proSubscriptions = pgTable("pro_subscriptions", {
+      id: id(),
+      userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+      plan: text("plan").notNull().default("verified_pioneer_pro"),
+      pricePi: doublePrecision("price_pi").notNull().default(190),
+      boostCreditsRemaining: integer("boost_credits_remaining").notNull().default(2),
+      startsAt: timestamp("starts_at").notNull().defaultNow(),
+      expiresAt: timestamp("expires_at").notNull(),
+      status: text("status").notNull().default("active"),
+      createdAt: timestamp("created_at").notNull().defaultNow()
+    });
+    jobBriefs = pgTable("job_briefs", {
+      id: id(),
+      buyerId: text("buyer_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+      title: text("title").notNull(),
+      description: text("description").notNull(),
+      category: text("category").notNull(),
+      budgetPi: doublePrecision("budget_pi").notNull(),
+      budgetUsd: doublePrecision("budget_usd"),
+      status: text("status").notNull().default("open"),
+      createdAt: timestamp("created_at").notNull().defaultNow()
+    });
+    briefProposals = pgTable("brief_proposals", {
+      id: id(),
+      briefId: text("brief_id").notNull().references(() => jobBriefs.id, { onDelete: "cascade" }),
+      freelancerId: text("freelancer_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+      coverLetter: text("cover_letter").notNull(),
+      bidPi: doublePrecision("bid_pi").notNull(),
+      deliveryDays: integer("delivery_days").notNull().default(5),
+      featured: boolean("featured").notNull().default(false),
+      boostedAt: timestamp("boosted_at"),
+      createdAt: timestamp("created_at").notNull().defaultNow()
+    });
     usersRelations = relations(users, ({ many }) => ({
       gigs: many(gigs)
     }));
@@ -230,6 +321,7 @@ var init_schema = __esm({
       name: z.string().min(1),
       description: z.string().default(""),
       price: z.number().positive(),
+      priceUsd: z.number().positive().optional(),
       deliveryDays: z.number().int().positive(),
       revisions: z.number().int().min(0),
       features: z.array(z.string()).default([])
@@ -259,7 +351,8 @@ var init_schema = __esm({
       gigId: z.string().min(1),
       packageTier: z.enum(["basic", "standard", "pro", "premium"]),
       requirements: z.string().max(2e3).default(""),
-      milestones: z.array(orderMilestoneInputSchema).max(6).optional()
+      milestones: z.array(orderMilestoneInputSchema).max(6).optional(),
+      lockedPiUsdRate: z.number().positive().optional()
     });
     reviewSchema = z.object({
       orderId: z.string().min(1),
@@ -803,6 +896,91 @@ var storage = {
       deliveryDays: orders.deliveryDays
     }).from(orders).where(eq(orders.sellerId, sellerId));
   },
+  // ---------- Platform Fee Ledger ----------
+  async createLedgerEntry(data) {
+    const [row] = await db.insert(platformFeeLedger).values(data).returning();
+    return row;
+  },
+  async updateLedgerStatusByOrder(orderId, status) {
+    return db.update(platformFeeLedger).set({ status }).where(and(eq(platformFeeLedger.orderId, orderId), eq(platformFeeLedger.revenueSource, "buyer_service_fee"))).returning();
+  },
+  async listLedgerEntries(limit = 100) {
+    return db.select().from(platformFeeLedger).orderBy(desc(platformFeeLedger.createdAt)).limit(limit);
+  },
+  // ---------- Order Deliverables (Watermarked Locker) ----------
+  async createDeliverable(data) {
+    const [row] = await db.insert(orderDeliverables).values(data).returning();
+    return row;
+  },
+  async listDeliverables(orderId) {
+    return db.select().from(orderDeliverables).where(eq(orderDeliverables.orderId, orderId)).orderBy(desc(orderDeliverables.createdAt));
+  },
+  async getDeliverable(id2) {
+    const rows = await db.select().from(orderDeliverables).where(eq(orderDeliverables.id, id2)).limit(1);
+    return rows[0];
+  },
+  async unlockOrderDeliverables(orderId) {
+    return db.update(orderDeliverables).set({ unlockedAt: /* @__PURE__ */ new Date() }).where(eq(orderDeliverables.orderId, orderId)).returning();
+  },
+  // ---------- Gig Boosts & Pro Subscriptions ----------
+  async createGigBoost(data) {
+    const [row] = await db.insert(gigBoosts).values(data).returning();
+    return row;
+  },
+  async listActiveGigBoosts() {
+    const all = await db.select().from(gigBoosts).where(eq(gigBoosts.status, "active")).orderBy(desc(gigBoosts.createdAt));
+    const now = Date.now();
+    return all.filter((b) => new Date(b.expiresAt).getTime() > now);
+  },
+  async listSellerGigBoosts(sellerId) {
+    return db.select().from(gigBoosts).where(eq(gigBoosts.sellerId, sellerId)).orderBy(desc(gigBoosts.createdAt));
+  },
+  async incrementBoostMetric(boostId, field) {
+    const col = field === "impressions" ? gigBoosts.impressions : gigBoosts.clicks;
+    const [row] = await db.update(gigBoosts).set(field === "impressions" ? { impressions: sql2`${col} + 1` } : { clicks: sql2`${col} + 1` }).where(eq(gigBoosts.id, boostId)).returning();
+    return row;
+  },
+  async createProSubscription(data) {
+    const [row] = await db.insert(proSubscriptions).values(data).returning();
+    return row;
+  },
+  async getActiveProSubscription(userId) {
+    const rows = await db.select().from(proSubscriptions).where(and(eq(proSubscriptions.userId, userId), eq(proSubscriptions.status, "active"))).orderBy(desc(proSubscriptions.expiresAt)).limit(1);
+    const sub = rows[0];
+    if (!sub) return null;
+    return new Date(sub.expiresAt).getTime() > Date.now() ? sub : null;
+  },
+  async decrementProBoostCredit(subId) {
+    const [row] = await db.update(proSubscriptions).set({ boostCreditsRemaining: sql2`GREATEST(${proSubscriptions.boostCreditsRemaining} - 1, 0)` }).where(eq(proSubscriptions.id, subId)).returning();
+    return row;
+  },
+  // ---------- Job Briefs & Featured Proposals ----------
+  async createJobBrief(data) {
+    const [row] = await db.insert(jobBriefs).values(data).returning();
+    return row;
+  },
+  async listJobBriefs() {
+    return db.select().from(jobBriefs).orderBy(desc(jobBriefs.createdAt));
+  },
+  async getJobBrief(id2) {
+    const rows = await db.select().from(jobBriefs).where(eq(jobBriefs.id, id2)).limit(1);
+    return rows[0];
+  },
+  async createBriefProposal(data) {
+    const [row] = await db.insert(briefProposals).values(data).returning();
+    return row;
+  },
+  async getBriefProposal(id2) {
+    const rows = await db.select().from(briefProposals).where(eq(briefProposals.id, id2)).limit(1);
+    return rows[0];
+  },
+  async listBriefProposals(briefId) {
+    return db.select().from(briefProposals).where(eq(briefProposals.briefId, briefId)).orderBy(desc(briefProposals.featured), desc(briefProposals.boostedAt), desc(briefProposals.createdAt));
+  },
+  async markProposalFeatured(proposalId) {
+    const [row] = await db.update(briefProposals).set({ featured: true, boostedAt: /* @__PURE__ */ new Date() }).where(eq(briefProposals.id, proposalId)).returning();
+    return row;
+  },
   // ---------- Freelancer applications ----------
   async createApplication(data) {
     const [row] = await db.insert(freelancerApplications).values(data).returning();
@@ -1118,6 +1296,206 @@ function getBuyerProtectionStatus(order, now = /* @__PURE__ */ new Date()) {
   };
 }
 
+// shared/fees.ts
+var MICRO_PI_SCALE = 1e6;
+var DEFAULT_PLATFORM_FEE_BPS = 500;
+var GIG_BOOST_PRICES_PI = {
+  category_pin: 38,
+  homepage_spotlight: 95
+};
+var GIG_BOOST_DURATION_DAYS = 7;
+var PRO_SUBSCRIPTION_PRICE_PI = 190;
+var PRO_SUBSCRIPTION_DURATION_DAYS = 30;
+var PRO_SUBSCRIPTION_INCLUDED_BOOST_CREDITS = 2;
+var BID_BOOST_PRICE_PI = 15;
+function getConfiguredFeeBps(raw) {
+  if (raw === void 0 || raw === null || raw === "") return DEFAULT_PLATFORM_FEE_BPS;
+  const n = typeof raw === "number" ? raw : Number.parseInt(String(raw).trim(), 10);
+  if (!Number.isFinite(n) || n < 0 || n > 5e3) return DEFAULT_PLATFORM_FEE_BPS;
+  return Math.trunc(n);
+}
+function toMicroPi(piAmount) {
+  if (!Number.isFinite(piAmount) || piAmount < 0) {
+    throw new Error(`Invalid Pi amount: ${piAmount}`);
+  }
+  const fixed = piAmount.toFixed(8);
+  const [wholeStr, fracStr = ""] = fixed.split(".");
+  const microStr = fracStr.slice(0, 6).padEnd(6, "0");
+  const roundDigit = Number(fracStr[6] ?? "0");
+  let micro = BigInt(wholeStr) * BigInt(MICRO_PI_SCALE) + BigInt(microStr);
+  if (roundDigit >= 5) micro += 1n;
+  return Number(micro);
+}
+function fromMicroPi(microPi) {
+  const safe = Math.round(microPi);
+  return Number((safe / MICRO_PI_SCALE).toFixed(6));
+}
+function calculateBuyerFee(subtotalPi, feeBps = DEFAULT_PLATFORM_FEE_BPS) {
+  const bps = getConfiguredFeeBps(feeBps);
+  const subtotalMicro = BigInt(toMicroPi(subtotalPi));
+  const feeMicro = (subtotalMicro * BigInt(bps) + 5000n) / 10000n;
+  const totalMicro = subtotalMicro + feeMicro;
+  const subtotalMicroPi = Number(subtotalMicro);
+  const feeMicroPi = Number(feeMicro);
+  const totalMicroPi = Number(totalMicro);
+  const exactSubtotalPi = fromMicroPi(subtotalMicroPi);
+  return {
+    subtotalMicroPi,
+    feeBps: bps,
+    feeMicroPi,
+    totalMicroPi,
+    subtotalPi: exactSubtotalPi,
+    feePi: fromMicroPi(feeMicroPi),
+    totalPi: fromMicroPi(totalMicroPi),
+    freelancerPayoutPi: exactSubtotalPi,
+    freelancerCommissionBps: 0
+  };
+}
+function sumMicroPiToPi(microAmounts) {
+  let total = 0n;
+  for (const m of microAmounts) {
+    total += BigInt(Math.round(m));
+  }
+  return fromMicroPi(Number(total));
+}
+
+// shared/piPrice.ts
+var DEFAULT_PI_USD_RATE = 0.0526;
+var RATE_LOCK_WINDOW_MS = 15 * 60 * 1e3;
+var cachedQuote = null;
+var testRateOverride = null;
+function buildRateQuote(piUsdRate, source) {
+  const safeRate = Number.isFinite(piUsdRate) && piUsdRate > 0 ? Number(piUsdRate.toFixed(6)) : DEFAULT_PI_USD_RATE;
+  return {
+    piUsdRate: safeRate,
+    usdPerPi: safeRate,
+    piPerUsd: Number((1 / safeRate).toFixed(4)),
+    source,
+    fetchedAt: (/* @__PURE__ */ new Date()).toISOString(),
+    lockWindowMinutes: Math.round(RATE_LOCK_WINDOW_MS / 6e4)
+  };
+}
+function usdToLockedPi(usdAmount, piUsdRate) {
+  if (!Number.isFinite(usdAmount) || usdAmount <= 0) {
+    throw new Error(`Invalid USD amount: ${usdAmount}`);
+  }
+  if (!Number.isFinite(piUsdRate) || piUsdRate <= 0) {
+    throw new Error(`Invalid Pi/USD rate: ${piUsdRate}`);
+  }
+  const usdMicro = BigInt(Math.round(usdAmount * 1e6));
+  const rateMicro = BigInt(Math.round(piUsdRate * 1e6));
+  const centiPi = (usdMicro * 100n + rateMicro / 2n) / rateMicro;
+  const microPi = Number(centiPi * 10000n);
+  return fromMicroPi(microPi);
+}
+async function getPiUsdRate(options) {
+  if (testRateOverride !== null) {
+    return buildRateQuote(testRateOverride, "test_override");
+  }
+  const now = Date.now();
+  if (cachedQuote && cachedQuote.expiresAtMs > now) {
+    return cachedQuote.quote;
+  }
+  const envFallback = options?.fallbackRate !== void 0 && options?.fallbackRate !== null && options?.fallbackRate !== "" ? Number(options.fallbackRate) : DEFAULT_PI_USD_RATE;
+  const safeFallback = Number.isFinite(envFallback) && envFallback > 0 ? envFallback : DEFAULT_PI_USD_RATE;
+  if (!options?.disableLiveFetch) {
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 3e3);
+      try {
+        const res = await fetch(
+          "https://api.coingecko.com/api/v3/simple/price?ids=pi-network&vs_currencies=usd",
+          { signal: controller.signal, headers: { Accept: "application/json" } }
+        );
+        if (res.ok) {
+          const data = await res.json();
+          const usd = data?.["pi-network"]?.usd;
+          if (typeof usd === "number" && Number.isFinite(usd) && usd > 0) {
+            const quote = buildRateQuote(usd, "live_coingecko");
+            cachedQuote = { quote, expiresAtMs: now + 6e4 };
+            return quote;
+          }
+        }
+      } finally {
+        clearTimeout(timer);
+      }
+    } catch {
+    }
+  }
+  const fallbackQuote = buildRateQuote(safeFallback, "configured_fallback");
+  cachedQuote = { quote: fallbackQuote, expiresAtMs: now + 3e4 };
+  return fallbackQuote;
+}
+
+// shared/watermark.ts
+function escapeXml(text2) {
+  return text2.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+}
+function toBase64Utf8(str) {
+  const bytes = new TextEncoder().encode(str);
+  let bin = "";
+  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+  return btoa(bin);
+}
+function generateWatermarkedPreview(args) {
+  const shortOrder = args.orderId.slice(0, 12).toUpperCase();
+  const watermarkText = `BAZAARWORK ESCROW PREVIEW \u2022 ORDER ${shortOrder} \u2022 UNLOCKS ON COMPLETION`;
+  if (args.mimeType.startsWith("image/")) {
+    const safeFile = escapeXml(args.filename.slice(0, 48));
+    const safeWm = escapeXml(watermarkText);
+    const svg = [
+      '<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360" viewBox="0 0 640 360">',
+      '<defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#1a1230"/><stop offset="100%" stop-color="#0f0b1c"/></linearGradient></defs>',
+      '<rect width="640" height="360" fill="url(#bg)"/>',
+      '<rect x="16" y="16" width="608" height="328" rx="14" fill="none" stroke="#7c3aed" stroke-opacity="0.45" stroke-width="2" stroke-dasharray="8 6"/>',
+      `<g opacity="0.22" transform="rotate(-24 320 180)" fill="#f5a623" font-family="sans-serif" font-size="16" font-weight="700">`,
+      `<text x="40" y="90">${safeWm}</text>`,
+      `<text x="10" y="185">${safeWm}</text>`,
+      `<text x="40" y="280">${safeWm}</text>`,
+      "</g>",
+      '<text x="320" y="155" text-anchor="middle" fill="#ffffff" font-family="sans-serif" font-size="20" font-weight="700">Watermarked Image Preview</text>',
+      `<text x="320" y="186" text-anchor="middle" fill="#c4b5fd" font-family="sans-serif" font-size="14">${safeFile}</text>`,
+      '<text x="320" y="220" text-anchor="middle" fill="#f5a623" font-family="sans-serif" font-size="12">Original full-resolution asset unlocks immediately after Escrow Approval</text>',
+      "</svg>"
+    ].join("");
+    return {
+      previewUrl: `data:image/svg+xml;base64,${toBase64Utf8(svg)}`,
+      watermarkText
+    };
+  }
+  let rawExcerpt = args.originalData;
+  if (rawExcerpt.startsWith("data:")) {
+    const comma = rawExcerpt.indexOf(",");
+    if (comma > 0) {
+      const meta = rawExcerpt.slice(0, comma);
+      const payload = rawExcerpt.slice(comma + 1);
+      if (meta.includes(";base64")) {
+        try {
+          rawExcerpt = atob(payload).slice(0, 280);
+        } catch {
+          rawExcerpt = "[Binary document attached \u2014 watermarked preview only]";
+        }
+      } else {
+        rawExcerpt = decodeURIComponent(payload).slice(0, 280);
+      }
+    }
+  } else {
+    rawExcerpt = rawExcerpt.slice(0, 280);
+  }
+  const previewText = [
+    `=== ${watermarkText} ===`,
+    `File: ${args.filename} (${args.mimeType})`,
+    "------------------------------------------------------------",
+    rawExcerpt,
+    rawExcerpt.length >= 280 ? "... [TRUNCATED \u2014 FULL ORIGINAL UNLOCKS ON ESCROW RELEASE]" : "",
+    "=== END WATERMARKED PREVIEW ==="
+  ].filter(Boolean).join("\n");
+  return {
+    previewUrl: `data:text/plain;charset=utf-8,${encodeURIComponent(previewText)}`,
+    watermarkText
+  };
+}
+
 // shared/marketplace.ts
 function normalizeTierKey(tier) {
   if (tier === "basic") return "basic";
@@ -1369,8 +1747,41 @@ function createApiRouter() {
         maxBudget: req.query.maxBudget,
         sort: req.query.sort
       });
-      const gigs2 = await storage.listGigs(params);
-      res.json(gigs2.map((g) => ({ ...g, seller: publicUser(g.seller) })));
+      const [gigs2, activeBoosts] = await Promise.all([
+        storage.listGigs(params),
+        storage.listActiveGigBoosts()
+      ]);
+      const boostByGig = /* @__PURE__ */ new Map();
+      for (const b of activeBoosts) {
+        const prev = boostByGig.get(b.gigId);
+        if (!prev || b.placement === "homepage_spotlight" && prev.placement !== "homepage_spotlight") {
+          boostByGig.set(b.gigId, b);
+        }
+      }
+      const sellerOnTimeMap = /* @__PURE__ */ new Map();
+      const uniqueSellers = new Map(gigs2.map((g) => [g.seller.id, g.seller]));
+      await Promise.all(
+        Array.from(uniqueSellers.values()).map(async (s) => {
+          const ord = await storage.listSellerDeliveredOrders(s.id);
+          sellerOnTimeMap.set(s.id, computeOnTimeScore(ord, s.completedOrders));
+        })
+      );
+      const mapped = gigs2.map((g) => {
+        const boost = boostByGig.get(g.id);
+        return {
+          ...g,
+          packages: normalizeGigPackages(g.packages),
+          seller: publicUser(g.seller, sellerOnTimeMap.get(g.seller.id)),
+          isSponsored: Boolean(boost),
+          sponsoredPlacement: boost?.placement ?? null,
+          boostId: boost?.id ?? null,
+          boostImpressions: boost?.impressions ?? 0,
+          boostClicks: boost?.clicks ?? 0
+        };
+      });
+      const placementRank = (p) => p === "homepage_spotlight" ? 2 : p === "category_pin" ? 1 : 0;
+      mapped.sort((a, b) => placementRank(b.sponsoredPlacement) - placementRank(a.sponsoredPlacement));
+      res.json(mapped);
     })
   );
   router.get(
@@ -1401,6 +1812,7 @@ function createApiRouter() {
         category: data.category,
         image: data.image,
         tags: data.tags ?? [],
+        pricingMode: data.pricingMode ?? "pi_fixed",
         packages: normalizedPkgs,
         deliveryDays: data.deliveryDays ?? normalizedPkgs.basic.deliveryDays
       });
@@ -1508,12 +1920,30 @@ function createApiRouter() {
       }
       const tierKey = normalizeTierKey(data.packageTier);
       const pkg = getPackageForTier(gig.packages, tierKey);
+      let subtotalPi = pkg.price;
+      let subtotalUsd = null;
+      let lockedPiUsdRate = null;
+      let rateLockedAt = null;
+      let rateLockExpiresAt = null;
+      if (gig.pricingMode === "usd_pegged" && typeof pkg.priceUsd === "number" && pkg.priceUsd > 0) {
+        const quote = await getPiUsdRate({
+          fallbackRate: process.env.PI_USD_RATE,
+          disableLiveFetch: process.env.NODE_ENV === "test"
+        });
+        lockedPiUsdRate = quote.piUsdRate;
+        subtotalUsd = pkg.priceUsd;
+        subtotalPi = usdToLockedPi(pkg.priceUsd, lockedPiUsdRate);
+        rateLockedAt = /* @__PURE__ */ new Date();
+        rateLockExpiresAt = new Date(rateLockedAt.getTime() + RATE_LOCK_WINDOW_MS);
+      }
       if (data.milestones && data.milestones.length > 0) {
         const sum = data.milestones.reduce((acc, m) => acc + m.amountPi, 0);
-        if (Math.abs(sum - pkg.price) > 0.01) {
-          return res.status(400).json({ error: `Milestone amounts (${sum} Pi) must sum to the package price (${pkg.price} Pi).` });
+        if (Math.abs(sum - subtotalPi) > 0.01) {
+          return res.status(400).json({ error: `Milestone amounts (${sum} Pi) must sum to the package price (${subtotalPi} Pi).` });
         }
       }
+      const feeBps = getConfiguredFeeBps(process.env.PLATFORM_FEE_BPS);
+      const fee = calculateBuyerFee(subtotalPi, feeBps);
       const maxRevisions = pkg.revisions > 0 ? Math.min(pkg.revisions, 99) : 2;
       const order = await storage.createOrder({
         gigId: gig.id,
@@ -1521,7 +1951,15 @@ function createApiRouter() {
         sellerId: gig.sellerId,
         packageTier: tierKey,
         title: gig.title,
-        amountPi: pkg.price,
+        amountPi: fee.subtotalPi,
+        subtotalPi: fee.subtotalPi,
+        feeBps: fee.feeBps,
+        platformFeePi: fee.feePi,
+        totalPi: fee.totalPi,
+        subtotalUsd,
+        lockedPiUsdRate,
+        rateLockedAt,
+        rateLockExpiresAt,
         deliveryDays: pkg.deliveryDays,
         requirements: data.requirements,
         maxRevisions,
@@ -1530,8 +1968,23 @@ function createApiRouter() {
       await storage.createEscrow({
         orderId: order.id,
         provider: PI_MODE,
-        amountPi: pkg.price,
+        amountPi: fee.totalPi,
         status: "awaiting_funding"
+      });
+      await storage.createLedgerEntry({
+        orderId: order.id,
+        buyerId: req.currentUser.id,
+        freelancerId: gig.sellerId,
+        revenueSource: "buyer_service_fee",
+        subtotalMicroPi: fee.subtotalMicroPi,
+        feeBps: fee.feeBps,
+        feeMicroPi: fee.feeMicroPi,
+        totalMicroPi: fee.totalMicroPi,
+        subtotalPi: fee.subtotalPi,
+        feePi: fee.feePi,
+        totalPi: fee.totalPi,
+        status: "pending",
+        metadata: { gigId: gig.id, packageTier: tierKey, pricingMode: gig.pricingMode, subtotalUsd, lockedPiUsdRate }
       });
       const createdMilestones = data.milestones && data.milestones.length > 0 ? await storage.createMilestones(
         data.milestones.map((m, idx) => ({
@@ -1598,6 +2051,7 @@ function createApiRouter() {
       }
       await storage.updateEscrow(order.id, { status: "held", fundedAt: /* @__PURE__ */ new Date() });
       await storage.fundAllPendingMilestones(order.id);
+      await storage.updateLedgerStatusByOrder(order.id, "collected");
       const updated = await storage.updateOrder(order.id, { status: "in_progress", fundedAt: /* @__PURE__ */ new Date() });
       const milestones = await storage.listMilestones(order.id);
       res.json({ order: { ...updated, milestones } });
@@ -1638,6 +2092,8 @@ function createApiRouter() {
         metadata: { orderId: order.id }
       });
       await storage.updateEscrow(order.id, { status: "released", releasedAt: /* @__PURE__ */ new Date() });
+      await storage.unlockOrderDeliverables(order.id);
+      await storage.updateLedgerStatusByOrder(order.id, "collected");
       const updated = await storage.updateOrder(order.id, { status: "completed", completedAt: /* @__PURE__ */ new Date() });
       await storage.updateUser(order.sellerId, { completedOrders: (seller.completedOrders ?? 0) + 1 });
       res.json({ order: updated });
@@ -1702,6 +2158,7 @@ function createApiRouter() {
         metadata: { orderId: order.id, initiator: refundInitiator }
       });
       await storage.updateEscrow(order.id, { status: "refunded", refundedAt: /* @__PURE__ */ new Date() });
+      await storage.updateLedgerStatusByOrder(order.id, "refunded");
       const updated = await storage.updateOrder(order.id, {
         status: "refunded",
         ...reasonText && !order.disputeReason ? { disputeReason: reasonText } : {}
@@ -1801,6 +2258,8 @@ function createApiRouter() {
       let updatedOrder = order;
       if (allReleased) {
         await storage.updateEscrow(order.id, { status: "released", releasedAt: now });
+        await storage.unlockOrderDeliverables(order.id);
+        await storage.updateLedgerStatusByOrder(order.id, "collected");
         await storage.updateOrder(order.id, { status: "completed", deliveredAt: order.deliveredAt ?? now, completedAt: now });
         await storage.updateUser(order.sellerId, { completedOrders: (seller.completedOrders ?? 0) + 1 });
         updatedOrder = await storage.getOrder(order.id);
@@ -1822,13 +2281,18 @@ function createApiRouter() {
       const tierKey = normalizeTierKey(prev.packageTier);
       const pkg = getPackageForTier(gig.packages, tierKey);
       const prevMilestones = await storage.listMilestones(prev.id);
+      const fee = calculateBuyerFee(pkg.price, getConfiguredFeeBps(process.env.PLATFORM_FEE_BPS));
       const newOrder = await storage.createOrder({
         gigId: gig.id,
         buyerId: req.currentUser.id,
         sellerId: gig.sellerId,
         packageTier: tierKey,
         title: gig.title,
-        amountPi: pkg.price,
+        amountPi: fee.subtotalPi,
+        subtotalPi: fee.subtotalPi,
+        feeBps: fee.feeBps,
+        platformFeePi: fee.feePi,
+        totalPi: fee.totalPi,
         deliveryDays: pkg.deliveryDays,
         requirements: prev.requirements,
         maxRevisions: prev.maxRevisions,
@@ -1837,8 +2301,23 @@ function createApiRouter() {
       await storage.createEscrow({
         orderId: newOrder.id,
         provider: PI_MODE,
-        amountPi: pkg.price,
+        amountPi: fee.totalPi,
         status: "awaiting_funding"
+      });
+      await storage.createLedgerEntry({
+        orderId: newOrder.id,
+        buyerId: req.currentUser.id,
+        freelancerId: gig.sellerId,
+        revenueSource: "buyer_service_fee",
+        subtotalMicroPi: fee.subtotalMicroPi,
+        feeBps: fee.feeBps,
+        feeMicroPi: fee.feeMicroPi,
+        totalMicroPi: fee.totalMicroPi,
+        subtotalPi: fee.subtotalPi,
+        feePi: fee.feePi,
+        totalPi: fee.totalPi,
+        status: "pending",
+        metadata: { rebookedFrom: prev.id, gigId: gig.id, packageTier: tierKey }
       });
       const clonedMilestones = prevMilestones.length > 0 ? await storage.createMilestones(
         prevMilestones.map((m) => ({
@@ -1975,6 +2454,400 @@ function createApiRouter() {
         attachments: data.attachments
       });
       res.status(201).json({ message });
+    })
+  );
+  router.get(
+    "/rates/pi-usd",
+    h(async (_req, res) => {
+      const quote = await getPiUsdRate({
+        fallbackRate: process.env.PI_USD_RATE,
+        disableLiveFetch: process.env.NODE_ENV === "test"
+      });
+      res.json(quote);
+    })
+  );
+  const handlePlatformRevenue = h(async (_req, res) => {
+    const entries = await storage.listLedgerEntries(200);
+    const collected = entries.filter((e) => e.status === "collected");
+    const pending = entries.filter((e) => e.status === "pending");
+    const sources = ["buyer_service_fee", "gig_boost", "pro_subscription", "bid_boost"];
+    const bySource = Object.fromEntries(
+      sources.map((src) => {
+        const rows = collected.filter((e) => e.revenueSource === src);
+        return [
+          src,
+          {
+            revenuePi: sumMicroPiToPi(rows.map((r) => r.feeMicroPi)),
+            gmvPi: sumMicroPiToPi(rows.map((r) => r.subtotalMicroPi)),
+            count: rows.length
+          }
+        ];
+      })
+    );
+    res.json({
+      totalPlatformRevenuePi: sumMicroPiToPi(collected.map((e) => e.feeMicroPi)),
+      pendingRevenuePi: sumMicroPiToPi(pending.map((e) => e.feeMicroPi)),
+      totalGmvPi: sumMicroPiToPi(collected.map((e) => e.subtotalMicroPi)),
+      transactionCount: collected.length,
+      feeBps: getConfiguredFeeBps(process.env.PLATFORM_FEE_BPS),
+      freelancerCommissionBps: 0,
+      bySource,
+      recentEntries: entries.slice(0, 50)
+    });
+  });
+  router.get("/platform/revenue", requireAuth, handlePlatformRevenue);
+  router.get("/admin/revenue", requireAuth, handlePlatformRevenue);
+  router.post(
+    "/orders/:id/deliverables",
+    requireAuth,
+    h(async (req, res) => {
+      const order = await loadOrderForParty(req, res, "seller");
+      if (!order) return;
+      const schema = z2.object({
+        filename: z2.string().min(1).max(180),
+        mimeType: z2.string().min(1).max(120).default("application/octet-stream"),
+        data: z2.string().min(1).max(5e5)
+      });
+      const input = schema.parse(req.body);
+      const { previewUrl, watermarkText } = generateWatermarkedPreview({
+        filename: input.filename,
+        mimeType: input.mimeType,
+        originalData: input.data,
+        orderId: order.id
+      });
+      const row = await storage.createDeliverable({
+        orderId: order.id,
+        sellerId: req.currentUser.id,
+        filename: input.filename,
+        mimeType: input.mimeType,
+        sizeBytes: Buffer.byteLength(input.data, "utf8"),
+        previewWatermarkedUrl: previewUrl,
+        originalFileData: input.data,
+        watermarkText,
+        unlockedAt: order.status === "completed" ? /* @__PURE__ */ new Date() : null
+      });
+      res.status(201).json({
+        deliverable: {
+          id: row.id,
+          orderId: row.orderId,
+          filename: row.filename,
+          mimeType: row.mimeType,
+          sizeBytes: row.sizeBytes,
+          previewWatermarkedUrl: row.previewWatermarkedUrl,
+          watermarkText: row.watermarkText,
+          locked: order.status !== "completed",
+          unlockedAt: row.unlockedAt,
+          createdAt: row.createdAt
+        }
+      });
+    })
+  );
+  router.get(
+    "/orders/:id/deliverables",
+    requireAuth,
+    h(async (req, res) => {
+      const order = await loadOrderForParty(req, res, "any");
+      if (!order) return;
+      const rows = await storage.listDeliverables(order.id);
+      const isUnlocked = order.status === "completed";
+      const isSeller = order.sellerId === req.currentUser.id;
+      res.json({
+        locked: !isUnlocked,
+        deliverables: rows.map((d) => ({
+          id: d.id,
+          orderId: d.orderId,
+          filename: d.filename,
+          mimeType: d.mimeType,
+          sizeBytes: d.sizeBytes,
+          previewWatermarkedUrl: d.previewWatermarkedUrl,
+          watermarkText: d.watermarkText,
+          locked: !isUnlocked,
+          canDownloadOriginal: isUnlocked || isSeller,
+          downloadUrl: isUnlocked || isSeller ? `/api/orders/${order.id}/deliverables/${d.id}/download` : null,
+          unlockedAt: d.unlockedAt,
+          createdAt: d.createdAt
+        }))
+      });
+    })
+  );
+  router.get(
+    "/orders/:id/deliverables/:deliverableId/download",
+    requireAuth,
+    h(async (req, res) => {
+      const order = await loadOrderForParty(req, res, "any");
+      if (!order) return;
+      const del = await storage.getDeliverable(String(req.params.deliverableId));
+      if (!del || del.orderId !== order.id) return res.status(404).json({ error: "Deliverable not found." });
+      const isSeller = order.sellerId === req.currentUser.id;
+      if (!isSeller && order.status !== "completed") {
+        return res.status(403).json({ error: "Deliverable is locked until order completion and escrow release." });
+      }
+      res.json({
+        id: del.id,
+        filename: del.filename,
+        mimeType: del.mimeType,
+        sizeBytes: del.sizeBytes,
+        originalFileData: del.originalFileData,
+        unlockedAt: del.unlockedAt
+      });
+    })
+  );
+  router.post(
+    "/boosts/gigs",
+    requireAuth,
+    h(async (req, res) => {
+      const schema = z2.object({
+        gigId: z2.string().min(1),
+        placement: z2.enum(["category_pin", "homepage_spotlight"]),
+        useProCredit: z2.boolean().optional().default(false),
+        durationDays: z2.number().int().min(1).max(30).optional()
+      });
+      const data = schema.parse(req.body);
+      const gig = await storage.getGig(data.gigId);
+      if (!gig) return res.status(404).json({ error: "Gig not found." });
+      if (gig.sellerId !== req.currentUser.id) {
+        return res.status(403).json({ error: "You can only boost your own gigs." });
+      }
+      const days = data.durationDays ?? GIG_BOOST_DURATION_DAYS;
+      let pricePi = GIG_BOOST_PRICES_PI[data.placement];
+      let usedCredit = false;
+      if (data.useProCredit) {
+        const sub = await storage.getActiveProSubscription(req.currentUser.id);
+        if (!sub || sub.boostCreditsRemaining < 1) {
+          return res.status(400).json({ error: "No active Verified Pioneer Pro boost credits available." });
+        }
+        await storage.decrementProBoostCredit(sub.id);
+        pricePi = 0;
+        usedCredit = true;
+      }
+      const startsAt = /* @__PURE__ */ new Date();
+      const expiresAt = new Date(startsAt.getTime() + days * 24 * 60 * 60 * 1e3);
+      const boost = await storage.createGigBoost({
+        gigId: gig.id,
+        sellerId: req.currentUser.id,
+        placement: data.placement,
+        pricePi,
+        startsAt,
+        expiresAt,
+        status: "active"
+      });
+      const micro = toMicroPi(pricePi);
+      await storage.createLedgerEntry({
+        orderId: null,
+        buyerId: req.currentUser.id,
+        freelancerId: req.currentUser.id,
+        revenueSource: "gig_boost",
+        subtotalMicroPi: micro,
+        feeBps: 1e4,
+        feeMicroPi: micro,
+        totalMicroPi: micro,
+        subtotalPi: pricePi,
+        feePi: pricePi,
+        totalPi: pricePi,
+        status: "collected",
+        metadata: { gigId: gig.id, boostId: boost.id, placement: data.placement, usedCredit }
+      });
+      res.status(201).json({ boost, usedCredit });
+    })
+  );
+  router.get(
+    "/boosts/gigs/me",
+    requireAuth,
+    h(async (req, res) => {
+      const boosts = await storage.listSellerGigBoosts(req.currentUser.id);
+      res.json({ boosts });
+    })
+  );
+  router.post(
+    "/boosts/gigs/:boostId/impression",
+    h(async (req, res) => {
+      const updated = await storage.incrementBoostMetric(String(req.params.boostId), "impressions");
+      if (!updated) return res.status(404).json({ error: "Boost not found." });
+      res.json({ boost: updated });
+    })
+  );
+  router.post(
+    "/boosts/gigs/:boostId/click",
+    h(async (req, res) => {
+      const updated = await storage.incrementBoostMetric(String(req.params.boostId), "clicks");
+      if (!updated) return res.status(404).json({ error: "Boost not found." });
+      res.json({ boost: updated });
+    })
+  );
+  router.get(
+    "/subscriptions/pro/me",
+    requireAuth,
+    h(async (req, res) => {
+      const subscription = await storage.getActiveProSubscription(req.currentUser.id);
+      res.json({
+        active: Boolean(subscription),
+        subscription,
+        planPricePi: PRO_SUBSCRIPTION_PRICE_PI,
+        includedBoostCredits: PRO_SUBSCRIPTION_INCLUDED_BOOST_CREDITS
+      });
+    })
+  );
+  router.post(
+    "/subscriptions/pro",
+    requireAuth,
+    h(async (req, res) => {
+      const startsAt = /* @__PURE__ */ new Date();
+      const expiresAt = new Date(startsAt.getTime() + PRO_SUBSCRIPTION_DURATION_DAYS * 24 * 60 * 60 * 1e3);
+      const subscription = await storage.createProSubscription({
+        userId: req.currentUser.id,
+        plan: "verified_pioneer_pro",
+        pricePi: PRO_SUBSCRIPTION_PRICE_PI,
+        boostCreditsRemaining: PRO_SUBSCRIPTION_INCLUDED_BOOST_CREDITS,
+        startsAt,
+        expiresAt,
+        status: "active"
+      });
+      const micro = toMicroPi(PRO_SUBSCRIPTION_PRICE_PI);
+      await storage.createLedgerEntry({
+        orderId: null,
+        buyerId: req.currentUser.id,
+        freelancerId: req.currentUser.id,
+        revenueSource: "pro_subscription",
+        subtotalMicroPi: micro,
+        feeBps: 1e4,
+        feeMicroPi: micro,
+        totalMicroPi: micro,
+        subtotalPi: PRO_SUBSCRIPTION_PRICE_PI,
+        feePi: PRO_SUBSCRIPTION_PRICE_PI,
+        totalPi: PRO_SUBSCRIPTION_PRICE_PI,
+        status: "collected",
+        metadata: { subscriptionId: subscription.id, plan: "verified_pioneer_pro" }
+      });
+      res.status(201).json({ subscription });
+    })
+  );
+  router.get(
+    "/briefs",
+    h(async (_req, res) => {
+      const briefs = await storage.listJobBriefs();
+      const enriched = await Promise.all(
+        briefs.map(async (b) => {
+          const [buyer, proposals] = await Promise.all([
+            storage.getUser(b.buyerId),
+            storage.listBriefProposals(b.id)
+          ]);
+          return {
+            ...b,
+            buyer: buyer ? publicUser(buyer) : void 0,
+            proposalCount: proposals.length
+          };
+        })
+      );
+      res.json({ briefs: enriched });
+    })
+  );
+  router.post(
+    "/briefs",
+    requireAuth,
+    h(async (req, res) => {
+      const schema = z2.object({
+        title: z2.string().min(5).max(160),
+        description: z2.string().min(10).max(2e3),
+        category: z2.string().min(2).max(40).default("development"),
+        budgetPi: z2.number().positive(),
+        budgetUsd: z2.number().positive().optional()
+      });
+      const data = schema.parse(req.body);
+      const brief = await storage.createJobBrief({
+        buyerId: req.currentUser.id,
+        title: data.title.trim(),
+        description: data.description.trim(),
+        category: data.category,
+        budgetPi: data.budgetPi,
+        budgetUsd: data.budgetUsd ?? null
+      });
+      res.status(201).json({ brief });
+    })
+  );
+  router.get(
+    "/briefs/:id",
+    h(async (req, res) => {
+      const brief = await storage.getJobBrief(String(req.params.id));
+      if (!brief) return res.status(404).json({ error: "Job brief not found." });
+      const [buyer, proposals] = await Promise.all([
+        storage.getUser(brief.buyerId),
+        storage.listBriefProposals(brief.id)
+      ]);
+      const enrichedProposals = await Promise.all(
+        proposals.map(async (p) => {
+          const fl = await storage.getUser(p.freelancerId);
+          return { ...p, freelancer: fl ? publicUser(fl) : void 0 };
+        })
+      );
+      res.json({ brief: { ...brief, buyer: buyer ? publicUser(buyer) : void 0 }, proposals: enrichedProposals });
+    })
+  );
+  router.post(
+    "/briefs/:id/proposals",
+    requireAuth,
+    h(async (req, res) => {
+      const brief = await storage.getJobBrief(String(req.params.id));
+      if (!brief) return res.status(404).json({ error: "Job brief not found." });
+      if (brief.buyerId === req.currentUser.id) {
+        return res.status(400).json({ error: "You cannot submit a proposal on your own job brief." });
+      }
+      const schema = z2.object({
+        coverLetter: z2.string().min(10).max(2e3),
+        bidPi: z2.number().positive(),
+        deliveryDays: z2.number().int().positive().default(5)
+      });
+      const data = schema.parse(req.body);
+      const proposal = await storage.createBriefProposal({
+        briefId: brief.id,
+        freelancerId: req.currentUser.id,
+        coverLetter: data.coverLetter.trim(),
+        bidPi: data.bidPi,
+        deliveryDays: data.deliveryDays
+      });
+      res.status(201).json({ proposal });
+    })
+  );
+  router.post(
+    "/briefs/:id/proposals/:proposalId/boost",
+    requireAuth,
+    h(async (req, res) => {
+      const proposal = await storage.getBriefProposal(String(req.params.proposalId));
+      if (!proposal || proposal.briefId !== String(req.params.id)) {
+        return res.status(404).json({ error: "Proposal not found." });
+      }
+      if (proposal.freelancerId !== req.currentUser.id) {
+        return res.status(403).json({ error: "You can only boost your own proposal." });
+      }
+      const useProCredit = Boolean(req.body?.useProCredit);
+      let pricePi = BID_BOOST_PRICE_PI;
+      let usedCredit = false;
+      if (useProCredit) {
+        const sub = await storage.getActiveProSubscription(req.currentUser.id);
+        if (!sub || sub.boostCreditsRemaining < 1) {
+          return res.status(400).json({ error: "No active Pro boost credits available." });
+        }
+        await storage.decrementProBoostCredit(sub.id);
+        pricePi = 0;
+        usedCredit = true;
+      }
+      const updated = await storage.markProposalFeatured(proposal.id);
+      const micro = toMicroPi(pricePi);
+      await storage.createLedgerEntry({
+        orderId: null,
+        buyerId: req.currentUser.id,
+        freelancerId: req.currentUser.id,
+        revenueSource: "bid_boost",
+        subtotalMicroPi: micro,
+        feeBps: 1e4,
+        feeMicroPi: micro,
+        totalMicroPi: micro,
+        subtotalPi: pricePi,
+        feePi: pricePi,
+        totalPi: pricePi,
+        status: "collected",
+        metadata: { briefId: proposal.briefId, proposalId: proposal.id, usedCredit }
+      });
+      res.json({ proposal: updated, pricePi, usedCredit });
     })
   );
   router.use((req, res) => {

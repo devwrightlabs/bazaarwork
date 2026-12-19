@@ -19,6 +19,7 @@ const levelColors: Record<string, string> = {
 
 export default function GigCard({ gig, isSaved = false, onToggleSave }: Props) {
   const fromPrice = gig.packages.basic.price
+  const fromPriceUsd = gig.pricingMode === 'usd_pegged' ? gig.packages.basic.priceUsd : undefined
 
   const handleBookmark = (e: React.MouseEvent) => {
     e.preventDefault()
@@ -39,6 +40,11 @@ export default function GigCard({ gig, isSaved = false, onToggleSave }: Props) {
             onMouseLeave={(e) => (e.currentTarget.style.transform = 'scale(1)')}
           />
           <div style={{ position: 'absolute', top: 10, left: 10, display: 'flex', gap: 6, flexWrap: 'wrap', maxWidth: '75%' }}>
+            {gig.isSponsored && (
+              <span className="badge" style={{ background: 'rgba(124,58,237,0.9)', color: '#fff', border: '1px solid rgba(196,181,253,0.55)', fontSize: 11, fontWeight: 700 }}>
+                Sponsored
+              </span>
+            )}
             {gig.featured && (
               <span className="badge badge-gold">Featured</span>
             )}
@@ -158,6 +164,7 @@ export default function GigCard({ gig, isSaved = false, onToggleSave }: Props) {
           <div style={{ textAlign: 'right' }}>
             <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>From </span>
             <span style={{ fontSize: 16, fontWeight: 700, color: 'var(--primary-light)' }}>
+              {fromPriceUsd ? <span style={{ fontSize: 12, color: 'var(--text-secondary)', marginRight: 5 }}>${fromPriceUsd.toFixed(0)} ·</span> : null}
               <span className="pi-symbol">π</span> {fromPrice}
             </span>
           </div>

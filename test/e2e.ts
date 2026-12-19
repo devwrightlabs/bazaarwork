@@ -701,6 +701,173 @@ console.log('\n[p] Eight Marketplace Features & Pi Auth Timeout')
   assert('Hanging Pi.authenticate rejects on timeout with Pi Browser guidance', timeoutErrMsg === PI_BROWSER_REQUIRED_MSG, timeoutErrMsg)
 }
 
+
+// ── q) Monetization & Anti-Leakage Suite (4 BUILD NOW Features) ─────────────
+console.log('\n[q] Monetization & Anti-Leakage Suite (4 BUILD NOW Features)')
+{
+  const { setTestPiUsdRate } = await import('../shared/piPrice')
+  const { gigBoosts } = await import('../shared/schema')
+
+  // Feature 3: Live Pi/USD Rate Service + USD-Pegged Gig Package with 15-min Conversion Lock
+  setTestPiUsdRate(0.26)
+  const rateRes = await request(app).get('/api/rates/pi-usd')
+  assertStatus('GET /api/rates/pi-usd → 200', rateRes, 200)
+  assert('Rate endpoint returns locked test rate 0.26 USD/Pi and 15m lock window', rateRes.body?.piUsdRate === 0.26 && rateRes.body?.lockWindowMinutes === 15)
+
+  const usdGigRes = await agentSam.post('/api/gigs').send({
+    title: 'USD-Pegged Pi Smart Contract & Wallet UX Audit',
+    description: 'Comprehensive security and UX review priced in USD with live 15-minute Pi checkout rate lock.',
+    category: 'development',
+    pricingMode: 'usd_pegged',
+    image: 'https://images.unsplash.com/photo-1558494949-ef010cbdcc31?w=600&q=80',
+    tags: ['Audit', 'USD-Pegged'],
+    deliveryDays: 4,
+    packages: {
+      basic: { name: 'Basic', description: 'USD starter audit', price: 150, priceUsd: 39, deliveryDays: 3, revisions: 1, features: ['Security checklist'] },
+      standard: { name: 'Standard', description: 'Full audit', price: 300, priceUsd: 78, deliveryDays: 5, revisions: 2, features: ['Full audit', 'Fix verification'] },
+      pro: { name: 'Pro', description: 'Enterprise audit', price: 500, priceUsd: 130, deliveryDays: 7, revisions: 4, features: ['Full audit', 'Live review'] },
+    },
+  })
+  assertStatus('POST /api/gigs (usd_pegged) → 201', usdGigRes, 201)
+  const usdGigId = usdGigRes.body.gig.id as string
+
+  // Feature 1 + 3: Order on USD-pegged gig ($39 @ $0.26/Pi = 150 Pi subtotal + 5% buyer fee = 7.5 Pi, total = 157.5 Pi, 0% freelancer fee)
+  const usdOrdRes = await agent.post('/api/orders').send({
+    gigId: usdGigId,
+    packageTier: 'basic',
+    requirements: 'Audit our Pi escrow contract with watermarked report preview.',
+  })
+  assertStatus('POST /api/orders (usd_pegged + 5% buyer fee) → 201', usdOrdRes, 201)
+  const uo = usdOrdRes.body.order
+  assert('USD-pegged order locks 150 Pi subtotal at $0.26/Pi with 15-min expiry', uo.subtotalPi === 150 && uo.subtotalUsd === 39 && uo.lockedPiUsdRate === 0.26 && Boolean(uo.rateLockExpiresAt))
+  assert('5% buyer service fee is exact (7.5 Pi) and totalPi is 157.5 Pi', uo.feeBps === 500 && uo.platformFeePi === 7.5 && uo.totalPi === 157.5)
+  assert('Freelancer receives 100% of subtotalPi (amountPi === 150, 0% seller commission)', uo.amountPi === 150)
+
+  // Fund order -> buyer_service_fee ledger entry becomes collected
+  const fundUsd = await agent.post(`/api/orders/${uo.id}/fund`).send({})
+  assertStatus('Fund USD-pegged order → 200', fundUsd, 200)
+
+  // Feature 2: Watermarked Preview Deliverable Locker
+  const secretPayload = 'CONFIDENTIAL_AUDIT_REPORT_FINAL_UNWATERMARKED_SOURCE_999'
+  const upDel = await agentSam.post(`/api/orders/${uo.id}/deliverables`).send({
+    filename: 'pi-escrow-audit-final.txt',
+    mimeType: 'text/plain',
+    data: secretPayload,
+  })
+  assertStatus('POST /api/orders/:id/deliverables (seller uploads) → 201', upDel, 201)
+  const delId = upDel.body.deliverable.id as string
+  assert('Uploaded deliverable is locked and has watermarked preview URL', upDel.body.deliverable.locked === true && String(upDel.body.deliverable.previewWatermarkedUrl).startsWith('data:text/plain'))
+
+  const listDelBefore = await agent.get(`/api/orders/${uo.id}/deliverables`)
+  assertStatus('GET /api/orders/:id/deliverables (buyer before completion) → 200', listDelBefore, 200)
+  assert('Buyer sees locked=true and downloadUrl=null before completion', listDelBefore.body.locked === true && listDelBefore.body.deliverables[0].downloadUrl === null)
+
+  const dlBlocked = await agent.get(`/api/orders/${uo.id}/deliverables/${delId}/download`)
+  assertStatus('Buyer original download BEFORE completion returns HTTP 403', dlBlocked, 403)
+
+  // Seller delivers, buyer completes -> deliverable unlocks!
+  await agentSam.post(`/api/orders/${uo.id}/deliver`).send({ deliveryNote: 'Final audit uploaded to locker.' })
+  const compUsd = await agent.post(`/api/orders/${uo.id}/complete`).send({})
+  assertStatus('Buyer completes order → 200', compUsd, 200)
+
+  const dlUnlocked = await agent.get(`/api/orders/${uo.id}/deliverables/${delId}/download`)
+  assertStatus('Buyer original download AFTER completion returns HTTP 200', dlUnlocked, 200)
+  assert('Unlocked download returns exact original unwatermarked payload', dlUnlocked.body.originalFileData === secretPayload)
+
+  // Feature 4: Seller-Side Advertising & Visibility Suite (Paid in Pi, 0% Seller Commission)
+  // 4a. Paid Gig Boosts (38 Pi Category Pin & 95 Pi Homepage Spotlight) + Impressions/Clicks + Auto-Expiry
+  const boostCat = await agentSam.post('/api/boosts/gigs').send({ gigId: usdGigId, placement: 'category_pin' })
+  assertStatus('POST /api/boosts/gigs (38 Pi category_pin) → 201', boostCat, 201)
+  assert('Category pin price is exact 38 Pi', boostCat.body.boost.pricePi === 38)
+  const boostCatId = boostCat.body.boost.id as string
+
+  const boostSpot = await agentSam.post('/api/boosts/gigs').send({ gigId: usdGigId, placement: 'homepage_spotlight' })
+  assertStatus('POST /api/boosts/gigs (95 Pi homepage_spotlight) → 201', boostSpot, 201)
+  assert('Homepage spotlight price is exact 95 Pi', boostSpot.body.boost.pricePi === 95)
+  const boostSpotId = boostSpot.body.boost.id as string
+
+  await request(app).post(`/api/boosts/gigs/${boostSpotId}/impression`).send({})
+  await request(app).post(`/api/boosts/gigs/${boostSpotId}/impression`).send({})
+  const clickRes = await request(app).post(`/api/boosts/gigs/${boostSpotId}/click`).send({})
+  assertStatus('POST /api/boosts/gigs/:id/click → 200', clickRes, 200)
+  assert('Boost tracks 2 impressions and 1 click', clickRes.body.boost.impressions === 2 && clickRes.body.boost.clicks === 1)
+
+  const gigsBoosted = await request(app).get('/api/gigs')
+  assertStatus('GET /api/gigs with active boosts → 200', gigsBoosted, 200)
+  assert('Boosted gig is sorted first with isSponsored=true & homepage_spotlight', gigsBoosted.body[0]?.id === usdGigId && gigsBoosted.body[0]?.isSponsored === true && gigsBoosted.body[0]?.sponsoredPlacement === 'homepage_spotlight')
+
+  // Expire both boosts in DB -> verify auto-expiry removes Sponsored flag from GET /api/gigs
+  const past = new Date(Date.now() - 60_000)
+  await db.update(gigBoosts).set({ expiresAt: past }).where(eq(gigBoosts.id, boostCatId))
+  await db.update(gigBoosts).set({ expiresAt: past }).where(eq(gigBoosts.id, boostSpotId))
+  const gigsExpired = await request(app).get('/api/gigs')
+  const usdGigAfterExpiry = (gigsExpired.body as Array<{ id: string; isSponsored: boolean }>).find((g) => g.id === usdGigId)
+  assert('Expired boosts are automatically excluded (isSponsored=false)', usdGigAfterExpiry?.isSponsored === false)
+
+  // 4b. Verified Pioneer Pro Subscription (190 Pi/mo + 2 boost credits + credit redemption)
+  const proSubRes = await agentSam.post('/api/subscriptions/pro').send({})
+  assertStatus('POST /api/subscriptions/pro (190 Pi/mo) → 201', proSubRes, 201)
+  assert('Pro subscription grants 2 included boost credits at 190 Pi', proSubRes.body.subscription.pricePi === 190 && proSubRes.body.subscription.boostCreditsRemaining === 2)
+
+  const creditBoost = await agentSam.post('/api/boosts/gigs').send({ gigId: usdGigId, placement: 'category_pin', useProCredit: true })
+  assertStatus('POST /api/boosts/gigs redeeming 1 Pro boost credit → 201', creditBoost, 201)
+  assert('Redeemed credit boost costs 0 Pi and decrements remaining credits to 1', creditBoost.body.usedCredit === true && creditBoost.body.boost.pricePi === 0)
+  const proCheck = await agentSam.get('/api/subscriptions/pro/me')
+  assert('GET /api/subscriptions/pro/me shows 1 credit remaining', proCheck.body.active === true && proCheck.body.subscription.boostCreditsRemaining === 1)
+
+  // 4c. Job Briefs & Featured Proposal Bid Boost (15 Pi, pinned to top)
+  const briefRes = await agent.post('/api/briefs').send({
+    title: 'Build Pi Network Marketplace Analytics Widget',
+    description: 'Looking for a Pi developer to build a real-time analytics widget with clean dark UI.',
+    category: 'development',
+    budgetPi: 120,
+    budgetUsd: 31.2,
+  })
+  assertStatus('POST /api/briefs → 201', briefRes, 201)
+  const briefId = briefRes.body.brief.id as string
+
+  const prop1 = await agentSam.post(`/api/briefs/${briefId}/proposals`).send({
+    coverLetter: 'First standard proposal without boost.',
+    bidPi: 110,
+    deliveryDays: 5,
+  })
+  const prop2 = await agentSam.post(`/api/briefs/${briefId}/proposals`).send({
+    coverLetter: 'Second proposal that will be boosted to the top as Featured.',
+    bidPi: 115,
+    deliveryDays: 4,
+  })
+  assertStatus('POST /api/briefs/:id/proposals (1) → 201', prop1, 201)
+  assertStatus('POST /api/briefs/:id/proposals (2) → 201', prop2, 201)
+  const prop2Id = prop2.body.proposal.id as string
+
+  const bidBoostRes = await agentSam.post(`/api/briefs/${briefId}/proposals/${prop2Id}/boost`).send({})
+  assertStatus('POST /api/briefs/:id/proposals/:id/boost (15 Pi) → 200', bidBoostRes, 200)
+  assert('Boosted proposal is marked featured=true at 15 Pi', bidBoostRes.body.proposal.featured === true && bidBoostRes.body.pricePi === 15)
+
+  const briefDetail = await request(app).get(`/api/briefs/${briefId}`)
+  assertStatus('GET /api/briefs/:id → 200', briefDetail, 200)
+  assert('Featured boosted proposal is sorted to index 0 of job brief', briefDetail.body.proposals[0]?.id === prop2Id && briefDetail.body.proposals[0]?.featured === true)
+
+  // Feature 1 & 4: Unified Platform Revenue Ledger across ALL 4 revenue sources
+  const revRes = await agentSam.get('/api/platform/revenue')
+  assertStatus('GET /api/platform/revenue → 200', revRes, 200)
+  const rev = revRes.body
+  assert('Revenue ledger enforces 0% freelancer commission', rev.freelancerCommissionBps === 0 && rev.feeBps === 500)
+  assert('buyer_service_fee bucket collected > 0 Pi', rev.bySource.buyer_service_fee.revenuePi >= 7.5 && rev.bySource.buyer_service_fee.count >= 1)
+  assert('gig_boost bucket collected exact 133 Pi (38 + 95 + 0 credit)', rev.bySource.gig_boost.revenuePi === 133)
+  assert('pro_subscription bucket collected exact 190 Pi', rev.bySource.pro_subscription.revenuePi === 190)
+  assert('bid_boost bucket collected exact 15 Pi', rev.bySource.bid_boost.revenuePi === 15)
+  const expectedSum = Number((
+    rev.bySource.buyer_service_fee.revenuePi +
+    rev.bySource.gig_boost.revenuePi +
+    rev.bySource.pro_subscription.revenuePi +
+    rev.bySource.bid_boost.revenuePi
+  ).toFixed(6))
+  assert('totalPlatformRevenuePi equals exact sum of all 4 revenue_source buckets', rev.totalPlatformRevenuePi === expectedSum, `got ${rev.totalPlatformRevenuePi} vs ${expectedSum}`)
+
+  setTestPiUsdRate(null)
+}
+
 // ── Summary ──────────────────────────────────────────────────────────────────
 console.log(`\n${'─'.repeat(50)}`)
 console.log(`Results: ${passed} passed, ${failed} failed`)

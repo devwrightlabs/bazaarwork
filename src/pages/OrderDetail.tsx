@@ -1,12 +1,12 @@
 import { useEffect, useState, useCallback } from 'react'
 import { useParams, Link, useNavigate } from 'react-router-dom'
-import { Clock, CheckCircle, Star, AlertTriangle, ArrowLeft, Lock, RotateCcw, Layers, RefreshCw, Send } from 'lucide-react'
+import { Clock, CheckCircle, Star, AlertTriangle, ArrowLeft, Lock, RotateCcw, Layers, RefreshCw, Send, Upload, Download, Eye, ShieldCheck } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
 import { api, ApiError } from '../lib/api'
 import { fundEscrowPayment } from '../lib/pi'
 import { statusColors, statusLabels, formatDate } from '../lib/orderStatus'
 import { getBuyerProtectionStatus } from '../../shared/buyerProtection'
-import type { Order } from '../types'
+import type { Order, OrderDeliverable } from '../types'
 
 const TIMELINE: { key: string; label: string }[] = [
   { key: 'created', label: 'Created' },
@@ -45,12 +45,21 @@ export default function OrderDetail() {
   const [reviewRating, setReviewRating] = useState(5)
   const [reviewComment, setReviewComment] = useState('')
   const [reviewed, setReviewed] = useState(false)
+  const [deliverables, setDeliverables] = useState<OrderDeliverable[]>([])
+  const [delivFileName, setDelivFileName] = useState('')
+  const [delivMime, setDelivMime] = useState('text/plain')
+  const [delivData, setDelivData] = useState('')
+  const [delivMsg, setDelivMsg] = useState('')
 
   const load = useCallback(async () => {
     if (!id) return
     try {
-      const res = await api.order(id)
+      const [res, delRes] = await Promise.all([
+        api.order(id),
+        api.deliverables(id).catch(() => ({ locked: true, deliverables: [] as OrderDeliverable[] })),
+      ])
       setOrder(res.order)
+      setDeliverables(delRes.deliverables)
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Could not load order')
     } finally {
@@ -176,6 +185,29 @@ export default function OrderDetail() {
     }
   }
 
+  const handleUploadDeliverable = async () => {
+    if (!delivFileName.trim() || !delivData.trim()) return
+    await run(async () => {
+      await api.uploadDeliverable(order.id, { filename: delivFileName.trim(), mimeType: delivMime, data: delivData })
+      setDelivFileName('')
+      setDelivData('')
+      setDelivMsg('Deliverable added to Watermarked Locker!')
+    })
+  }
+  const handleDownloadDeliverable = async (d: OrderDeliverable) => {
+    try {
+      const res = await api.downloadDeliverable(order.id, d.id)
+      const blob = new Blob([res.originalFileData], { type: res.mimeType || 'application/octet-stream' })
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = res.filename
+      a.click()
+      URL.revokeObjectURL(url)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Download is locked until escrow release.')
+    }
+  }
   const handleRefund = () => run(() => api.refundOrder(order.id, disputeReason.trim() || undefined))
   const protection = order.buyerProtection ?? getBuyerProtectionStatus(order)
   const handleReview = () =>
@@ -333,6 +365,67 @@ export default function OrderDetail() {
         </div>
       )}
 
+      {/* Feature 2: Watermarked Preview Deliverable Locker */}
+      <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 'var(--radius-lg)', padding: 20, marginBottom: 24 }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12, flexWrap: 'wrap', gap: 8 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <ShieldCheck size={17} color="var(--accent)" />
+            <h2 style={{ fontSize: 16 }}>Watermarked Preview Deliverable Locker</h2>
+          </div>
+          <span className="badge" style={{ fontSize: 11, background: order.status === 'completed' ? 'rgba(34,197,94,0.15)' : 'rgba(245,158,11,0.15)', color: order.status === 'completed' ? 'var(--success)' : 'var(--accent)' }}>
+            {order.status === 'completed' ? 'Originals Unlocked' : 'Originals Locked Until Escrow Release'}
+          </span>
+        </div>
+        {isSeller && !['cancelled', 'refunded'].includes(order.status) && (
+          <div style={{ display: 'grid', gap: 8, marginBottom: 14, padding: 12, borderRadius: 10, background: 'var(--bg-surface)', border: '1px solid var(--border)' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 160px', gap: 8 }}>
+              <input className="input" placeholder="Filename (e.g. wallet-design.png or report.md)" value={delivFileName} onChange={(e) => setDelivFileName(e.target.value)} />
+              <select className="input" value={delivMime} onChange={(e) => setDelivMime(e.target.value)}>
+                <option value="text/plain">Text / Code</option>
+                <option value="image/png">Image (PNG)</option>
+                <option value="application/pdf">Document (PDF)</option>
+              </select>
+            </div>
+            <textarea rows={2} style={textareaStyle} placeholder="Paste file content or base64 data URL..." value={delivData} onChange={(e) => setDelivData(e.target.value)} />
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+              <button type="button" className="btn btn-primary" style={{ padding: '7px 14px', fontSize: 13 }} onClick={handleUploadDeliverable} disabled={busy || !delivFileName.trim() || !delivData.trim()}>
+                <Upload size={13} /> Upload to Watermarked Locker
+              </button>
+              {delivMsg && <span style={{ fontSize: 12, color: 'var(--success)' }}>{delivMsg}</span>}
+            </div>
+          </div>
+        )}
+        {deliverables.length === 0 ? (
+          <p style={{ fontSize: 13, color: 'var(--text-muted)' }}>No deliverable files uploaded to the locker yet.</p>
+        ) : (
+          <div style={{ display: 'grid', gap: 10 }}>
+            {deliverables.map((d) => (
+              <div key={d.id} style={{ padding: 12, borderRadius: 10, background: 'var(--bg-surface)', border: '1px solid var(--border)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+                <div>
+                  <div style={{ fontSize: 14, fontWeight: 600 }}>{d.filename}</div>
+                  <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>{d.mimeType} · {Math.max(1, Math.round(d.sizeBytes / 1024))} KB · {d.locked ? 'Watermarked Preview Only' : 'Original Unlocked'}</div>
+                </div>
+                <div style={{ display: 'flex', gap: 8 }}>
+                  <a href={d.previewWatermarkedUrl} target="_blank" rel="noopener noreferrer" className="btn btn-outline" style={{ padding: '6px 10px', fontSize: 12, textDecoration: 'none' }}>
+                    <Eye size={13} /> Watermarked Preview
+                  </a>
+                  <button
+                    type="button"
+                    className="btn btn-accent"
+                    style={{ padding: '6px 10px', fontSize: 12, opacity: d.canDownloadOriginal ? 1 : 0.5 }}
+                    onClick={() => handleDownloadDeliverable(d)}
+                    disabled={!d.canDownloadOriginal}
+                    title={d.canDownloadOriginal ? 'Download unwatermarked original' : 'Unlocks once order is completed'}
+                  >
+                    <Download size={13} /> {d.canDownloadOriginal ? 'Download Original' : 'Locked'}
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 20 }}>
         {/* Left column: details & escrow */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
@@ -363,11 +456,28 @@ export default function OrderDetail() {
               <Lock size={15} color="var(--primary-light)" />
               <h3 style={{ fontSize: 15 }}>Pi Escrow Summary</h3>
             </div>
-            <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 10 }}>
-              <span style={{ color: 'var(--text-muted)', fontSize: 13 }}>Total</span>
-              <span style={{ fontSize: 18, fontWeight: 700, color: 'var(--primary-light)' }}>
-                <span className="pi-symbol">π</span> {order.amountPi}
-              </span>
+            <div style={{ display: 'grid', gap: 6, marginBottom: 12, fontSize: 13 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                <span style={{ color: 'var(--text-muted)' }}>Gig Subtotal</span>
+                <span>{order.subtotalPi ?? order.amountPi} π</span>
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                <span style={{ color: 'var(--text-muted)' }}>Platform Service Fee ({((order.feeBps ?? 500) / 100).toFixed(1)}%)</span>
+                <span>+{order.platformFeePi ?? 0} π</span>
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', color: 'var(--success)' }}>
+                <span>Freelancer Payout (0% fee)</span>
+                <span>{order.subtotalPi ?? order.amountPi} π</span>
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', paddingTop: 6, borderTop: '1px solid var(--border)', fontWeight: 700 }}>
+                <span>Total Escrow Due</span>
+                <span style={{ fontSize: 17, color: 'var(--primary-light)' }}><span className="pi-symbol">π</span> {order.totalPi ?? order.amountPi}</span>
+              </div>
+              {order.subtotalUsd && order.lockedPiUsdRate && (
+                <div style={{ fontSize: 11, color: 'var(--accent)', marginTop: 2 }}>
+                  USD-Pegged: ${order.subtotalUsd.toFixed(2)} USD locked at ${order.lockedPiUsdRate.toFixed(4)}/π
+                </div>
+              )}
             </div>
             <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 10 }}>
               <span style={{ color: 'var(--text-muted)', fontSize: 13 }}>Status</span>

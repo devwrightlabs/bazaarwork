@@ -5,7 +5,9 @@ import ShareGigModal from '../components/ShareGigModal'
 import InquiryChatDrawer from '../components/InquiryChatDrawer'
 import { api, ApiError } from '../lib/api'
 import { useAuth } from '../context/AuthContext'
-import type { Gig, GigReview } from '../types'
+import type { Gig, GigReview, PiUsdRateQuote } from '../types'
+import { calculateBuyerFee } from '../../shared/fees'
+import { usdToLockedPi } from '../../shared/piPrice'
 
 type Tier = 'basic' | 'standard' | 'pro'
 type MilestonePreset = 'single' | 'two' | 'three'
@@ -34,6 +36,7 @@ export default function GigDetail() {
   const [showShareModal, setShowShareModal] = useState(false)
   const [showInquiryDrawer, setShowInquiryDrawer] = useState(false)
   const [milestonePreset, setMilestonePreset] = useState<MilestonePreset>('single')
+  const [rateQuote, setRateQuote] = useState<PiUsdRateQuote | null>(null)
 
   useEffect(() => {
     if (tierParam === 'basic' || tierParam === 'standard' || tierParam === 'pro') {
@@ -47,6 +50,7 @@ export default function GigDetail() {
     if (!id) return
     setLoading(true)
     api.gig(id).then(setGig).catch(() => setGig(null)).finally(() => setLoading(false))
+    api.piUsdRate().then(setRateQuote).catch(() => {})
   }, [id])
 
   useEffect(() => {
@@ -70,6 +74,9 @@ export default function GigDetail() {
   }
 
   const pkg = gig.packages[selectedPackage] ?? gig.packages.premium ?? gig.packages.basic
+  const isUsdPegged = gig.pricingMode === 'usd_pegged' && typeof pkg.priceUsd === 'number' && pkg.priceUsd > 0
+  const effectiveSubtotalPi = isUsdPegged && rateQuote ? usdToLockedPi(pkg.priceUsd!, rateQuote.piUsdRate) : pkg.price
+  const feeBreakdown = calculateBuyerFee(effectiveSubtotalPi)
   const isOwnGig = user?.id === gig.sellerId
 
   const selectTier = (tier: Tier) => {
@@ -384,9 +391,16 @@ export default function GigDetail() {
             <div style={{ padding: '20px' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 12 }}>
                 <h3 style={{ fontSize: 17 }}>{pkg.name}</h3>
-                <span style={{ fontSize: 22, fontWeight: 700, color: 'var(--primary-light)' }}>
-                  <span className="pi-symbol">π</span> {pkg.price}
-                </span>
+                <div style={{ textAlign: 'right' }}>
+                  <span style={{ fontSize: 22, fontWeight: 700, color: 'var(--primary-light)' }}>
+                    <span className="pi-symbol">π</span> {feeBreakdown.subtotalPi}
+                  </span>
+                  {isUsdPegged && pkg.priceUsd && (
+                    <div style={{ fontSize: 11, color: 'var(--accent)', marginTop: 2 }}>
+                      ${pkg.priceUsd.toFixed(2)} USD · Rate locked 15m
+                    </div>
+                  )}
+                </div>
               </div>
               <p style={{ color: 'var(--text-secondary)', fontSize: 13, marginBottom: 16 }}>{pkg.description}</p>
 
@@ -414,11 +428,25 @@ export default function GigDetail() {
                 <p style={{ textAlign: 'center', fontSize: 13, color: 'var(--text-muted)', padding: '12px' }}>This is your gig</p>
               ) : (
                 <button className="btn btn-primary" style={{ width: '100%', justifyContent: 'center', padding: '14px', fontSize: 15 }} onClick={startOrder}>
-                  <span className="pi-symbol">π</span> Order Now — {pkg.price} Pi
+                  <span className="pi-symbol">π</span> Order Now — {feeBreakdown.totalPi} Pi (incl. 5% fee)
                 </button>
               )}
 
-              <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: 6, marginTop: 16 }}>
+              <div style={{ marginTop: 14, padding: '10px 12px', borderRadius: 'var(--radius-sm)', background: 'var(--bg-surface)', border: '1px solid var(--border)', fontSize: 12, display: 'grid', gap: 4 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', color: 'var(--text-secondary)' }}>
+                  <span>Gig Subtotal</span><span>{feeBreakdown.subtotalPi} π</span>
+                </div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', color: 'var(--text-secondary)' }}>
+                  <span>Platform Service Fee (5%)</span><span>+{feeBreakdown.feePi} π</span>
+                </div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', color: 'var(--success)' }}>
+                  <span>Freelancer Receives (0% commission)</span><span>{feeBreakdown.freelancerPayoutPi} π</span>
+                </div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 700, borderTop: '1px solid var(--border)', paddingTop: 4, marginTop: 2 }}>
+                  <span>Total Due</span><span style={{ color: 'var(--accent)' }}>{feeBreakdown.totalPi} π</span>
+                </div>
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: 6, marginTop: 14 }}>
                 <Shield size={13} color="var(--text-muted)" />
                 <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>
                   <Link to="/terms#buyer-protection" style={{ color: 'var(--text-secondary)', textDecoration: 'underline' }}>Buyer Protection</Link> · Escrow &amp; refund guarantee

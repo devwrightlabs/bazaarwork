@@ -4,6 +4,21 @@ import { storage } from './storage'
 import { piPayments, PI_MODE } from './pi'
 import { exchangePiAccessToken, PiAuthError } from './pi/live'
 import { getBuyerProtectionStatus } from '../shared/buyerProtection'
+import {
+  calculateBuyerFee,
+  getConfiguredFeeBps,
+  toMicroPi,
+  sumMicroPiToPi,
+  GIG_BOOST_PRICES_PI,
+  GIG_BOOST_DURATION_DAYS,
+  PRO_SUBSCRIPTION_PRICE_PI,
+  PRO_SUBSCRIPTION_DURATION_DAYS,
+  PRO_SUBSCRIPTION_INCLUDED_BOOST_CREDITS,
+  BID_BOOST_PRICE_PI,
+  type RevenueSource,
+} from '../shared/fees'
+import { getPiUsdRate, usdToLockedPi, RATE_LOCK_WINDOW_MS } from '../shared/piPrice'
+import { generateWatermarkedPreview } from '../shared/watermark'
 import { normalizeGigPackages, getPackageForTier, normalizeTierKey, computeOnTimeScore, type OnTimeStats, type PortfolioItem, type InquiryAttachment } from '../shared/marketplace'
 import { attachUser, requireAuth, requireApprovedFreelancer, signSessionToken } from './auth'
 import {
@@ -231,8 +246,41 @@ export function createApiRouter(): Router {
         maxBudget: req.query.maxBudget,
         sort: req.query.sort,
       })
-      const gigs = await storage.listGigs(params)
-      res.json(gigs.map((g) => ({ ...g, seller: publicUser(g.seller) })))
+      const [gigs, activeBoosts] = await Promise.all([
+        storage.listGigs(params),
+        storage.listActiveGigBoosts(),
+      ])
+      const boostByGig = new Map<string, typeof activeBoosts[number]>()
+      for (const b of activeBoosts) {
+        const prev = boostByGig.get(b.gigId)
+        if (!prev || (b.placement === 'homepage_spotlight' && prev.placement !== 'homepage_spotlight')) {
+          boostByGig.set(b.gigId, b)
+        }
+      }
+      const sellerOnTimeMap = new Map<string, OnTimeStats>()
+      const uniqueSellers = new Map(gigs.map((g) => [g.seller.id, g.seller]))
+      await Promise.all(
+        Array.from(uniqueSellers.values()).map(async (s) => {
+          const ord = await storage.listSellerDeliveredOrders(s.id)
+          sellerOnTimeMap.set(s.id, computeOnTimeScore(ord, s.completedOrders))
+        }),
+      )
+      const mapped = gigs.map((g) => {
+        const boost = boostByGig.get(g.id)
+        return {
+          ...g,
+          packages: normalizeGigPackages(g.packages as Record<string, any>),
+          seller: publicUser(g.seller, sellerOnTimeMap.get(g.seller.id)),
+          isSponsored: Boolean(boost),
+          sponsoredPlacement: boost?.placement ?? null,
+          boostId: boost?.id ?? null,
+          boostImpressions: boost?.impressions ?? 0,
+          boostClicks: boost?.clicks ?? 0,
+        }
+      })
+      const placementRank = (p: string | null) => (p === 'homepage_spotlight' ? 2 : p === 'category_pin' ? 1 : 0)
+      mapped.sort((a, b) => placementRank(b.sponsoredPlacement) - placementRank(a.sponsoredPlacement))
+      res.json(mapped)
     }),
   )
 
@@ -265,6 +313,7 @@ export function createApiRouter(): Router {
         category: data.category,
         image: data.image,
         tags: data.tags ?? [],
+        pricingMode: data.pricingMode ?? 'pi_fixed',
         packages: normalizedPkgs as GigPackages,
         deliveryDays: data.deliveryDays ?? normalizedPkgs.basic.deliveryDays,
       })
@@ -383,13 +432,39 @@ export function createApiRouter(): Router {
         return res.status(400).json({ error: 'You cannot order your own gig.' })
       }
       const tierKey = normalizeTierKey(data.packageTier)
-      const pkg = getPackageForTier(gig.packages as Record<string, any>, tierKey)
+      const pkg = getPackageForTier(gig.packages as Record<string, any>, tierKey) as {
+        price: number
+        priceUsd?: number
+        deliveryDays: number
+        revisions: number
+      }
+      let subtotalPi = pkg.price
+      let subtotalUsd: number | null = null
+      let lockedPiUsdRate: number | null = null
+      let rateLockedAt: Date | null = null
+      let rateLockExpiresAt: Date | null = null
+
+      if (gig.pricingMode === 'usd_pegged' && typeof pkg.priceUsd === 'number' && pkg.priceUsd > 0) {
+        const quote = await getPiUsdRate({
+          fallbackRate: process.env.PI_USD_RATE,
+          disableLiveFetch: process.env.NODE_ENV === 'test',
+        })
+        lockedPiUsdRate = quote.piUsdRate
+        subtotalUsd = pkg.priceUsd
+        subtotalPi = usdToLockedPi(pkg.priceUsd, lockedPiUsdRate)
+        rateLockedAt = new Date()
+        rateLockExpiresAt = new Date(rateLockedAt.getTime() + RATE_LOCK_WINDOW_MS)
+      }
+
       if (data.milestones && data.milestones.length > 0) {
         const sum = data.milestones.reduce((acc, m) => acc + m.amountPi, 0)
-        if (Math.abs(sum - pkg.price) > 0.01) {
-          return res.status(400).json({ error: `Milestone amounts (${sum} Pi) must sum to the package price (${pkg.price} Pi).` })
+        if (Math.abs(sum - subtotalPi) > 0.01) {
+          return res.status(400).json({ error: `Milestone amounts (${sum} Pi) must sum to the package price (${subtotalPi} Pi).` })
         }
       }
+
+      const feeBps = getConfiguredFeeBps(process.env.PLATFORM_FEE_BPS)
+      const fee = calculateBuyerFee(subtotalPi, feeBps)
       const maxRevisions = pkg.revisions > 0 ? Math.min(pkg.revisions, 99) : 2
       const order = await storage.createOrder({
         gigId: gig.id,
@@ -397,7 +472,15 @@ export function createApiRouter(): Router {
         sellerId: gig.sellerId,
         packageTier: tierKey,
         title: gig.title,
-        amountPi: pkg.price,
+        amountPi: fee.subtotalPi,
+        subtotalPi: fee.subtotalPi,
+        feeBps: fee.feeBps,
+        platformFeePi: fee.feePi,
+        totalPi: fee.totalPi,
+        subtotalUsd,
+        lockedPiUsdRate,
+        rateLockedAt,
+        rateLockExpiresAt,
         deliveryDays: pkg.deliveryDays,
         requirements: data.requirements,
         maxRevisions,
@@ -406,8 +489,23 @@ export function createApiRouter(): Router {
       await storage.createEscrow({
         orderId: order.id,
         provider: PI_MODE,
-        amountPi: pkg.price,
+        amountPi: fee.totalPi,
         status: 'awaiting_funding',
+      })
+      await storage.createLedgerEntry({
+        orderId: order.id,
+        buyerId: req.currentUser!.id,
+        freelancerId: gig.sellerId,
+        revenueSource: 'buyer_service_fee',
+        subtotalMicroPi: fee.subtotalMicroPi,
+        feeBps: fee.feeBps,
+        feeMicroPi: fee.feeMicroPi,
+        totalMicroPi: fee.totalMicroPi,
+        subtotalPi: fee.subtotalPi,
+        feePi: fee.feePi,
+        totalPi: fee.totalPi,
+        status: 'pending',
+        metadata: { gigId: gig.id, packageTier: tierKey, pricingMode: gig.pricingMode, subtotalUsd, lockedPiUsdRate },
       })
       const createdMilestones =
         data.milestones && data.milestones.length > 0
@@ -481,6 +579,7 @@ export function createApiRouter(): Router {
       }
       await storage.updateEscrow(order.id, { status: 'held', fundedAt: new Date() })
       await storage.fundAllPendingMilestones(order.id)
+      await storage.updateLedgerStatusByOrder(order.id, 'collected')
       const updated = await storage.updateOrder(order.id, { status: 'in_progress', fundedAt: new Date() })
       const milestones = await storage.listMilestones(order.id)
       res.json({ order: { ...updated, milestones } })
@@ -523,6 +622,8 @@ export function createApiRouter(): Router {
         metadata: { orderId: order.id },
       })
       await storage.updateEscrow(order.id, { status: 'released', releasedAt: new Date() })
+      await storage.unlockOrderDeliverables(order.id)
+      await storage.updateLedgerStatusByOrder(order.id, 'collected')
       const updated = await storage.updateOrder(order.id, { status: 'completed', completedAt: new Date() })
       await storage.updateUser(order.sellerId, { completedOrders: (seller!.completedOrders ?? 0) + 1 })
       res.json({ order: updated })
@@ -597,6 +698,7 @@ export function createApiRouter(): Router {
         metadata: { orderId: order.id, initiator: refundInitiator },
       })
       await storage.updateEscrow(order.id, { status: 'refunded', refundedAt: new Date() })
+      await storage.updateLedgerStatusByOrder(order.id, 'refunded')
       const updated = await storage.updateOrder(order.id, {
         status: 'refunded',
         ...(reasonText && !order.disputeReason ? { disputeReason: reasonText } : {}),
@@ -704,6 +806,8 @@ export function createApiRouter(): Router {
       let updatedOrder = order
       if (allReleased) {
         await storage.updateEscrow(order.id, { status: 'released', releasedAt: now })
+        await storage.unlockOrderDeliverables(order.id)
+        await storage.updateLedgerStatusByOrder(order.id, 'collected')
         await storage.updateOrder(order.id, { status: 'completed', deliveredAt: order.deliveredAt ?? now, completedAt: now })
         await storage.updateUser(order.sellerId, { completedOrders: (seller!.completedOrders ?? 0) + 1 })
         updatedOrder = (await storage.getOrder(order.id))!
@@ -727,13 +831,18 @@ export function createApiRouter(): Router {
       const tierKey = normalizeTierKey(prev.packageTier)
       const pkg = getPackageForTier(gig.packages as Record<string, any>, tierKey)
       const prevMilestones = await storage.listMilestones(prev.id)
+      const fee = calculateBuyerFee(pkg.price, getConfiguredFeeBps(process.env.PLATFORM_FEE_BPS))
       const newOrder = await storage.createOrder({
         gigId: gig.id,
         buyerId: req.currentUser!.id,
         sellerId: gig.sellerId,
         packageTier: tierKey,
         title: gig.title,
-        amountPi: pkg.price,
+        amountPi: fee.subtotalPi,
+        subtotalPi: fee.subtotalPi,
+        feeBps: fee.feeBps,
+        platformFeePi: fee.feePi,
+        totalPi: fee.totalPi,
         deliveryDays: pkg.deliveryDays,
         requirements: prev.requirements,
         maxRevisions: prev.maxRevisions,
@@ -742,8 +851,23 @@ export function createApiRouter(): Router {
       await storage.createEscrow({
         orderId: newOrder.id,
         provider: PI_MODE,
-        amountPi: pkg.price,
+        amountPi: fee.totalPi,
         status: 'awaiting_funding',
+      })
+      await storage.createLedgerEntry({
+        orderId: newOrder.id,
+        buyerId: req.currentUser!.id,
+        freelancerId: gig.sellerId,
+        revenueSource: 'buyer_service_fee',
+        subtotalMicroPi: fee.subtotalMicroPi,
+        feeBps: fee.feeBps,
+        feeMicroPi: fee.feeMicroPi,
+        totalMicroPi: fee.totalMicroPi,
+        subtotalPi: fee.subtotalPi,
+        feePi: fee.feePi,
+        totalPi: fee.totalPi,
+        status: 'pending',
+        metadata: { rebookedFrom: prev.id, gigId: gig.id, packageTier: tierKey },
       })
       const clonedMilestones =
         prevMilestones.length > 0
@@ -891,6 +1015,423 @@ export function createApiRouter(): Router {
         attachments: data.attachments as InquiryAttachment[],
       })
       res.status(201).json({ message })
+    }),
+  )
+
+
+  // ---------- Live Pi/USD Rate Service (Feature 3) ----------
+  router.get(
+    '/rates/pi-usd',
+    h(async (_req, res) => {
+      const quote = await getPiUsdRate({
+        fallbackRate: process.env.PI_USD_RATE,
+        disableLiveFetch: process.env.NODE_ENV === 'test',
+      })
+      res.json(quote)
+    }),
+  )
+
+  // ---------- Unified Platform Revenue Ledger (Feature 1 & 4) ----------
+  const handlePlatformRevenue = h(async (_req, res) => {
+    const entries = await storage.listLedgerEntries(200)
+    const collected = entries.filter((e) => e.status === 'collected')
+    const pending = entries.filter((e) => e.status === 'pending')
+    const sources: RevenueSource[] = ['buyer_service_fee', 'gig_boost', 'pro_subscription', 'bid_boost']
+    const bySource = Object.fromEntries(
+      sources.map((src) => {
+        const rows = collected.filter((e) => e.revenueSource === src)
+        return [
+          src,
+          {
+            revenuePi: sumMicroPiToPi(rows.map((r) => r.feeMicroPi)),
+            gmvPi: sumMicroPiToPi(rows.map((r) => r.subtotalMicroPi)),
+            count: rows.length,
+          },
+        ]
+      }),
+    )
+    res.json({
+      totalPlatformRevenuePi: sumMicroPiToPi(collected.map((e) => e.feeMicroPi)),
+      pendingRevenuePi: sumMicroPiToPi(pending.map((e) => e.feeMicroPi)),
+      totalGmvPi: sumMicroPiToPi(collected.map((e) => e.subtotalMicroPi)),
+      transactionCount: collected.length,
+      feeBps: getConfiguredFeeBps(process.env.PLATFORM_FEE_BPS),
+      freelancerCommissionBps: 0,
+      bySource,
+      recentEntries: entries.slice(0, 50),
+    })
+  })
+  router.get('/platform/revenue', requireAuth, handlePlatformRevenue)
+  router.get('/admin/revenue', requireAuth, handlePlatformRevenue)
+
+  // ---------- Watermarked Deliverable Locker (Feature 2) ----------
+  router.post(
+    '/orders/:id/deliverables',
+    requireAuth,
+    h(async (req, res) => {
+      const order = await loadOrderForParty(req, res, 'seller')
+      if (!order) return
+      const schema = z.object({
+        filename: z.string().min(1).max(180),
+        mimeType: z.string().min(1).max(120).default('application/octet-stream'),
+        data: z.string().min(1).max(500_000),
+      })
+      const input = schema.parse(req.body)
+      const { previewUrl, watermarkText } = generateWatermarkedPreview({
+        filename: input.filename,
+        mimeType: input.mimeType,
+        originalData: input.data,
+        orderId: order.id,
+      })
+      const row = await storage.createDeliverable({
+        orderId: order.id,
+        sellerId: req.currentUser!.id,
+        filename: input.filename,
+        mimeType: input.mimeType,
+        sizeBytes: Buffer.byteLength(input.data, 'utf8'),
+        previewWatermarkedUrl: previewUrl,
+        originalFileData: input.data,
+        watermarkText,
+        unlockedAt: order.status === 'completed' ? new Date() : null,
+      })
+      res.status(201).json({
+        deliverable: {
+          id: row.id,
+          orderId: row.orderId,
+          filename: row.filename,
+          mimeType: row.mimeType,
+          sizeBytes: row.sizeBytes,
+          previewWatermarkedUrl: row.previewWatermarkedUrl,
+          watermarkText: row.watermarkText,
+          locked: order.status !== 'completed',
+          unlockedAt: row.unlockedAt,
+          createdAt: row.createdAt,
+        },
+      })
+    }),
+  )
+
+  router.get(
+    '/orders/:id/deliverables',
+    requireAuth,
+    h(async (req, res) => {
+      const order = await loadOrderForParty(req, res, 'any')
+      if (!order) return
+      const rows = await storage.listDeliverables(order.id)
+      const isUnlocked = order.status === 'completed'
+      const isSeller = order.sellerId === req.currentUser!.id
+      res.json({
+        locked: !isUnlocked,
+        deliverables: rows.map((d) => ({
+          id: d.id,
+          orderId: d.orderId,
+          filename: d.filename,
+          mimeType: d.mimeType,
+          sizeBytes: d.sizeBytes,
+          previewWatermarkedUrl: d.previewWatermarkedUrl,
+          watermarkText: d.watermarkText,
+          locked: !isUnlocked,
+          canDownloadOriginal: isUnlocked || isSeller,
+          downloadUrl: isUnlocked || isSeller ? `/api/orders/${order.id}/deliverables/${d.id}/download` : null,
+          unlockedAt: d.unlockedAt,
+          createdAt: d.createdAt,
+        })),
+      })
+    }),
+  )
+
+  router.get(
+    '/orders/:id/deliverables/:deliverableId/download',
+    requireAuth,
+    h(async (req, res) => {
+      const order = await loadOrderForParty(req, res, 'any')
+      if (!order) return
+      const del = await storage.getDeliverable(String(req.params.deliverableId))
+      if (!del || del.orderId !== order.id) return res.status(404).json({ error: 'Deliverable not found.' })
+      const isSeller = order.sellerId === req.currentUser!.id
+      if (!isSeller && order.status !== 'completed') {
+        return res.status(403).json({ error: 'Deliverable is locked until order completion and escrow release.' })
+      }
+      res.json({
+        id: del.id,
+        filename: del.filename,
+        mimeType: del.mimeType,
+        sizeBytes: del.sizeBytes,
+        originalFileData: del.originalFileData,
+        unlockedAt: del.unlockedAt,
+      })
+    }),
+  )
+
+  // ---------- Seller-Side Advertising & Visibility Suite (Feature 4, 0% Seller Commission) ----------
+  router.post(
+    '/boosts/gigs',
+    requireAuth,
+    h(async (req, res) => {
+      const schema = z.object({
+        gigId: z.string().min(1),
+        placement: z.enum(['category_pin', 'homepage_spotlight']),
+        useProCredit: z.boolean().optional().default(false),
+        durationDays: z.number().int().min(1).max(30).optional(),
+      })
+      const data = schema.parse(req.body)
+      const gig = await storage.getGig(data.gigId)
+      if (!gig) return res.status(404).json({ error: 'Gig not found.' })
+      if (gig.sellerId !== req.currentUser!.id) {
+        return res.status(403).json({ error: 'You can only boost your own gigs.' })
+      }
+      const days = data.durationDays ?? GIG_BOOST_DURATION_DAYS
+      let pricePi: number = GIG_BOOST_PRICES_PI[data.placement]
+      let usedCredit = false
+      if (data.useProCredit) {
+        const sub = await storage.getActiveProSubscription(req.currentUser!.id)
+        if (!sub || sub.boostCreditsRemaining < 1) {
+          return res.status(400).json({ error: 'No active Verified Pioneer Pro boost credits available.' })
+        }
+        await storage.decrementProBoostCredit(sub.id)
+        pricePi = 0
+        usedCredit = true
+      }
+      const startsAt = new Date()
+      const expiresAt = new Date(startsAt.getTime() + days * 24 * 60 * 60 * 1000)
+      const boost = await storage.createGigBoost({
+        gigId: gig.id,
+        sellerId: req.currentUser!.id,
+        placement: data.placement,
+        pricePi,
+        startsAt,
+        expiresAt,
+        status: 'active',
+      })
+      const micro = toMicroPi(pricePi)
+      await storage.createLedgerEntry({
+        orderId: null,
+        buyerId: req.currentUser!.id,
+        freelancerId: req.currentUser!.id,
+        revenueSource: 'gig_boost',
+        subtotalMicroPi: micro,
+        feeBps: 10000,
+        feeMicroPi: micro,
+        totalMicroPi: micro,
+        subtotalPi: pricePi,
+        feePi: pricePi,
+        totalPi: pricePi,
+        status: 'collected',
+        metadata: { gigId: gig.id, boostId: boost.id, placement: data.placement, usedCredit },
+      })
+      res.status(201).json({ boost, usedCredit })
+    }),
+  )
+
+  router.get(
+    '/boosts/gigs/me',
+    requireAuth,
+    h(async (req, res) => {
+      const boosts = await storage.listSellerGigBoosts(req.currentUser!.id)
+      res.json({ boosts })
+    }),
+  )
+
+  router.post(
+    '/boosts/gigs/:boostId/impression',
+    h(async (req, res) => {
+      const updated = await storage.incrementBoostMetric(String(req.params.boostId), 'impressions')
+      if (!updated) return res.status(404).json({ error: 'Boost not found.' })
+      res.json({ boost: updated })
+    }),
+  )
+
+  router.post(
+    '/boosts/gigs/:boostId/click',
+    h(async (req, res) => {
+      const updated = await storage.incrementBoostMetric(String(req.params.boostId), 'clicks')
+      if (!updated) return res.status(404).json({ error: 'Boost not found.' })
+      res.json({ boost: updated })
+    }),
+  )
+
+  // Verified Pioneer Pro Subscription (190 Pi/mo)
+  router.get(
+    '/subscriptions/pro/me',
+    requireAuth,
+    h(async (req, res) => {
+      const subscription = await storage.getActiveProSubscription(req.currentUser!.id)
+      res.json({
+        active: Boolean(subscription),
+        subscription,
+        planPricePi: PRO_SUBSCRIPTION_PRICE_PI,
+        includedBoostCredits: PRO_SUBSCRIPTION_INCLUDED_BOOST_CREDITS,
+      })
+    }),
+  )
+
+  router.post(
+    '/subscriptions/pro',
+    requireAuth,
+    h(async (req, res) => {
+      const startsAt = new Date()
+      const expiresAt = new Date(startsAt.getTime() + PRO_SUBSCRIPTION_DURATION_DAYS * 24 * 60 * 60 * 1000)
+      const subscription = await storage.createProSubscription({
+        userId: req.currentUser!.id,
+        plan: 'verified_pioneer_pro',
+        pricePi: PRO_SUBSCRIPTION_PRICE_PI,
+        boostCreditsRemaining: PRO_SUBSCRIPTION_INCLUDED_BOOST_CREDITS,
+        startsAt,
+        expiresAt,
+        status: 'active',
+      })
+      const micro = toMicroPi(PRO_SUBSCRIPTION_PRICE_PI)
+      await storage.createLedgerEntry({
+        orderId: null,
+        buyerId: req.currentUser!.id,
+        freelancerId: req.currentUser!.id,
+        revenueSource: 'pro_subscription',
+        subtotalMicroPi: micro,
+        feeBps: 10000,
+        feeMicroPi: micro,
+        totalMicroPi: micro,
+        subtotalPi: PRO_SUBSCRIPTION_PRICE_PI,
+        feePi: PRO_SUBSCRIPTION_PRICE_PI,
+        totalPi: PRO_SUBSCRIPTION_PRICE_PI,
+        status: 'collected',
+        metadata: { subscriptionId: subscription.id, plan: 'verified_pioneer_pro' },
+      })
+      res.status(201).json({ subscription })
+    }),
+  )
+
+  // Job Briefs & Featured Proposal Bid Boosts
+  router.get(
+    '/briefs',
+    h(async (_req, res) => {
+      const briefs = await storage.listJobBriefs()
+      const enriched = await Promise.all(
+        briefs.map(async (b) => {
+          const [buyer, proposals] = await Promise.all([
+            storage.getUser(b.buyerId),
+            storage.listBriefProposals(b.id),
+          ])
+          return {
+            ...b,
+            buyer: buyer ? publicUser(buyer) : undefined,
+            proposalCount: proposals.length,
+          }
+        }),
+      )
+      res.json({ briefs: enriched })
+    }),
+  )
+
+  router.post(
+    '/briefs',
+    requireAuth,
+    h(async (req, res) => {
+      const schema = z.object({
+        title: z.string().min(5).max(160),
+        description: z.string().min(10).max(2000),
+        category: z.string().min(2).max(40).default('development'),
+        budgetPi: z.number().positive(),
+        budgetUsd: z.number().positive().optional(),
+      })
+      const data = schema.parse(req.body)
+      const brief = await storage.createJobBrief({
+        buyerId: req.currentUser!.id,
+        title: data.title.trim(),
+        description: data.description.trim(),
+        category: data.category,
+        budgetPi: data.budgetPi,
+        budgetUsd: data.budgetUsd ?? null,
+      })
+      res.status(201).json({ brief })
+    }),
+  )
+
+  router.get(
+    '/briefs/:id',
+    h(async (req, res) => {
+      const brief = await storage.getJobBrief(String(req.params.id))
+      if (!brief) return res.status(404).json({ error: 'Job brief not found.' })
+      const [buyer, proposals] = await Promise.all([
+        storage.getUser(brief.buyerId),
+        storage.listBriefProposals(brief.id),
+      ])
+      const enrichedProposals = await Promise.all(
+        proposals.map(async (p) => {
+          const fl = await storage.getUser(p.freelancerId)
+          return { ...p, freelancer: fl ? publicUser(fl) : undefined }
+        }),
+      )
+      res.json({ brief: { ...brief, buyer: buyer ? publicUser(buyer) : undefined }, proposals: enrichedProposals })
+    }),
+  )
+
+  router.post(
+    '/briefs/:id/proposals',
+    requireAuth,
+    h(async (req, res) => {
+      const brief = await storage.getJobBrief(String(req.params.id))
+      if (!brief) return res.status(404).json({ error: 'Job brief not found.' })
+      if (brief.buyerId === req.currentUser!.id) {
+        return res.status(400).json({ error: 'You cannot submit a proposal on your own job brief.' })
+      }
+      const schema = z.object({
+        coverLetter: z.string().min(10).max(2000),
+        bidPi: z.number().positive(),
+        deliveryDays: z.number().int().positive().default(5),
+      })
+      const data = schema.parse(req.body)
+      const proposal = await storage.createBriefProposal({
+        briefId: brief.id,
+        freelancerId: req.currentUser!.id,
+        coverLetter: data.coverLetter.trim(),
+        bidPi: data.bidPi,
+        deliveryDays: data.deliveryDays,
+      })
+      res.status(201).json({ proposal })
+    }),
+  )
+
+  router.post(
+    '/briefs/:id/proposals/:proposalId/boost',
+    requireAuth,
+    h(async (req, res) => {
+      const proposal = await storage.getBriefProposal(String(req.params.proposalId))
+      if (!proposal || proposal.briefId !== String(req.params.id)) {
+        return res.status(404).json({ error: 'Proposal not found.' })
+      }
+      if (proposal.freelancerId !== req.currentUser!.id) {
+        return res.status(403).json({ error: 'You can only boost your own proposal.' })
+      }
+      const useProCredit = Boolean(req.body?.useProCredit)
+      let pricePi = BID_BOOST_PRICE_PI
+      let usedCredit = false
+      if (useProCredit) {
+        const sub = await storage.getActiveProSubscription(req.currentUser!.id)
+        if (!sub || sub.boostCreditsRemaining < 1) {
+          return res.status(400).json({ error: 'No active Pro boost credits available.' })
+        }
+        await storage.decrementProBoostCredit(sub.id)
+        pricePi = 0
+        usedCredit = true
+      }
+      const updated = await storage.markProposalFeatured(proposal.id)
+      const micro = toMicroPi(pricePi)
+      await storage.createLedgerEntry({
+        orderId: null,
+        buyerId: req.currentUser!.id,
+        freelancerId: req.currentUser!.id,
+        revenueSource: 'bid_boost',
+        subtotalMicroPi: micro,
+        feeBps: 10000,
+        feeMicroPi: micro,
+        totalMicroPi: micro,
+        subtotalPi: pricePi,
+        feePi: pricePi,
+        totalPi: pricePi,
+        status: 'collected',
+        metadata: { briefId: proposal.briefId, proposalId: proposal.id, usedCredit },
+      })
+      res.json({ proposal: updated, pricePi, usedCredit })
     }),
   )
 

@@ -19,6 +19,7 @@ export interface GigPackage {
   name: string
   description: string
   price: number
+  priceUsd?: number
   deliveryDays: number
   revisions: number
   features: string[]
@@ -81,7 +82,13 @@ export interface Gig {
   category: string
   image: string
   tags: string[]
+  pricingMode?: 'pi_fixed' | 'usd_pegged'
   packages: GigPackages
+  isSponsored?: boolean
+  sponsoredPlacement?: 'category_pin' | 'homepage_spotlight' | null
+  boostId?: string | null
+  boostImpressions?: number
+  boostClicks?: number
   deliveryDays: number
   active: boolean
   featured: boolean
@@ -109,6 +116,14 @@ export interface EscrowInfo {
   id: string
   status: EscrowStatus
   amountPi: number
+  subtotalPi?: number
+  feeBps?: number
+  platformFeePi?: number
+  totalPi?: number
+  subtotalUsd?: number | null
+  lockedPiUsdRate?: number | null
+  rateLockedAt?: string | null
+  rateLockExpiresAt?: string | null
   provider: string
   fundedAt: string | null
   releasedAt: string | null
@@ -139,6 +154,14 @@ export interface Order {
   packageTier: 'basic' | 'standard' | 'pro' | 'premium'
   title: string
   amountPi: number
+  subtotalPi?: number
+  feeBps?: number
+  platformFeePi?: number
+  totalPi?: number
+  subtotalUsd?: number | null
+  lockedPiUsdRate?: number | null
+  rateLockedAt?: string | null
+  rateLockExpiresAt?: string | null
   deliveryDays: number
   requirements: string
   status: OrderStatus
@@ -218,4 +241,103 @@ export interface SavedGig {
   userId: string
   gigId: string
   savedAt: string
+}
+
+export interface PiUsdRateQuote {
+  piUsdRate: number
+  usdPerPi: number
+  piPerUsd: number
+  source: 'live_coingecko' | 'configured_fallback' | 'test_override'
+  fetchedAt: string
+  lockWindowMinutes: number
+}
+
+export interface OrderDeliverable {
+  id: string
+  orderId: string
+  filename: string
+  mimeType: string
+  sizeBytes: number
+  previewWatermarkedUrl: string
+  watermarkText: string
+  locked: boolean
+  canDownloadOriginal?: boolean
+  downloadUrl?: string | null
+  unlockedAt: string | null
+  createdAt: string
+}
+
+export interface GigBoost {
+  id: string
+  gigId: string
+  sellerId: string
+  placement: 'category_pin' | 'homepage_spotlight'
+  pricePi: number
+  impressions: number
+  clicks: number
+  startsAt: string
+  expiresAt: string
+  status: 'active' | 'expired'
+  createdAt: string
+}
+
+export interface ProSubscription {
+  id: string
+  userId: string
+  plan: 'verified_pioneer_pro'
+  pricePi: number
+  boostCreditsRemaining: number
+  startsAt: string
+  expiresAt: string
+  status: 'active' | 'expired'
+}
+
+export interface JobBrief {
+  id: string
+  buyerId: string
+  title: string
+  description: string
+  category: string
+  budgetPi: number
+  budgetUsd: number | null
+  status: 'open' | 'closed'
+  createdAt: string
+  buyer?: PublicUser
+  proposalCount?: number
+}
+
+export interface BriefProposal {
+  id: string
+  briefId: string
+  freelancerId: string
+  coverLetter: string
+  bidPi: number
+  deliveryDays: number
+  featured: boolean
+  boostedAt: string | null
+  createdAt: string
+  freelancer?: PublicUser
+}
+
+export interface PlatformRevenueSummary {
+  totalPlatformRevenuePi: number
+  pendingRevenuePi: number
+  totalGmvPi: number
+  transactionCount: number
+  feeBps: number
+  freelancerCommissionBps: 0
+  bySource: Record<
+    'buyer_service_fee' | 'gig_boost' | 'pro_subscription' | 'bid_boost',
+    { revenuePi: number; gmvPi: number; count: number }
+  >
+  recentEntries: Array<{
+    id: string
+    orderId: string | null
+    revenueSource: string
+    subtotalPi: number
+    feePi: number
+    totalPi: number
+    status: string
+    createdAt: string
+  }>
 }
