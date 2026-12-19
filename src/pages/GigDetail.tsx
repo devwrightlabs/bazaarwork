@@ -25,6 +25,8 @@ export default function GigDetail() {
       : tierParam === 'premium'
         ? 'pro'
         : 'standard'
+  const [retainerLoading, setRetainerLoading] = useState(false)
+  const [piPegQuoteId, setPiPegQuoteId] = useState<string | null>(null)
   const [gig, setGig] = useState<(Gig & { reviews: GigReview[] }) | null>(null)
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState(false)
@@ -457,7 +459,7 @@ export default function GigDetail() {
                   <span>Gig Subtotal</span><span>{feeBreakdown.subtotalPi} π</span>
                 </div>
                 <div style={{ display: 'flex', justifyContent: 'space-between', color: 'var(--text-secondary)' }}>
-                  <span>Platform Service Fee (5%)</span><span>+{feeBreakdown.feePi} π</span>
+                  <span>Platform Service Fee (5%{feeBreakdown.feeFloorApplied ? ` · min ${feeBreakdown.minFeePi} π floor applied` : ''})</span><span>+{feeBreakdown.feePi} π</span>
                 </div>
                 <div style={{ display: 'flex', justifyContent: 'space-between', color: 'var(--success)' }}>
                   <span>Freelancer Receives (0% commission)</span><span>{feeBreakdown.freelancerPayoutPi} π</span>
@@ -469,6 +471,48 @@ export default function GigDetail() {
               <p style={{ fontSize: 12, color: 'var(--text-secondary)', textAlign: 'center', lineHeight: 1.5, marginTop: 12 }}>
                 You're sending <strong>{feeBreakdown.totalPi} π</strong> to <strong>@{gig.seller.username}</strong> via BazaarWork escrow. You'll confirm it in your Pi Wallet.
               </p>
+              {gig.pricingMode === 'usd_pegged' && (
+                <div style={{ marginTop: 10, padding: '8px 10px', borderRadius: 8, background: 'rgba(16, 185, 129, 0.08)', border: '1px solid rgba(16, 185, 129, 0.2)', fontSize: 12, color: 'var(--success)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                  <span>PiPeg USD-Locked Settlement{piPegQuoteId ? ` · ${piPegQuoteId}` : ''}</span>
+                  {!piPegQuoteId && user && (
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        try {
+                          const res = await api.piPegQuote({ subtotalUsd: Math.max(10, Math.round(feeBreakdown.subtotalPi * 0.0526)) })
+                          setPiPegQuoteId(res.quote.quoteId)
+                        } catch {}
+                      }}
+                      style={{ color: 'var(--accent)', fontWeight: 600, fontSize: 11 }}
+                    >
+                      Lock PiPeg Quote
+                    </button>
+                  )}
+                </div>
+              )}
+              {!isOwnGig && (
+                <button
+                  type="button"
+                  className="btn btn-ghost"
+                  style={{ width: '100%', justifyContent: 'center', marginTop: 8, fontSize: 13 }}
+                  disabled={retainerLoading}
+                  onClick={async () => {
+                    if (!user) {
+                      navigate('/auth?next=' + encodeURIComponent(`/gig/${gig.id}`))
+                      return
+                    }
+                    setRetainerLoading(true)
+                    try {
+                      await api.createRetainer({ gigId: gig.id, monthlySubtotalPi: feeBreakdown.subtotalPi, billingCycleDays: 30 })
+                      navigate('/dashboard')
+                    } finally {
+                      setRetainerLoading(false)
+                    }
+                  }}
+                >
+                  {retainerLoading ? 'Starting Monthly Retainer…' : `Start Monthly Retainer (${feeBreakdown.totalPi} π/mo)`}
+                </button>
+              )}
               {!isOwnGig && (
                 <button
                   type="button"

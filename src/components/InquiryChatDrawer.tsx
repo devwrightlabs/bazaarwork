@@ -30,6 +30,7 @@ export default function InquiryChatDrawer({
   const [body, setBody] = useState('')
   const [attachments, setAttachments] = useState<InquiryAttachment[]>([])
   const [sending, setSending] = useState(false)
+  const [redactedNotice, setRedactedNotice] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const fileRef = useRef<HTMLInputElement | null>(null)
   const endRef = useRef<HTMLDivElement | null>(null)
@@ -100,8 +101,10 @@ export default function InquiryChatDrawer({
     setError(null)
     try {
       const text = body.trim() || `Attached ${attachments.map((a) => a.name).join(', ')}`
-      const { message } = await api.sendInquiryMessage(inquiryId, text, attachments)
+      const { message, contactRedacted } = await api.sendInquiryMessage(inquiryId, text, attachments)
+        if (contactRedacted) setRedactedNotice(true)
       setMessages((prev) => [...prev, message])
+        if (contactRedacted) setRedactedNotice(true)
       setBody('')
       setAttachments([])
     } catch (e) {
@@ -226,7 +229,12 @@ export default function InquiryChatDrawer({
 
         {/* Composer */}
         <form onSubmit={sendMessage} style={{ padding: 14, borderTop: '1px solid var(--border)', background: 'var(--bg-dark)' }}>
-          {error && (
+          {redactedNotice && (
+          <div style={{ padding: '8px 14px', background: 'rgba(245, 158, 11, 0.12)', borderTop: '1px solid rgba(245, 158, 11, 0.25)', fontSize: 12, color: 'var(--accent)' }}>
+            Contact details were masked automatically — keep chat in BazaarWork until order completion for escrow protection.
+          </div>
+        )}
+        {error && (
             <div style={{ fontSize: 12, color: 'var(--error)', marginBottom: 8 }}>{error}</div>
           )}
           {attachments.length > 0 && (

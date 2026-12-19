@@ -17,6 +17,9 @@ import {
   proSubscriptions,
   jobBriefs,
   briefProposals,
+  retainers,
+  disputeEvents,
+  orderMessages,
   type User,
   type Gig,
   type Order,
@@ -509,6 +512,63 @@ export const storage = {
       .where(eq(briefProposals.id, proposalId))
       .returning()
     return row
+  },
+
+
+  // ---------- Monthly Recurring Retainers ----------
+  async createRetainer(data: typeof retainers.$inferInsert) {
+    const [row] = await db.insert(retainers).values(data).returning()
+    return row
+  },
+
+  async getRetainer(id: string) {
+    const rows = await db.select().from(retainers).where(eq(retainers.id, id)).limit(1)
+    return rows[0]
+  },
+
+  async listRetainersForUser(userId: string) {
+    return db
+      .select()
+      .from(retainers)
+      .where(or(eq(retainers.buyerId, userId), eq(retainers.sellerId, userId)))
+      .orderBy(desc(retainers.createdAt))
+  },
+
+  async updateRetainer(id: string, patch: Partial<typeof retainers.$inferInsert>) {
+    const [row] = await db
+      .update(retainers)
+      .set({ ...patch, updatedAt: new Date() })
+      .where(eq(retainers.id, id))
+      .returning()
+    return row
+  },
+
+  // ---------- Dispute Evidence Timeline ----------
+  async createDisputeEvent(data: typeof disputeEvents.$inferInsert) {
+    const [row] = await db.insert(disputeEvents).values(data).returning()
+    return row
+  },
+
+  async listDisputeEvents(orderId: string) {
+    return db
+      .select()
+      .from(disputeEvents)
+      .where(eq(disputeEvents.orderId, orderId))
+      .orderBy(asc(disputeEvents.createdAt))
+  },
+
+  // ---------- In-App Order Chat Messages ----------
+  async createOrderMessage(data: typeof orderMessages.$inferInsert) {
+    const [row] = await db.insert(orderMessages).values(data).returning()
+    return row
+  },
+
+  async listOrderMessages(orderId: string) {
+    return db
+      .select()
+      .from(orderMessages)
+      .where(eq(orderMessages.orderId, orderId))
+      .orderBy(asc(orderMessages.createdAt))
   },
 
   // ---------- Freelancer applications ----------

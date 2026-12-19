@@ -19,6 +19,7 @@ __export(schema_exports, {
   applicationSchema: () => applicationSchema,
   briefProposals: () => briefProposals,
   createOrderSchema: () => createOrderSchema,
+  disputeEvents: () => disputeEvents,
   escrow: () => escrow,
   escrowStatusEnum: () => escrowStatusEnum,
   freelancerApplications: () => freelancerApplications,
@@ -35,6 +36,7 @@ __export(schema_exports, {
   jobBriefs: () => jobBriefs,
   milestoneStatusEnum: () => milestoneStatusEnum,
   orderDeliverables: () => orderDeliverables,
+  orderMessages: () => orderMessages,
   orderMilestoneInputSchema: () => orderMilestoneInputSchema,
   orderMilestones: () => orderMilestones,
   orderStatusEnum: () => orderStatusEnum,
@@ -42,6 +44,7 @@ __export(schema_exports, {
   ordersRelations: () => ordersRelations,
   platformFeeLedger: () => platformFeeLedger,
   proSubscriptions: () => proSubscriptions,
+  retainers: () => retainers,
   reviewRoleEnum: () => reviewRoleEnum,
   reviewSchema: () => reviewSchema,
   reviewerRoleEnum: () => reviewerRoleEnum,
@@ -56,7 +59,7 @@ import { relations } from "drizzle-orm";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 import { nanoid } from "nanoid";
-var id, freelancerStatusEnum, orderStatusEnum, escrowStatusEnum, milestoneStatusEnum, reviewerRoleEnum, reviewRoleEnum, gigSortEnum, users, gigs, savedGigs, orders, escrow, reviews, orderMilestones, inquiries, inquiryMessages, freelancerApplications, platformFeeLedger, orderDeliverables, gigBoosts, proSubscriptions, jobBriefs, briefProposals, usersRelations, gigsRelations, savedGigsRelations, ordersRelations, gigPackageSchema, insertGigSchema, applicationSchema, orderMilestoneInputSchema, createOrderSchema, reviewSchema, gigsQuerySchema;
+var id, freelancerStatusEnum, orderStatusEnum, escrowStatusEnum, milestoneStatusEnum, reviewerRoleEnum, reviewRoleEnum, gigSortEnum, users, gigs, savedGigs, orders, escrow, reviews, orderMilestones, inquiries, inquiryMessages, freelancerApplications, platformFeeLedger, orderDeliverables, gigBoosts, proSubscriptions, jobBriefs, briefProposals, retainers, disputeEvents, orderMessages, usersRelations, gigsRelations, savedGigsRelations, ordersRelations, gigPackageSchema, insertGigSchema, applicationSchema, orderMilestoneInputSchema, createOrderSchema, reviewSchema, gigsQuerySchema;
 var init_schema = __esm({
   "shared/schema.ts"() {
     id = () => text("id").primaryKey().$defaultFn(() => nanoid());
@@ -299,6 +302,42 @@ var init_schema = __esm({
       deliveryDays: integer("delivery_days").notNull().default(5),
       featured: boolean("featured").notNull().default(false),
       boostedAt: timestamp("boosted_at"),
+      createdAt: timestamp("created_at").notNull().defaultNow()
+    });
+    retainers = pgTable("retainers", {
+      id: id(),
+      gigId: text("gig_id").notNull().references(() => gigs.id, { onDelete: "cascade" }),
+      buyerId: text("buyer_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+      sellerId: text("seller_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+      title: text("title").notNull(),
+      monthlySubtotalPi: doublePrecision("monthly_subtotal_pi").notNull(),
+      feeBps: integer("fee_bps").notNull().default(500),
+      platformFeePi: doublePrecision("platform_fee_pi").notNull().default(0),
+      totalMonthlyPi: doublePrecision("total_monthly_pi").notNull(),
+      billingCycleDays: integer("billing_cycle_days").notNull().default(30),
+      cyclesCompleted: integer("cycles_completed").notNull().default(1),
+      status: text("status").notNull().default("active"),
+      nextBillingAt: timestamp("next_billing_at").notNull(),
+      createdAt: timestamp("created_at").notNull().defaultNow(),
+      updatedAt: timestamp("updated_at").notNull().defaultNow()
+    });
+    disputeEvents = pgTable("dispute_events", {
+      id: id(),
+      orderId: text("order_id").notNull().references(() => orders.id, { onDelete: "cascade" }),
+      actorId: text("actor_id").references(() => users.id, { onDelete: "set null" }),
+      actorRole: text("actor_role").notNull(),
+      eventType: text("event_type").notNull(),
+      summary: text("summary").notNull(),
+      evidenceUrl: text("evidence_url"),
+      evidenceHash: text("evidence_hash"),
+      createdAt: timestamp("created_at").notNull().defaultNow()
+    });
+    orderMessages = pgTable("order_messages", {
+      id: id(),
+      orderId: text("order_id").notNull().references(() => orders.id, { onDelete: "cascade" }),
+      senderId: text("sender_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+      body: text("body").notNull(),
+      contactRedacted: boolean("contact_redacted").notNull().default(false),
       createdAt: timestamp("created_at").notNull().defaultNow()
     });
     usersRelations = relations(users, ({ many }) => ({
@@ -981,6 +1020,38 @@ var storage = {
     const [row] = await db.update(briefProposals).set({ featured: true, boostedAt: /* @__PURE__ */ new Date() }).where(eq(briefProposals.id, proposalId)).returning();
     return row;
   },
+  // ---------- Monthly Recurring Retainers ----------
+  async createRetainer(data) {
+    const [row] = await db.insert(retainers).values(data).returning();
+    return row;
+  },
+  async getRetainer(id2) {
+    const rows = await db.select().from(retainers).where(eq(retainers.id, id2)).limit(1);
+    return rows[0];
+  },
+  async listRetainersForUser(userId) {
+    return db.select().from(retainers).where(or(eq(retainers.buyerId, userId), eq(retainers.sellerId, userId))).orderBy(desc(retainers.createdAt));
+  },
+  async updateRetainer(id2, patch) {
+    const [row] = await db.update(retainers).set({ ...patch, updatedAt: /* @__PURE__ */ new Date() }).where(eq(retainers.id, id2)).returning();
+    return row;
+  },
+  // ---------- Dispute Evidence Timeline ----------
+  async createDisputeEvent(data) {
+    const [row] = await db.insert(disputeEvents).values(data).returning();
+    return row;
+  },
+  async listDisputeEvents(orderId) {
+    return db.select().from(disputeEvents).where(eq(disputeEvents.orderId, orderId)).orderBy(asc(disputeEvents.createdAt));
+  },
+  // ---------- In-App Order Chat Messages ----------
+  async createOrderMessage(data) {
+    const [row] = await db.insert(orderMessages).values(data).returning();
+    return row;
+  },
+  async listOrderMessages(orderId) {
+    return db.select().from(orderMessages).where(eq(orderMessages.orderId, orderId)).orderBy(asc(orderMessages.createdAt));
+  },
   // ---------- Freelancer applications ----------
   async createApplication(data) {
     const [row] = await db.insert(freelancerApplications).values(data).returning();
@@ -1299,6 +1370,7 @@ function getBuyerProtectionStatus(order, now = /* @__PURE__ */ new Date()) {
 // shared/fees.ts
 var MICRO_PI_SCALE = 1e6;
 var DEFAULT_PLATFORM_FEE_BPS = 500;
+var DEFAULT_PLATFORM_FEE_MIN_PI = 0.5;
 var GIG_BOOST_PRICES_PI = {
   category_pin: 38,
   homepage_spotlight: 95
@@ -1313,6 +1385,12 @@ function getConfiguredFeeBps(raw) {
   const n = typeof raw === "number" ? raw : Number.parseInt(String(raw).trim(), 10);
   if (!Number.isFinite(n) || n < 0 || n > 5e3) return DEFAULT_PLATFORM_FEE_BPS;
   return Math.trunc(n);
+}
+function getConfiguredFeeMinPi(raw) {
+  if (raw === void 0 || raw === null || raw === "") return DEFAULT_PLATFORM_FEE_MIN_PI;
+  const n = typeof raw === "number" ? raw : Number.parseFloat(String(raw).trim());
+  if (!Number.isFinite(n) || n < 0 || n > 100) return DEFAULT_PLATFORM_FEE_MIN_PI;
+  return n;
 }
 function toMicroPi(piAmount) {
   if (!Number.isFinite(piAmount) || piAmount < 0) {
@@ -1330,10 +1408,14 @@ function fromMicroPi(microPi) {
   const safe = Math.round(microPi);
   return Number((safe / MICRO_PI_SCALE).toFixed(6));
 }
-function calculateBuyerFee(subtotalPi, feeBps = DEFAULT_PLATFORM_FEE_BPS) {
+function calculateBuyerFee(subtotalPi, feeBps = DEFAULT_PLATFORM_FEE_BPS, minFeePi = DEFAULT_PLATFORM_FEE_MIN_PI) {
   const bps = getConfiguredFeeBps(feeBps);
+  const safeMinFeePi = getConfiguredFeeMinPi(minFeePi);
   const subtotalMicro = BigInt(toMicroPi(subtotalPi));
-  const feeMicro = (subtotalMicro * BigInt(bps) + 5000n) / 10000n;
+  const rawFeeMicro = (subtotalMicro * BigInt(bps) + 5000n) / 10000n;
+  const minFeeMicro = BigInt(toMicroPi(safeMinFeePi));
+  const feeFloorApplied = subtotalMicro > 0n && minFeeMicro > rawFeeMicro;
+  const feeMicro = subtotalMicro > 0n ? feeFloorApplied ? minFeeMicro : rawFeeMicro : 0n;
   const totalMicro = subtotalMicro + feeMicro;
   const subtotalMicroPi = Number(subtotalMicro);
   const feeMicroPi = Number(feeMicro);
@@ -1342,6 +1424,8 @@ function calculateBuyerFee(subtotalPi, feeBps = DEFAULT_PLATFORM_FEE_BPS) {
   return {
     subtotalMicroPi,
     feeBps: bps,
+    minFeePi: fromMicroPi(Number(minFeeMicro)),
+    feeFloorApplied,
     feeMicroPi,
     totalMicroPi,
     subtotalPi: exactSubtotalPi,
@@ -1493,6 +1577,145 @@ function generateWatermarkedPreview(args) {
   return {
     previewUrl: `data:text/plain;charset=utf-8,${encodeURIComponent(previewText)}`,
     watermarkText
+  };
+}
+
+// shared/redaction.ts
+var REDACTION_PLACEHOLDER = "[redacted \u2014 keep chat in BazaarWork until order completion]";
+var ALLOWED_HOST_PATTERNS = [
+  /bazaarwork-app\.pages\.dev/i,
+  /bazaarwork\.devwrightlabs\.workers\.dev/i
+];
+function redactContactInfo(input) {
+  if (!input || typeof input !== "string") {
+    return { text: "", redacted: false, redactionCount: 0, matchedTypes: [] };
+  }
+  let text2 = input;
+  let count = 0;
+  const matched = /* @__PURE__ */ new Set();
+  const replaceWith = (regex, kind, filter) => {
+    text2 = text2.replace(regex, (match) => {
+      if (filter && !filter(match)) return match;
+      count++;
+      matched.add(kind);
+      return REDACTION_PLACEHOLDER;
+    });
+  };
+  replaceWith(/\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi, "email");
+  replaceWith(/(?:https?:\/\/)?(?:www\.)?(?:t\.me|telegram\.me|wa\.me|api\.whatsapp\.com|discord\.gg|discord\.com\/invite|signal\.me|join\.skype\.com)\/[^\s<>"']+/gi, "messenger_link");
+  replaceWith(/\b(?:telegram|tg|whatsapp|wa|discord|signal|skype|instagram|ig|dm\s+me\s+(?:at|on))\s*[:\-@]?\s*@?[A-Za-z0-9_.]{3,32}\b/gi, "messenger_handle");
+  replaceWith(/\bhttps?:\/\/[^\s<>"']+/gi, "external_url", (m) => !ALLOWED_HOST_PATTERNS.some((p) => p.test(m)));
+  replaceWith(/\bwww\.[A-Za-z0-9.-]+\.[A-Za-z]{2,}(?:\/[^\s<>"']*)?/gi, "external_url", (m) => !ALLOWED_HOST_PATTERNS.some((p) => p.test(m)));
+  replaceWith(/(?:\+?\d{1,3}[\s.-]?)?(?:\(\d{2,4}\)[\s.-]?)?\d{3,4}[\s.-]\d{3,4}(?:[\s.-]\d{2,4})?\b/g, "phone", (m) => {
+    const digits = m.replace(/\D/g, "");
+    return digits.length >= 7 && digits.length <= 15;
+  });
+  return {
+    text: text2,
+    redacted: count > 0,
+    redactionCount: count,
+    matchedTypes: Array.from(matched)
+  };
+}
+
+// shared/piPeg.ts
+function isPiPegLive(cfg) {
+  return Boolean(cfg?.apiUrl && cfg?.apiKey);
+}
+function fnv1aHex(input) {
+  let h2 = 2166136261;
+  for (let i = 0; i < input.length; i++) {
+    h2 ^= input.charCodeAt(i);
+    h2 = Math.imul(h2, 16777619);
+  }
+  return (h2 >>> 0).toString(16).padStart(8, "0");
+}
+async function createPiPegQuote(req, cfg) {
+  const expiresAt = new Date(Date.now() + 15 * 6e4).toISOString();
+  if (isPiPegLive(cfg)) {
+    try {
+      const baseUrl = String(cfg.apiUrl).replace(/\/$/, "");
+      const res = await fetch(baseUrl + "/v1/quotes", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: "Bearer " + cfg.apiKey
+        },
+        body: JSON.stringify(req)
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (data.quoteId) {
+          return {
+            quoteId: data.quoteId,
+            provider: "pipeg",
+            mode: "live",
+            orderId: req.orderId ?? null,
+            subtotalUsd: req.subtotalUsd,
+            lockedPiUsdRate: req.lockedPiUsdRate,
+            subtotalPi: req.subtotalPi,
+            feePi: req.feePi,
+            totalPi: req.totalPi,
+            expiresAt: data.expiresAt ?? expiresAt,
+            signature: data.signature ?? "live_" + fnv1aHex(data.quoteId)
+          };
+        }
+      }
+    } catch {
+    }
+  }
+  const seed = [req.orderId ?? "checkout", req.subtotalUsd, req.lockedPiUsdRate, req.totalPi].join("|");
+  const digest = fnv1aHex(seed);
+  const quoteId = "pipeg_" + digest + "_" + Date.now().toString(36);
+  return {
+    quoteId,
+    provider: "pipeg",
+    mode: "simulated",
+    orderId: req.orderId ?? null,
+    subtotalUsd: req.subtotalUsd,
+    lockedPiUsdRate: req.lockedPiUsdRate,
+    subtotalPi: req.subtotalPi,
+    feePi: req.feePi,
+    totalPi: req.totalPi,
+    expiresAt,
+    signature: "sim_sig_" + fnv1aHex(quoteId + ":" + req.totalPi)
+  };
+}
+async function verifyPiPegSettlement(input, cfg) {
+  const verifiedAt = (/* @__PURE__ */ new Date()).toISOString();
+  if (isPiPegLive(cfg)) {
+    try {
+      const baseUrl = String(cfg.apiUrl).replace(/\/$/, "");
+      const res = await fetch(baseUrl + "/v1/quotes/" + encodeURIComponent(input.quoteId) + "/verify", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: "Bearer " + cfg.apiKey
+        },
+        body: JSON.stringify({ txid: input.txid, totalPi: input.totalPi })
+      });
+      if (res.ok) {
+        const data = await res.json();
+        return {
+          quoteId: input.quoteId,
+          provider: "pipeg",
+          mode: "live",
+          verified: Boolean(data.verified),
+          settledPi: input.totalPi,
+          verifiedAt
+        };
+      }
+    } catch {
+    }
+  }
+  const validFormat = input.quoteId.startsWith("pipeg_") && input.totalPi > 0;
+  return {
+    quoteId: input.quoteId,
+    provider: "pipeg",
+    mode: "simulated",
+    verified: validFormat,
+    settledPi: input.totalPi,
+    verifiedAt
   };
 }
 
@@ -1943,7 +2166,8 @@ function createApiRouter() {
         }
       }
       const feeBps = getConfiguredFeeBps(process.env.PLATFORM_FEE_BPS);
-      const fee = calculateBuyerFee(subtotalPi, feeBps);
+      const feeMinPi = getConfiguredFeeMinPi(process.env.PLATFORM_FEE_MIN_PI);
+      const fee = calculateBuyerFee(subtotalPi, feeBps, feeMinPi);
       const maxRevisions = pkg.revisions > 0 ? Math.min(pkg.revisions, 99) : 2;
       const order = await storage.createOrder({
         gigId: gig.id,
@@ -2123,6 +2347,13 @@ function createApiRouter() {
       }
       const reason = z2.string().min(4).max(1e3).parse(req.body?.reason ?? "");
       const updated = await storage.updateOrder(order.id, { status: "disputed", disputeReason: reason, disputedAt: /* @__PURE__ */ new Date() });
+      await storage.createDisputeEvent({
+        orderId: order.id,
+        actorId: req.currentUser.id,
+        actorRole: order.buyerId === req.currentUser.id ? "buyer" : "seller",
+        eventType: "dispute_opened",
+        summary: reason
+      });
       res.json({ order: updated });
     })
   );
@@ -2281,7 +2512,7 @@ function createApiRouter() {
       const tierKey = normalizeTierKey(prev.packageTier);
       const pkg = getPackageForTier(gig.packages, tierKey);
       const prevMilestones = await storage.listMilestones(prev.id);
-      const fee = calculateBuyerFee(pkg.price, getConfiguredFeeBps(process.env.PLATFORM_FEE_BPS));
+      const fee = calculateBuyerFee(pkg.price, getConfiguredFeeBps(process.env.PLATFORM_FEE_BPS), getConfiguredFeeMinPi(process.env.PLATFORM_FEE_MIN_PI));
       const newOrder = await storage.createOrder({
         gigId: gig.id,
         buyerId: req.currentUser.id,
@@ -2352,6 +2583,13 @@ function createApiRouter() {
         revisionNote: note,
         revisionRequestedAt: /* @__PURE__ */ new Date()
       });
+      await storage.createDisputeEvent({
+        orderId: order.id,
+        actorId: req.currentUser.id,
+        actorRole: "buyer",
+        eventType: "revision_requested",
+        summary: note
+      });
       res.json({ order: updated });
     })
   );
@@ -2383,15 +2621,18 @@ function createApiRouter() {
         sellerId: data.sellerId
       });
       let firstMessage = null;
+      let contactRedacted = false;
       if (data.message && data.message.trim()) {
+        const red = redactContactInfo(data.message.trim());
+        contactRedacted = red.redacted;
         firstMessage = await storage.addInquiryMessage({
           inquiryId: inquiry.id,
           senderId: req.currentUser.id,
-          body: data.message.trim(),
+          body: red.text,
           attachments: data.attachments
         });
       }
-      res.status(201).json({ inquiry, message: firstMessage });
+      res.status(201).json({ inquiry, message: firstMessage, contactRedacted });
     })
   );
   router.get(
@@ -2447,13 +2688,14 @@ function createApiRouter() {
         attachments: z2.array(attachmentSchema).max(3).default([])
       });
       const data = schema.parse(req.body);
+      const red = redactContactInfo(data.body.trim());
       const message = await storage.addInquiryMessage({
         inquiryId: inq.id,
         senderId: req.currentUser.id,
-        body: data.body.trim(),
+        body: red.text,
         attachments: data.attachments
       });
-      res.status(201).json({ message });
+      res.status(201).json({ message, contactRedacted: red.redacted });
     })
   );
   router.get(
@@ -2848,6 +3090,238 @@ function createApiRouter() {
         metadata: { briefId: proposal.briefId, proposalId: proposal.id, usedCredit }
       });
       res.json({ proposal: updated, pricePi, usedCredit });
+    })
+  );
+  router.post(
+    "/retainers",
+    requireAuth,
+    h(async (req, res) => {
+      const schema = z2.object({
+        gigId: z2.string().min(1),
+        monthlySubtotalPi: z2.number().positive().optional(),
+        billingCycleDays: z2.number().int().min(7).max(90).default(30),
+        title: z2.string().min(3).max(160).optional()
+      });
+      const data = schema.parse(req.body);
+      const gig = await storage.getGig(data.gigId);
+      if (!gig) return res.status(404).json({ error: "Gig not found." });
+      if (gig.sellerId === req.currentUser.id) {
+        return res.status(400).json({ error: "You cannot start a retainer on your own gig." });
+      }
+      const basicPkg = getPackageForTier(gig.packages, "basic");
+      const subtotalPi = data.monthlySubtotalPi ?? basicPkg.price;
+      const fee = calculateBuyerFee(
+        subtotalPi,
+        getConfiguredFeeBps(process.env.PLATFORM_FEE_BPS),
+        getConfiguredFeeMinPi(process.env.PLATFORM_FEE_MIN_PI)
+      );
+      const nextBillingAt = new Date(Date.now() + data.billingCycleDays * 864e5);
+      const retainer = await storage.createRetainer({
+        gigId: gig.id,
+        buyerId: req.currentUser.id,
+        sellerId: gig.sellerId,
+        title: data.title?.trim() || `Monthly Retainer: ${gig.title}`,
+        monthlySubtotalPi: fee.subtotalPi,
+        feeBps: fee.feeBps,
+        platformFeePi: fee.feePi,
+        totalMonthlyPi: fee.totalPi,
+        billingCycleDays: data.billingCycleDays,
+        cyclesCompleted: 1,
+        status: "active",
+        nextBillingAt
+      });
+      await storage.createLedgerEntry({
+        orderId: null,
+        buyerId: req.currentUser.id,
+        freelancerId: gig.sellerId,
+        revenueSource: "buyer_service_fee",
+        subtotalMicroPi: fee.subtotalMicroPi,
+        feeBps: fee.feeBps,
+        feeMicroPi: fee.feeMicroPi,
+        totalMicroPi: fee.totalMicroPi,
+        subtotalPi: fee.subtotalPi,
+        feePi: fee.feePi,
+        totalPi: fee.totalPi,
+        status: "collected",
+        metadata: { retainerId: retainer.id, cycle: 1, feeFloorApplied: fee.feeFloorApplied }
+      });
+      res.status(201).json({ retainer, feeBreakdown: fee });
+    })
+  );
+  router.get(
+    "/retainers/me",
+    requireAuth,
+    h(async (req, res) => {
+      const list = await storage.listRetainersForUser(req.currentUser.id);
+      res.json({ retainers: list });
+    })
+  );
+  router.post(
+    "/retainers/:id/renew",
+    requireAuth,
+    h(async (req, res) => {
+      const ret = await storage.getRetainer(String(req.params.id));
+      if (!ret) return res.status(404).json({ error: "Retainer not found." });
+      if (ret.buyerId !== req.currentUser.id) return res.status(403).json({ error: "Only the buyer can renew a retainer cycle." });
+      if (ret.status !== "active") return res.status(400).json({ error: "Retainer must be active to renew." });
+      const fee = calculateBuyerFee(
+        ret.monthlySubtotalPi,
+        ret.feeBps,
+        getConfiguredFeeMinPi(process.env.PLATFORM_FEE_MIN_PI)
+      );
+      const nextCycle = ret.cyclesCompleted + 1;
+      const updated = await storage.updateRetainer(ret.id, {
+        cyclesCompleted: nextCycle,
+        nextBillingAt: new Date(Date.now() + ret.billingCycleDays * 864e5)
+      });
+      await storage.createLedgerEntry({
+        orderId: null,
+        buyerId: ret.buyerId,
+        freelancerId: ret.sellerId,
+        revenueSource: "buyer_service_fee",
+        subtotalMicroPi: fee.subtotalMicroPi,
+        feeBps: fee.feeBps,
+        feeMicroPi: fee.feeMicroPi,
+        totalMicroPi: fee.totalMicroPi,
+        subtotalPi: fee.subtotalPi,
+        feePi: fee.feePi,
+        totalPi: fee.totalPi,
+        status: "collected",
+        metadata: { retainerId: ret.id, cycle: nextCycle, freelancerPayoutPi: fee.freelancerPayoutPi }
+      });
+      res.json({ retainer: updated, cycleCharged: nextCycle, feeBreakdown: fee });
+    })
+  );
+  for (const action of ["pause", "resume", "cancel"]) {
+    router.post(
+      `/retainers/:id/${action}`,
+      requireAuth,
+      h(async (req, res) => {
+        const ret = await storage.getRetainer(String(req.params.id));
+        if (!ret) return res.status(404).json({ error: "Retainer not found." });
+        if (ret.buyerId !== req.currentUser.id && ret.sellerId !== req.currentUser.id) {
+          return res.status(403).json({ error: "Forbidden." });
+        }
+        const nextStatus = action === "pause" ? "paused" : action === "resume" ? "active" : "cancelled";
+        const updated = await storage.updateRetainer(ret.id, { status: nextStatus });
+        res.json({ retainer: updated });
+      })
+    );
+  }
+  router.get(
+    "/orders/:id/dispute-timeline",
+    requireAuth,
+    h(async (req, res) => {
+      const order = await loadOrderForParty(req, res, "any");
+      if (!order) return;
+      const events = await storage.listDisputeEvents(order.id);
+      res.json({ orderId: order.id, status: order.status, events });
+    })
+  );
+  router.post(
+    "/orders/:id/dispute-evidence",
+    requireAuth,
+    h(async (req, res) => {
+      const order = await loadOrderForParty(req, res, "any");
+      if (!order) return;
+      if (!["disputed", "revision_requested", "delivered"].includes(order.status)) {
+        return res.status(400).json({ error: "Evidence can be submitted during delivery review, revision, or dispute." });
+      }
+      const schema = z2.object({
+        summary: z2.string().min(4).max(1500),
+        evidenceUrl: z2.string().max(1e3).optional(),
+        evidenceHash: z2.string().max(128).optional()
+      });
+      const data = schema.parse(req.body);
+      const isBuyer = order.buyerId === req.currentUser.id;
+      const event = await storage.createDisputeEvent({
+        orderId: order.id,
+        actorId: req.currentUser.id,
+        actorRole: isBuyer ? "buyer" : "seller",
+        eventType: isBuyer ? "evidence_submitted" : "seller_response",
+        summary: data.summary.trim(),
+        evidenceUrl: data.evidenceUrl?.trim() || null,
+        evidenceHash: data.evidenceHash?.trim() || null
+      });
+      res.status(201).json({ event });
+    })
+  );
+  router.get(
+    "/orders/:id/messages",
+    requireAuth,
+    h(async (req, res) => {
+      const order = await loadOrderForParty(req, res, "any");
+      if (!order) return;
+      const messages = await storage.listOrderMessages(order.id);
+      res.json({ orderId: order.id, redactionActive: order.status !== "completed", messages });
+    })
+  );
+  router.post(
+    "/orders/:id/messages",
+    requireAuth,
+    h(async (req, res) => {
+      const order = await loadOrderForParty(req, res, "any");
+      if (!order) return;
+      const bodyText = z2.string().min(1).max(2e3).parse(req.body?.body ?? "").trim();
+      const shouldRedact = order.status !== "completed";
+      const red = shouldRedact ? redactContactInfo(bodyText) : { text: bodyText, redacted: false, redactionCount: 0, matchedTypes: [] };
+      const message = await storage.createOrderMessage({
+        orderId: order.id,
+        senderId: req.currentUser.id,
+        body: red.text,
+        contactRedacted: red.redacted
+      });
+      res.status(201).json({ message, contactRedacted: red.redacted, matchedTypes: red.matchedTypes });
+    })
+  );
+  router.post(
+    "/payments/pipeg/quote",
+    requireAuth,
+    h(async (req, res) => {
+      const schema = z2.object({
+        orderId: z2.string().optional(),
+        subtotalUsd: z2.number().positive()
+      });
+      const data = schema.parse(req.body);
+      const rateQuote = await getPiUsdRate({
+        fallbackRate: process.env.PI_USD_RATE,
+        disableLiveFetch: process.env.NODE_ENV === "test"
+      });
+      const subtotalPi = usdToLockedPi(data.subtotalUsd, rateQuote.piUsdRate);
+      const fee = calculateBuyerFee(
+        subtotalPi,
+        getConfiguredFeeBps(process.env.PLATFORM_FEE_BPS),
+        getConfiguredFeeMinPi(process.env.PLATFORM_FEE_MIN_PI)
+      );
+      const quote = await createPiPegQuote(
+        {
+          orderId: data.orderId ?? null,
+          subtotalUsd: data.subtotalUsd,
+          lockedPiUsdRate: rateQuote.piUsdRate,
+          subtotalPi: fee.subtotalPi,
+          feePi: fee.feePi,
+          totalPi: fee.totalPi
+        },
+        { apiUrl: process.env.PIPEG_API_URL, apiKey: process.env.PIPEG_API_KEY }
+      );
+      res.status(201).json({ quote, feeBreakdown: fee });
+    })
+  );
+  router.post(
+    "/payments/pipeg/verify",
+    requireAuth,
+    h(async (req, res) => {
+      const schema = z2.object({
+        quoteId: z2.string().min(4),
+        totalPi: z2.number().positive(),
+        txid: z2.string().optional()
+      });
+      const data = schema.parse(req.body);
+      const verification = await verifyPiPegSettlement(data, {
+        apiUrl: process.env.PIPEG_API_URL,
+        apiKey: process.env.PIPEG_API_KEY
+      });
+      res.json({ verification });
     })
   );
   router.use((req, res) => {

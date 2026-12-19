@@ -868,6 +868,153 @@ console.log('\n[q] Monetization & Anti-Leakage Suite (4 BUILD NOW Features)')
   setTestPiUsdRate(null)
 }
 
+
+// ── [r] Remaining 5 Gaps: Retainers, Dispute Evidence Timeline, Buyer Fee Floor, Contact Redaction, PiPeg ──
+console.log('\n[r] 5 Remaining Gaps (Retainers, Dispute Timeline, Fee Floor, Redaction, PiPeg)')
+{
+  // 1. Monthly Recurring Retainers
+  const gigsRes = await request(app).get('/api/gigs')
+  const gigList = Array.isArray(gigsRes.body) ? gigsRes.body : (gigsRes.body.gigs ?? gigsRes.body.items ?? [])
+  const samGig = gigList.find((g: any) => g.title?.includes('USD-Pegged')) ?? gigList[0]
+  const retCreate = await agent.post('/api/retainers').send({
+    gigId: samGig.id,
+    monthlySubtotalPi: 100,
+    billingCycleDays: 30,
+    title: 'Monthly Pi Smart Contract Support',
+  })
+  assert('Create monthly retainer returns 201 with 5% buyer fee (105 Pi total)', retCreate.status === 201 && retCreate.body.retainer.totalMonthlyPi === 105 && retCreate.body.retainer.cyclesCompleted === 1)
+  const retId = retCreate.body.retainer.id
+
+  const retMe = await agent.get('/api/retainers/me')
+  assert('GET /api/retainers/me includes created retainer', retMe.status === 200 && retMe.body.retainers.some((r: any) => r.id === retId))
+
+  const retRenew = await agent.post(`/api/retainers/${retId}/renew`).send({})
+  assert('Renew retainer increments cyclesCompleted to 2 with 0% freelancer commission', retRenew.status === 200 && retRenew.body.retainer.cyclesCompleted === 2 && retRenew.body.feeBreakdown.freelancerCommissionBps === 0)
+
+  const retPause = await agent.post(`/api/retainers/${retId}/pause`).send({})
+  assert('Pause retainer sets status=paused', retPause.status === 200 && retPause.body.retainer.status === 'paused')
+
+  const retResume = await agent.post(`/api/retainers/${retId}/resume`).send({})
+  assert('Resume retainer sets status=active', retResume.status === 200 && retResume.body.retainer.status === 'active')
+
+  const retCancel = await agent.post(`/api/retainers/${retId}/cancel`).send({})
+  assert('Cancel retainer sets status=cancelled', retCancel.status === 200 && retCancel.body.retainer.status === 'cancelled')
+
+  // 2. Buyer Fee Floor (5 Pi order -> 0.5 Pi floor instead of 0.25 Pi)
+  const tinyGigRes = await agentSam.post('/api/gigs').send({
+    title: 'Quick 5 Pi Logo Tweak',
+    image: 'https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?w=800',
+    description: 'Fast minor color adjustment for Pi apps.',
+    category: 'Design',
+    tags: ['logo', 'quick'],
+    packages: {
+      basic: { name: 'Basic', price: 5, deliveryDays: 1, revisions: 1, description: 'Quick tweak', features: ['1 edit'] },
+      standard: { name: 'Standard', price: 15, deliveryDays: 2, revisions: 2, description: 'Standard', features: ['2 edits'] },
+      premium: { name: 'Premium', price: 30, deliveryDays: 3, revisions: 3, description: 'Premium', features: ['3 edits'] },
+    },
+  })
+  assertStatus('Create 5 Pi micro-gig → 201', tinyGigRes, 201)
+  const tinyOrdRes = await agent.post('/api/orders').send({
+    gigId: tinyGigRes.body.gig.id,
+    packageTier: 'basic',
+    requirements: 'Adjust badge tint to purple.',
+  })
+  assert(
+    '5 Pi order applies 0.5 Pi buyer fee floor (total=5.5 Pi, freelancer payout=5 Pi)',
+    tinyOrdRes.status === 201 &&
+      tinyOrdRes.body.order.platformFeePi === 0.5 &&
+      tinyOrdRes.body.order.totalPi === 5.5 &&
+      tinyOrdRes.body.order.amountPi === 5 &&
+      tinyOrdRes.body.order.subtotalPi === 5,
+  )
+  const tinyOrdId = tinyOrdRes.body.order.id
+
+  // 3. Contact Redaction (Inquiry + Pre-Completion Order Chat vs Post-Completion Unredacted)
+  const inqLeak = await agent.post('/api/inquiries').send({
+    gigId: tinyGigRes.body.gig.id,
+    sellerId: tinyGigRes.body.gig.sellerId,
+    message: 'Email me at leak@evil.com or t.me/offplatform_user',
+  })
+  assert(
+    'Pre-booking inquiry masks external contact info and sets contactRedacted=true',
+    inqLeak.status === 201 &&
+      inqLeak.body.contactRedacted === true &&
+      !inqLeak.body.message.body.includes('leak@evil.com') &&
+      !inqLeak.body.message.body.includes('t.me/offplatform_user'),
+  )
+
+  const preChat = await agent.post(`/api/orders/${tinyOrdId}/messages`).send({
+    body: 'Call me at +1 555-867-5309 or wa.me/15558675309',
+  })
+  assert(
+    'Pre-completion order chat masks phone/WhatsApp and sets contactRedacted=true',
+    preChat.status === 201 &&
+      preChat.body.contactRedacted === true &&
+      !preChat.body.message.body.includes('867-5309'),
+  )
+
+  // 4. Dispute Evidence Timeline (Fund -> Deliver -> Dispute -> Buyer & Seller Evidence)
+  await agent.post(`/api/orders/${tinyOrdId}/fund`).send({ txid: 'pi_tx_floor_1' })
+  await agentSam.post(`/api/orders/${tinyOrdId}/deliver`).send({ note: 'Delivered tweak' })
+  const dispRes = await agent.post(`/api/orders/${tinyOrdId}/dispute`).send({ reason: 'Color code does not match brand hex.' })
+  assert('Open dispute on delivered order succeeds', dispRes.status === 200 && dispRes.body.order.status === 'disputed')
+
+  const evBuyer = await agent.post(`/api/orders/${tinyOrdId}/dispute-evidence`).send({
+    summary: 'Uploaded brand spec screenshot showing #6C3CE1 requirement.',
+    evidenceUrl: 'https://bazaarwork-app.pages.dev/evidence/spec.png',
+    evidenceHash: 'sha256:abc123',
+  })
+  assertStatus('Buyer submits dispute evidence to timeline → 201', evBuyer, 201)
+
+  const evSeller = await agentSam.post(`/api/orders/${tinyOrdId}/dispute-evidence`).send({
+    summary: 'Attached exported PNG hex inspection proving #6C3CE1 match.',
+  })
+  assertStatus('Seller submits response evidence to timeline → 201', evSeller, 201)
+
+  const tlRes = await agent.get(`/api/orders/${tinyOrdId}/dispute-timeline`)
+  assert(
+    'Dispute Evidence Timeline returns chronological dispute_opened + buyer + seller events',
+    tlRes.status === 200 &&
+      tlRes.body.events.length >= 3 &&
+      tlRes.body.events[0].eventType === 'dispute_opened',
+  )
+
+  // Post-completion order chat is unredacted!
+  const completedOrdRes = await agent.post('/api/orders').send({
+    gigId: tinyGigRes.body.gig.id,
+    packageTier: 'basic',
+    requirements: 'Quick test for post-completion chat.',
+  })
+  const compId = completedOrdRes.body.order.id
+  await agent.post(`/api/orders/${compId}/fund`).send({ txid: 'pi_tx_comp_chat' })
+  await agentSam.post(`/api/orders/${compId}/deliver`).send({ note: 'Done' })
+  await agent.post(`/api/orders/${compId}/complete`).send({})
+  const postChat = await agent.post(`/api/orders/${compId}/messages`).send({
+    body: 'Thanks! Future invoices can go to billing@company.com',
+  })
+  assert(
+    'Completed order chat does NOT redact contact info (contactRedacted=false)',
+    postChat.status === 201 &&
+      postChat.body.contactRedacted === false &&
+      postChat.body.message.body.includes('billing@company.com'),
+  )
+
+  // 5. PiPeg Payment Wiring
+  const pegQ = await agent.post('/api/payments/pipeg/quote').send({
+    orderId: compId,
+    subtotalUsd: 25,
+  })
+  assert(
+    'PiPeg quote endpoint returns signed USD-locked quote',
+    pegQ.status === 201 && pegQ.body.quote.provider === 'pipeg' && pegQ.body.quote.quoteId.startsWith('pipeg_'),
+  )
+  const pegV = await agent.post('/api/payments/pipeg/verify').send({
+    quoteId: pegQ.body.quote.quoteId,
+    totalPi: pegQ.body.quote.totalPi,
+  })
+  assert('PiPeg verify endpoint confirms settlement', pegV.status === 200 && pegV.body.verification.verified === true)
+}
+
 // ── Summary ──────────────────────────────────────────────────────────────────
 console.log(`\n${'─'.repeat(50)}`)
 console.log(`Results: ${passed} passed, ${failed} failed`)

@@ -11,6 +11,7 @@ import assert from 'node:assert/strict'
 import {
   calculateBuyerFee,
   getConfiguredFeeBps,
+  getConfiguredFeeMinPi,
   toMicroPi,
   fromMicroPi,
   sumMicroPiToPi,
@@ -20,6 +21,8 @@ import {
 } from '../shared/fees'
 import { usdToLockedPi, setTestPiUsdRate, getPiUsdRate, DEFAULT_PI_USD_RATE } from '../shared/piPrice'
 import { generateWatermarkedPreview } from '../shared/watermark'
+import { redactContactInfo } from '../shared/redaction'
+import { createPiPegQuote, verifyPiPegSettlement } from '../shared/piPeg'
 
 let passed = 0
 let failed = 0
@@ -49,7 +52,7 @@ await test('toMicroPi / fromMicroPi avoids binary float drift on 19.99 and 0.33'
 })
 
 await test('5% buyer fee on 0.33 Pi → fee=0.0165 Pi, total=0.3465 Pi, freelancer=0.33 Pi (0% commission)', () => {
-  const f = calculateBuyerFee(0.33, 500)
+  const f = calculateBuyerFee(0.33, 500, 0)
   assert.equal(f.subtotalPi, 0.33)
   assert.equal(f.feePi, 0.0165)
   assert.equal(f.totalPi, 0.3465)
@@ -88,7 +91,7 @@ await test('5% buyer fee on 38, 95, 150, 190 Pi exact decimals', () => {
 })
 
 await test('Half-up rounding at micro-Pi boundary (0.000001 Pi @ 500 bps)', () => {
-  const f = calculateBuyerFee(0.00001, 500)
+  const f = calculateBuyerFee(0.00001, 500, 0)
   assert.equal(f.subtotalMicroPi, 10)
   // 10 * 500 = 5000 -> (5000 + 5000) / 10000 = 1 micro-Pi
   assert.equal(f.feeMicroPi, 1)
@@ -171,6 +174,71 @@ await test('Seller advertising & Pro pricing constants match Pi Idea Vetter spec
   assert.equal(GIG_BOOST_PRICES_PI.homepage_spotlight, 95)
   assert.equal(PRO_SUBSCRIPTION_PRICE_PI, 190)
   assert.equal(BID_BOOST_PRICE_PI, 15)
+})
+
+
+// ── Feature 5: Buyer Fee Floor (0.5 Pi default, configurable via env) ────────
+await test('Buyer Fee Floor applies 0.5 Pi min on 5 Pi order (freelancer still gets 100%)', () => {
+  const f = calculateBuyerFee(5, 500)
+  assert.equal(f.subtotalPi, 5)
+  assert.equal(f.feePi, 0.5)
+  assert.equal(f.totalPi, 5.5)
+  assert.equal(f.freelancerPayoutPi, 5)
+  assert.equal(f.freelancerCommissionBps, 0)
+  assert.equal(f.feeFloorApplied, true)
+  assert.equal(f.minFeePi, 0.5)
+})
+
+await test('Normal 150 Pi order exceeds 0.5 Pi floor -> exact 5% (7.5 Pi) with feeFloorApplied=false', () => {
+  const f = calculateBuyerFee(150, 500)
+  assert.equal(f.feePi, 7.5)
+  assert.equal(f.totalPi, 157.5)
+  assert.equal(f.feeFloorApplied, false)
+})
+
+await test('getConfiguredFeeMinPi supports 0, custom positive values, and defaults to 0.5', () => {
+  assert.equal(getConfiguredFeeMinPi(undefined), 0.5)
+  assert.equal(getConfiguredFeeMinPi('0'), 0)
+  assert.equal(getConfiguredFeeMinPi('1.25'), 1.25)
+  assert.equal(getConfiguredFeeMinPi('-2'), 0.5)
+})
+
+// ── Feature 6: Contact Redaction (Anti-Leakage Chat Guard) ───────────────────
+await test('redactContactInfo masks email, phone, Telegram, WhatsApp, Discord, and off-platform URLs', () => {
+  const res = redactContactInfo('Reach me at alice@example.com or +1 555-234-5678 or t.me/alice_dev or https://offplatform.io/pay')
+  assert.equal(res.redacted, true)
+  assert.ok(res.redactionCount >= 4)
+  assert.ok(!res.text.includes('alice@example.com'))
+  assert.ok(!res.text.includes('555-234-5678'))
+  assert.ok(!res.text.includes('t.me/alice_dev'))
+  assert.ok(!res.text.includes('offplatform.io'))
+  assert.ok(res.text.includes('[redacted — keep chat in BazaarWork until order completion]'))
+})
+
+await test('redactContactInfo preserves BazaarWork URLs and normal project chat', () => {
+  const clean = 'Check my gig at https://bazaarwork-app.pages.dev/gig/123 — delivery in 3 days!'
+  const res = redactContactInfo(clean)
+  assert.equal(res.redacted, false)
+  assert.equal(res.text, clean)
+})
+
+// ── Feature 7: PiPeg USD-Locked Settlement Adapter ───────────────────────────
+await test('PiPeg simulated adapter generates signed quote and verifies settlement deterministically', async () => {
+  const quote = await createPiPegQuote({
+    orderId: 'ord_pipeg_1',
+    subtotalUsd: 50,
+    lockedPiUsdRate: 0.25,
+    subtotalPi: 200,
+    feePi: 10,
+    totalPi: 210,
+  })
+  assert.equal(quote.provider, 'pipeg')
+  assert.equal(quote.mode, 'simulated')
+  assert.ok(quote.quoteId.startsWith('pipeg_'))
+  assert.equal(quote.totalPi, 210)
+  const ver = await verifyPiPegSettlement({ quoteId: quote.quoteId, totalPi: quote.totalPi })
+  assert.equal(ver.verified, true)
+  assert.equal(ver.mode, 'simulated')
 })
 
 console.log(`\n${'─'.repeat(50)}`)

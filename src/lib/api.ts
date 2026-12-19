@@ -15,6 +15,10 @@ import type {
   ProSubscription,
   JobBrief,
   BriefProposal,
+  Retainer,
+  DisputeEvent,
+  OrderMessage,
+  PiPegQuote,
   PortfolioItem,
   PublicUser,
   SessionUser,
@@ -190,12 +194,12 @@ export const api = {
     sellerId: string
     message?: string
     attachments?: InquiryAttachment[]
-  }) => request<{ inquiry: InquiryThread; message: InquiryMessage | null }>('/inquiries', { method: 'POST', body: JSON.stringify(data) }),
+  }) => request<{ inquiry: InquiryThread; message: InquiryMessage | null; contactRedacted?: boolean }>('/inquiries', { method: 'POST', body: JSON.stringify(data) }),
   inquiries: () => request<{ inquiries: InquiryThread[] }>('/inquiries'),
   inquiryMessages: (inquiryId: string) =>
     request<{ inquiry: InquiryThread; messages: InquiryMessage[] }>(`/inquiries/${inquiryId}/messages`),
   sendInquiryMessage: (inquiryId: string, body: string, attachments: InquiryAttachment[] = []) =>
-    request<{ message: InquiryMessage }>(`/inquiries/${inquiryId}/messages`, {
+    request<{ message: InquiryMessage; contactRedacted?: boolean }>(`/inquiries/${inquiryId}/messages`, {
       method: 'POST',
       body: JSON.stringify({ body, attachments }),
     }),
@@ -243,4 +247,29 @@ export const api = {
       `/briefs/${briefId}/proposals/${proposalId}/boost`,
       { method: 'POST', body: JSON.stringify({ useProCredit }) },
     ),
+  createRetainer: (data: { gigId: string; monthlySubtotalPi?: number; billingCycleDays?: number; title?: string }) =>
+    request<{ retainer: Retainer }>('/retainers', { method: 'POST', body: JSON.stringify(data) }),
+  myRetainers: () => request<{ retainers: Retainer[] }>('/retainers/me'),
+  renewRetainer: (id: string) => request<{ retainer: Retainer; cycleCharged: number }>(`/retainers/${id}/renew`, { method: 'POST' }),
+  pauseRetainer: (id: string) => request<{ retainer: Retainer }>(`/retainers/${id}/pause`, { method: 'POST' }),
+  resumeRetainer: (id: string) => request<{ retainer: Retainer }>(`/retainers/${id}/resume`, { method: 'POST' }),
+  cancelRetainer: (id: string) => request<{ retainer: Retainer }>(`/retainers/${id}/cancel`, { method: 'POST' }),
+  disputeTimeline: (orderId: string) =>
+    request<{ orderId: string; status: string; events: DisputeEvent[] }>(`/orders/${orderId}/dispute-timeline`),
+  submitDisputeEvidence: (orderId: string, data: { summary: string; evidenceUrl?: string; evidenceHash?: string }) =>
+    request<{ event: DisputeEvent }>(`/orders/${orderId}/dispute-evidence`, { method: 'POST', body: JSON.stringify(data) }),
+  orderMessages: (orderId: string) =>
+    request<{ orderId: string; redactionActive: boolean; messages: OrderMessage[] }>(`/orders/${orderId}/messages`),
+  sendOrderMessage: (orderId: string, body: string) =>
+    request<{ message: OrderMessage; contactRedacted: boolean }>(`/orders/${orderId}/messages`, {
+      method: 'POST',
+      body: JSON.stringify({ body }),
+    }),
+  piPegQuote: (data: { orderId?: string; subtotalUsd: number }) =>
+    request<{ quote: PiPegQuote }>('/payments/pipeg/quote', { method: 'POST', body: JSON.stringify(data) }),
+  piPegVerify: (data: { quoteId: string; totalPi: number; txid?: string }) =>
+    request<{ verification: { quoteId: string; verified: boolean; mode: 'live' | 'simulated' } }>('/payments/pipeg/verify', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    }),
 }

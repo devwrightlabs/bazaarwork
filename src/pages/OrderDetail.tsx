@@ -7,7 +7,7 @@ import { fundEscrowPayment } from '../lib/pi'
 import { statusColors, statusLabels, formatDate } from '../lib/orderStatus'
 import { DetailPageSkeleton, ErrorState, SuccessToast } from '../components/ScreenStates'
 import { getBuyerProtectionStatus } from '../../shared/buyerProtection'
-import type { Order, OrderDeliverable } from '../types'
+import type { Order, OrderDeliverable , DisputeEvent, OrderMessage} from '../types'
 
 const TIMELINE: { key: string; label: string }[] = [
   { key: 'created', label: 'Created' },
@@ -49,6 +49,12 @@ export default function OrderDetail() {
   const [loadError, setLoadError] = useState(false)
   const [toast, setToast] = useState<string | null>(null)
   const [deliverables, setDeliverables] = useState<OrderDeliverable[]>([])
+  const [disputeEvents, setDisputeEvents] = useState<DisputeEvent[]>([])
+  const [evidenceSummary, setEvidenceSummary] = useState('')
+  const [evidenceUrl, setEvidenceUrl] = useState('')
+  const [orderMessages, setOrderMessages] = useState<OrderMessage[]>([])
+  const [chatInput, setChatInput] = useState('')
+  const [chatRedactedNotice, setChatRedactedNotice] = useState(false)
   const [delivFileName, setDelivFileName] = useState('')
   const [delivMime, setDelivMime] = useState('text/plain')
   const [delivData, setDelivData] = useState('')
@@ -479,7 +485,7 @@ export default function OrderDetail() {
                 <span>{order.subtotalPi ?? order.amountPi} π</span>
               </div>
               <div style={{ display: 'flex', justifyContent: 'space-between', paddingTop: 6, borderTop: '1px solid var(--border)', fontWeight: 700 }}>
-                <span>Total Escrow Due</span>
+                <span>Total Escrow Due{Boolean(order.lockedPiUsdRate) ? ' · PiPeg USD-Locked Settlement' : ''}</span>
                 <span style={{ fontSize: 17, color: 'var(--primary-light)' }}><span className="pi-symbol">π</span> {order.totalPi ?? order.amountPi}</span>
               </div>
               {order.subtotalUsd && order.lockedPiUsdRate && (
@@ -685,6 +691,113 @@ export default function OrderDetail() {
             </div>
           ) : null}
         </div>
+
+        {/* In-App Order Chat (Contact Redaction active until order completed) */}
+        <div className="card" style={{ padding: 20, marginTop: 20 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
+            <h3 style={{ fontSize: 16 }}>In-App Order Chat</h3>
+            <span className="badge badge-primary" style={{ fontSize: 11 }}>
+              {order.status === 'completed' ? 'Unlocked (Order Completed)' : 'Contact Redaction Active'}
+            </span>
+          </div>
+          {chatRedactedNotice && (
+            <div style={{ padding: '8px 12px', borderRadius: 8, background: 'rgba(245, 158, 11, 0.12)', color: 'var(--accent)', fontSize: 12, marginBottom: 10 }}>
+              External contact info was automatically redacted — keep chat in BazaarWork until order completion.
+            </div>
+          )}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8, maxHeight: 220, overflowY: 'auto', marginBottom: 12 }}>
+            {orderMessages.length === 0 ? (
+              <p style={{ fontSize: 13, color: 'var(--text-muted)' }}>No messages yet. Coordinate deliverables safely here.</p>
+            ) : (
+              orderMessages.map((m) => (
+                <div key={m.id} style={{ padding: '8px 12px', borderRadius: 8, background: 'var(--bg-surface)', border: '1px solid var(--border)', fontSize: 13 }}>
+                  <p style={{ color: 'var(--text-primary)' }}>{m.body}</p>
+                  {m.contactRedacted && <span style={{ fontSize: 11, color: 'var(--accent)' }}>Contact info redacted</span>}
+                </div>
+              ))
+            )}
+          </div>
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault()
+              if (!chatInput.trim()) return
+              const res = await api.sendOrderMessage(order.id, chatInput.trim())
+              setOrderMessages((prev) => [...prev, res.message])
+              if (res.contactRedacted) setChatRedactedNotice(true)
+              setChatInput('')
+            }}
+            style={{ display: 'flex', gap: 8 }}
+          >
+            <input
+              value={chatInput}
+              onChange={(e) => setChatInput(e.target.value)}
+              placeholder="Send an order update…"
+              style={{ flex: 1, padding: '8px 12px', borderRadius: 8, border: '1px solid var(--border)', background: 'var(--bg-surface)', color: 'var(--text-primary)', fontSize: 13 }}
+            />
+            <button type="submit" className="btn btn-primary" style={{ padding: '8px 14px', fontSize: 13 }}>Send</button>
+          </form>
+        </div>
+
+        {/* Dispute Evidence Timeline */}
+        {(order.status === 'disputed' || order.status === 'revision_requested' || disputeEvents.length > 0) && (
+          <div className="card" style={{ padding: 20, marginTop: 20 }}>
+            <h3 style={{ fontSize: 16, marginBottom: 12 }}>Dispute Evidence Timeline</h3>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginBottom: 14 }}>
+              {disputeEvents.length === 0 ? (
+                <p style={{ fontSize: 13, color: 'var(--text-muted)' }}>No timeline events logged yet.</p>
+              ) : (
+                disputeEvents.map((ev) => (
+                  <div key={ev.id} style={{ padding: '10px 12px', borderRadius: 8, background: 'var(--bg-surface)', borderLeft: '3px solid var(--primary)', fontSize: 13 }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, color: 'var(--text-muted)', marginBottom: 4 }}>
+                      <strong>{ev.actorRole.toUpperCase()} · {ev.eventType.replace('_', ' ')}</strong>
+                      <span>{formatDate(ev.createdAt)}</span>
+                    </div>
+                    <p style={{ color: 'var(--text-primary)' }}>{ev.summary}</p>
+                    {ev.evidenceUrl && (
+                      <a href={ev.evidenceUrl} target="_blank" rel="noreferrer" style={{ fontSize: 12, color: 'var(--primary-light)', display: 'inline-block', marginTop: 4 }}>
+                        Evidence Attachment
+                      </a>
+                    )}
+                  </div>
+                ))
+              )}
+            </div>
+            {['disputed', 'revision_requested', 'delivered'].includes(order.status) && (
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault()
+                  if (evidenceSummary.trim().length < 4) return
+                  const res = await api.submitDisputeEvidence(order.id, {
+                    summary: evidenceSummary.trim(),
+                    evidenceUrl: evidenceUrl.trim() || undefined,
+                  })
+                  setDisputeEvents((prev) => [...prev, res.event])
+                  setEvidenceSummary('')
+                  setEvidenceUrl('')
+                }}
+                style={{ display: 'flex', flexDirection: 'column', gap: 8 }}
+              >
+                <textarea
+                  value={evidenceSummary}
+                  onChange={(e) => setEvidenceSummary(e.target.value)}
+                  placeholder="Submit timestamped dispute evidence or response…"
+                  rows={2}
+                  style={{ padding: '8px 12px', borderRadius: 8, border: '1px solid var(--border)', background: 'var(--bg-surface)', color: 'var(--text-primary)', fontSize: 13 }}
+                />
+                <input
+                  value={evidenceUrl}
+                  onChange={(e) => setEvidenceUrl(e.target.value)}
+                  placeholder="Optional screenshot / file URL or SHA-256 hash"
+                  style={{ padding: '8px 12px', borderRadius: 8, border: '1px solid var(--border)', background: 'var(--bg-surface)', color: 'var(--text-primary)', fontSize: 13 }}
+                />
+                <button type="submit" className="btn btn-outline" style={{ alignSelf: 'flex-start', fontSize: 13 }}>
+                  Append Evidence to Timeline
+                </button>
+              </form>
+            )}
+          </div>
+        )}
+
       </div>
       <SuccessToast message={toast} onClose={() => setToast(null)} />
     </div>

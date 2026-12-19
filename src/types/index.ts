@@ -341,3 +341,55 @@ export interface PlatformRevenueSummary {
     createdAt: string
   }>
 }
+
+export interface Retainer {
+  id: string
+  gigId: string
+  buyerId: string
+  sellerId: string
+  title: string
+  monthlySubtotalPi: number
+  feeBps: number
+  platformFeePi: number
+  totalMonthlyPi: number
+  billingCycleDays: number
+  cyclesCompleted: number
+  status: 'active' | 'paused' | 'cancelled'
+  nextBillingAt: string
+  createdAt: string
+}
+
+export interface DisputeEvent {
+  id: string
+  orderId: string
+  actorId: string
+  actorRole: 'buyer' | 'seller' | 'system'
+  eventType: 'dispute_opened' | 'evidence_submitted' | 'seller_response' | 'revision_requested' | 'resolved'
+  summary: string
+  evidenceUrl?: string | null
+  evidenceHash?: string | null
+  createdAt: string
+}
+
+export interface OrderMessage {
+  id: string
+  orderId: string
+  senderId: string
+  body: string
+  contactRedacted: boolean
+  createdAt: string
+}
+
+export interface PiPegQuote {
+  quoteId: string
+  provider: 'pipeg'
+  mode: 'live' | 'simulated'
+  orderId: string | null
+  subtotalUsd: number
+  lockedPiUsdRate: number
+  subtotalPi: number
+  feePi: number
+  totalPi: number
+  expiresAt: string
+  signature: string
+}

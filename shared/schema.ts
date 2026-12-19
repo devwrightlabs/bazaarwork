@@ -284,6 +284,46 @@ export const briefProposals = pgTable('brief_proposals', {
   createdAt: timestamp('created_at').notNull().defaultNow(),
 })
 
+
+export const retainers = pgTable('retainers', {
+  id: id(),
+  gigId: text('gig_id').notNull().references(() => gigs.id, { onDelete: 'cascade' }),
+  buyerId: text('buyer_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  sellerId: text('seller_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  title: text('title').notNull(),
+  monthlySubtotalPi: doublePrecision('monthly_subtotal_pi').notNull(),
+  feeBps: integer('fee_bps').notNull().default(500),
+  platformFeePi: doublePrecision('platform_fee_pi').notNull().default(0),
+  totalMonthlyPi: doublePrecision('total_monthly_pi').notNull(),
+  billingCycleDays: integer('billing_cycle_days').notNull().default(30),
+  cyclesCompleted: integer('cycles_completed').notNull().default(1),
+  status: text('status').notNull().default('active'),
+  nextBillingAt: timestamp('next_billing_at').notNull(),
+  createdAt: timestamp('created_at').notNull().defaultNow(),
+  updatedAt: timestamp('updated_at').notNull().defaultNow(),
+})
+
+export const disputeEvents = pgTable('dispute_events', {
+  id: id(),
+  orderId: text('order_id').notNull().references(() => orders.id, { onDelete: 'cascade' }),
+  actorId: text('actor_id').references(() => users.id, { onDelete: 'set null' }),
+  actorRole: text('actor_role').notNull(),
+  eventType: text('event_type').notNull(),
+  summary: text('summary').notNull(),
+  evidenceUrl: text('evidence_url'),
+  evidenceHash: text('evidence_hash'),
+  createdAt: timestamp('created_at').notNull().defaultNow(),
+})
+
+export const orderMessages = pgTable('order_messages', {
+  id: id(),
+  orderId: text('order_id').notNull().references(() => orders.id, { onDelete: 'cascade' }),
+  senderId: text('sender_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  body: text('body').notNull(),
+  contactRedacted: boolean('contact_redacted').notNull().default(false),
+  createdAt: timestamp('created_at').notNull().defaultNow(),
+})
+
 // ---------- Relations ----------
 
 export const usersRelations = relations(users, ({ many }) => ({

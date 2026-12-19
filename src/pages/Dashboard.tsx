@@ -7,9 +7,9 @@ import { DashboardSkeleton, EmptyState, ErrorState, SuccessToast } from '../comp
 import { useAuth } from '../context/AuthContext'
 import { api } from '../lib/api'
 import { statusColors, statusLabels, formatDate } from '../lib/orderStatus'
-import type { Gig, GigBoost, InquiryThread, JobBrief, Order, PlatformRevenueSummary, PortfolioItem, ProSubscription, UserReview } from '../types'
+import type { Gig, GigBoost, InquiryThread, JobBrief, Order, PlatformRevenueSummary, PortfolioItem, ProSubscription, Retainer, UserReview } from '../types'
 
-type Tab = 'overview' | 'buying' | 'selling' | 'gigs' | 'promote' | 'briefs' | 'revenue' | 'messages' | 'portfolio' | 'reviews'
+type Tab = 'overview' | 'buying' | 'selling' | 'gigs' | 'retainers' | 'promote' | 'briefs' | 'revenue' | 'messages' | 'portfolio' | 'reviews'
 
 function StarRow({ rating, size = 14 }: { rating: number; size?: number }) {
   return (
@@ -54,6 +54,8 @@ export default function Dashboard() {
   const [myBoosts, setMyBoosts] = useState<GigBoost[]>([])
   const [proSub, setProSub] = useState<ProSubscription | null>(null)
   const [briefs, setBriefs] = useState<JobBrief[]>([])
+  const [retainers, setRetainers] = useState<Retainer[]>([])
+  useEffect(() => { if (user) api.myRetainers().then((r) => setRetainers(r.retainers)).catch(() => {}) }, [user])
   const [revenue, setRevenue] = useState<PlatformRevenueSummary | null>(null)
   const [briefTitle, setBriefTitle] = useState('')
   const [briefDesc, setBriefDesc] = useState('')
@@ -210,7 +212,8 @@ export default function Dashboard() {
           ['buying', 'My Purchases'],
           ['selling', 'Sales'],
           ['gigs', 'My Gigs'],
-          ['promote', 'Promote & Pro'],
+          ['retainers', `Retainers (${retainers.length})`],
+              ['promote', 'Promote & Pro'],
           ['briefs', 'Job Briefs'],
           ['revenue', 'Platform Revenue'],
           ['messages', `Messages (${inquiries.length})`],
@@ -387,6 +390,90 @@ export default function Dashboard() {
                   )}
                 </div>
               </div>
+            </div>
+          )}
+
+          
+          {tab === 'retainers' && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
+                <div>
+                  <h2 style={{ fontSize: 20 }}>Monthly Recurring Retainers</h2>
+                  <p style={{ fontSize: 13, color: 'var(--text-secondary)' }}>Automated 30-day cycles with 0% freelancer commission and transparent buyer escrow.</p>
+                </div>
+                <Link to="/browse" className="btn btn-primary" style={{ fontSize: 13 }}>Browse Gigs for Retainer</Link>
+              </div>
+              {retainers.length === 0 ? (
+                <EmptyState
+                  title="No active monthly retainers yet"
+                  description="Start a monthly retainer directly from any gig page for ongoing design, development, or content work."
+                  action={<button className="btn btn-primary" onClick={() => navigate('/browse')}>Explore Marketplace</button>}
+                />
+              ) : (
+                retainers.map((r) => (
+                  <div key={r.id} className="card" style={{ padding: 18, display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
+                    <div>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 }}>
+                        <strong style={{ fontSize: 15 }}>{r.title}</strong>
+                        <span className="badge badge-primary" style={{ textTransform: 'capitalize' }}>{r.status}</span>
+                      </div>
+                      <p style={{ fontSize: 13, color: 'var(--text-secondary)' }}>
+                        {r.monthlySubtotalPi} π/mo + {r.platformFeePi} π buyer fee = <strong>{r.totalMonthlyPi} π</strong> · Cycle #{r.cyclesCompleted} · Next billing {formatDate(r.nextBillingAt)}
+                      </p>
+                    </div>
+                    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                      {r.status === 'active' && r.buyerId === user?.id && (
+                        <button
+                          className="btn btn-primary"
+                          style={{ padding: '6px 12px', fontSize: 12 }}
+                          onClick={async () => {
+                            const res = await api.renewRetainer(r.id)
+                            setRetainers((prev) => prev.map((x) => (x.id === r.id ? res.retainer : x)))
+                          }}
+                        >
+                          Renew Next Cycle
+                        </button>
+                      )}
+                      {r.status === 'active' && (
+                        <button
+                          className="btn btn-outline"
+                          style={{ padding: '6px 12px', fontSize: 12 }}
+                          onClick={async () => {
+                            const res = await api.pauseRetainer(r.id)
+                            setRetainers((prev) => prev.map((x) => (x.id === r.id ? res.retainer : x)))
+                          }}
+                        >
+                          Pause
+                        </button>
+                      )}
+                      {r.status === 'paused' && (
+                        <button
+                          className="btn btn-outline"
+                          style={{ padding: '6px 12px', fontSize: 12 }}
+                          onClick={async () => {
+                            const res = await api.resumeRetainer(r.id)
+                            setRetainers((prev) => prev.map((x) => (x.id === r.id ? res.retainer : x)))
+                          }}
+                        >
+                          Resume
+                        </button>
+                      )}
+                      {r.status !== 'cancelled' && (
+                        <button
+                          className="btn btn-ghost"
+                          style={{ padding: '6px 12px', fontSize: 12, color: 'var(--error)' }}
+                          onClick={async () => {
+                            const res = await api.cancelRetainer(r.id)
+                            setRetainers((prev) => prev.map((x) => (x.id === r.id ? res.retainer : x)))
+                          }}
+                        >
+                          Cancel
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                ))
+              )}
             </div>
           )}
 

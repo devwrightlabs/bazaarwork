@@ -2,6 +2,7 @@ import { getBuyerProtectionStatus } from '../shared/buyerProtection'
 import {
   calculateBuyerFee,
   getConfiguredFeeBps,
+  getConfiguredFeeMinPi,
   toMicroPi,
   sumMicroPiToPi,
   GIG_BOOST_PRICES_PI,
@@ -14,6 +15,8 @@ import {
 } from '../shared/fees'
 import { getPiUsdRate, usdToLockedPi, RATE_LOCK_WINDOW_MS } from '../shared/piPrice'
 import { generateWatermarkedPreview } from '../shared/watermark'
+import { redactContactInfo } from '../shared/redaction'
+import { createPiPegQuote, verifyPiPegSettlement } from '../shared/piPeg'
 import { normalizeGigPackages, getPackageForTier, normalizeTierKey, computeOnTimeScore, injectGigMetaTags, type OnTimeStats, type PortfolioItem, type InquiryAttachment } from '../shared/marketplace'
 
 interface D1PreparedStatement {
@@ -40,6 +43,9 @@ interface Env {
   PI_APP_STUDIO_AUTH_URL?: string
   PLATFORM_FEE_BPS?: string
   PI_USD_RATE?: string
+  PLATFORM_FEE_MIN_PI?: string
+  PIPEG_API_URL?: string
+  PIPEG_API_KEY?: string
 }
 
 const DEFAULT_APP_STUDIO_AUTH_URL =
@@ -1069,6 +1075,132 @@ export default {
         await env.DB.prepare('INSERT INTO platform_fee_ledger (id, order_id, buyer_id, freelancer_id, revenue_source, subtotal_micro_pi, fee_bps, fee_micro_pi, total_micro_pi, subtotal_pi, fee_pi, total_pi, status, metadata, created_at) VALUES (?, NULL, ?, ?, ?, ?, 10000, ?, ?, ?, ?, ?, ?, ?, ?)')
           .bind(uid('led_'), currentUser.id, currentUser.id, 'bid_boost', micro, micro, micro, pricePi, pricePi, pricePi, 'collected', JSON.stringify({ briefId, proposalId: propId }), now).run()
         return json({ proposal: { id: propId, featured: true, boostedAt: now }, pricePi })
+      }
+
+
+      // Monthly Recurring Retainers (Worker parity)
+      if (path === '/api/retainers' && method === 'POST') {
+        const gigId = String(body.gigId ?? '')
+        const gRow = await env.DB.prepare('SELECT * FROM gigs WHERE id = ?').bind(gigId).first()
+        if (!gRow) return json({ error: 'Gig not found.' }, 404)
+        const gig = mapGig(gRow)
+        if (gig.sellerId === currentUser.id) return json({ error: 'Cannot start retainer on own gig.' }, 400)
+        const basic = getPackageForTier(gig.packages as Record<string, any>, 'basic')
+        const subtotalPi = Number(body.monthlySubtotalPi ?? basic.price)
+        const billingCycleDays = Number(body.billingCycleDays ?? 30)
+        const fee = calculateBuyerFee(subtotalPi, getConfiguredFeeBps(env.PLATFORM_FEE_BPS), getConfiguredFeeMinPi(env.PLATFORM_FEE_MIN_PI))
+        const now = new Date()
+        const nextBillingAt = new Date(now.getTime() + billingCycleDays * 86_400_000).toISOString()
+        const retId = uid('ret_')
+        const title = String(body.title ?? `Monthly Retainer: ${gig.title}`).slice(0, 160)
+        await env.DB.prepare(
+          'INSERT INTO retainers (id, gig_id, buyer_id, seller_id, title, monthly_subtotal_pi, fee_bps, platform_fee_pi, total_monthly_pi, billing_cycle_days, cycles_completed, status, next_billing_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?)'
+        ).bind(retId, gig.id, currentUser.id, gig.sellerId, title, fee.subtotalPi, fee.feeBps, fee.feePi, fee.totalPi, billingCycleDays, 'active', nextBillingAt, now.toISOString(), now.toISOString()).run()
+        await env.DB.prepare(
+          'INSERT INTO platform_fee_ledger (id, order_id, buyer_id, freelancer_id, revenue_source, subtotal_micro_pi, fee_bps, fee_micro_pi, total_micro_pi, subtotal_pi, fee_pi, total_pi, status, metadata, created_at) VALUES (?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+        ).bind(uid('led_'), currentUser.id, gig.sellerId, 'buyer_service_fee', fee.subtotalMicroPi, fee.feeBps, fee.feeMicroPi, fee.totalMicroPi, fee.subtotalPi, fee.feePi, fee.totalPi, 'collected', JSON.stringify({ retainerId: retId, cycle: 1 }), now.toISOString()).run()
+        return json({ retainer: { id: retId, gigId: gig.id, title, monthlySubtotalPi: fee.subtotalPi, platformFeePi: fee.feePi, totalMonthlyPi: fee.totalPi, cyclesCompleted: 1, status: 'active', nextBillingAt }, feeBreakdown: fee }, 201)
+      }
+
+      if (path === '/api/retainers/me' && method === 'GET') {
+        const rows = (await env.DB.prepare('SELECT * FROM retainers WHERE buyer_id = ? OR seller_id = ? ORDER BY created_at DESC').bind(currentUser.id, currentUser.id).all()).results
+        return json({ retainers: rows })
+      }
+
+      const retActionMatch = path.match(/^\/api\/retainers\/([^/]+)\/(renew|pause|resume|cancel)$/)
+      if (retActionMatch && method === 'POST') {
+        const [, retId, action] = retActionMatch
+        const rRow = await env.DB.prepare('SELECT * FROM retainers WHERE id = ?').bind(retId).first()
+        if (!rRow) return json({ error: 'Retainer not found.' }, 404)
+        if (String(rRow.buyer_id) !== currentUser.id && String(rRow.seller_id) !== currentUser.id) return json({ error: 'Forbidden.' }, 403)
+        const now = new Date()
+        if (action === 'renew') {
+          if (String(rRow.buyer_id) !== currentUser.id) return json({ error: 'Only buyer can renew.' }, 403)
+          if (String(rRow.status) !== 'active') return json({ error: 'Retainer must be active.' }, 400)
+          const fee = calculateBuyerFee(Number(rRow.monthly_subtotal_pi), Number(rRow.fee_bps), getConfiguredFeeMinPi(env.PLATFORM_FEE_MIN_PI))
+          const nextCycle = Number(rRow.cycles_completed ?? 1) + 1
+          const nextBillingAt = new Date(now.getTime() + Number(rRow.billing_cycle_days ?? 30) * 86_400_000).toISOString()
+          await env.DB.prepare('UPDATE retainers SET cycles_completed = ?, next_billing_at = ?, updated_at = ? WHERE id = ?').bind(nextCycle, nextBillingAt, now.toISOString(), retId).run()
+          await env.DB.prepare('INSERT INTO platform_fee_ledger (id, order_id, buyer_id, freelancer_id, revenue_source, subtotal_micro_pi, fee_bps, fee_micro_pi, total_micro_pi, subtotal_pi, fee_pi, total_pi, status, metadata, created_at) VALUES (?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+            .bind(uid('led_'), String(rRow.buyer_id), String(rRow.seller_id), 'buyer_service_fee', fee.subtotalMicroPi, fee.feeBps, fee.feeMicroPi, fee.totalMicroPi, fee.subtotalPi, fee.feePi, fee.totalPi, 'collected', JSON.stringify({ retainerId: retId, cycle: nextCycle }), now.toISOString()).run()
+          return json({ retainer: { id: retId, cyclesCompleted: nextCycle, status: 'active', nextBillingAt }, cycleCharged: nextCycle, feeBreakdown: fee })
+        }
+        const nextStatus = action === 'pause' ? 'paused' : action === 'resume' ? 'active' : 'cancelled'
+        await env.DB.prepare('UPDATE retainers SET status = ?, updated_at = ? WHERE id = ?').bind(nextStatus, now.toISOString(), retId).run()
+        return json({ retainer: { id: retId, status: nextStatus } })
+      }
+
+      // Dispute Evidence Timeline (Worker parity)
+      const dispTlMatch = path.match(/^\/api\/orders\/([^/]+)\/(dispute-timeline|dispute-evidence)$/)
+      if (dispTlMatch) {
+        const [, ordId, kind] = dispTlMatch
+        const oRow = await env.DB.prepare('SELECT * FROM orders WHERE id = ?').bind(ordId).first()
+        if (!oRow) return json({ error: 'Order not found.' }, 404)
+        const ord = mapOrder(oRow)
+        if (ord.buyerId !== currentUser.id && ord.sellerId !== currentUser.id) return json({ error: 'Forbidden.' }, 403)
+        if (kind === 'dispute-timeline' && method === 'GET') {
+          const events = (await env.DB.prepare('SELECT * FROM dispute_events WHERE order_id = ? ORDER BY created_at ASC').bind(ordId).all()).results
+          return json({ orderId: ordId, status: ord.status, events })
+        }
+        if (kind === 'dispute-evidence' && method === 'POST') {
+          const summary = String(body.summary ?? '').trim()
+          if (summary.length < 4) return json({ error: 'Evidence summary is required.' }, 400)
+          const isBuyer = ord.buyerId === currentUser.id
+          const evId = uid('dev_')
+          const now = new Date().toISOString()
+          await env.DB.prepare('INSERT INTO dispute_events (id, order_id, actor_id, actor_role, event_type, summary, evidence_url, evidence_hash, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+            .bind(evId, ordId, currentUser.id, isBuyer ? 'buyer' : 'seller', isBuyer ? 'evidence_submitted' : 'seller_response', summary.slice(0, 1500), body.evidenceUrl ? String(body.evidenceUrl) : null, body.evidenceHash ? String(body.evidenceHash) : null, now).run()
+          return json({ event: { id: evId, orderId: ordId, actorRole: isBuyer ? 'buyer' : 'seller', summary, createdAt: now } }, 201)
+        }
+      }
+
+      // In-App Order Chat with Pre-Completion Contact Redaction (Worker parity)
+      const ordMsgMatch = path.match(/^\/api\/orders\/([^/]+)\/messages$/)
+      if (ordMsgMatch) {
+        const ordId = ordMsgMatch[1]
+        const oRow = await env.DB.prepare('SELECT * FROM orders WHERE id = ?').bind(ordId).first()
+        if (!oRow) return json({ error: 'Order not found.' }, 404)
+        const ord = mapOrder(oRow)
+        if (ord.buyerId !== currentUser.id && ord.sellerId !== currentUser.id) return json({ error: 'Forbidden.' }, 403)
+        if (method === 'GET') {
+          const msgs = (await env.DB.prepare('SELECT * FROM order_messages WHERE order_id = ? ORDER BY created_at ASC').bind(ordId).all()).results
+          return json({ orderId: ordId, redactionActive: ord.status !== 'completed', messages: msgs })
+        }
+        if (method === 'POST') {
+          const txt = String(body.body ?? '').trim()
+          if (!txt) return json({ error: 'Message body is required.' }, 400)
+          const red = ord.status !== 'completed' ? redactContactInfo(txt.slice(0, 2000)) : { text: txt.slice(0, 2000), redacted: false, redactionCount: 0, matchedTypes: [] }
+          const msgId = uid('omsg_')
+          const now = new Date().toISOString()
+          await env.DB.prepare('INSERT INTO order_messages (id, order_id, sender_id, body, contact_redacted, created_at) VALUES (?, ?, ?, ?, ?, ?)')
+            .bind(msgId, ordId, currentUser.id, red.text, red.redacted ? 1 : 0, now).run()
+          return json({ message: { id: msgId, orderId: ordId, senderId: currentUser.id, body: red.text, contactRedacted: red.redacted, createdAt: now }, contactRedacted: red.redacted }, 201)
+        }
+      }
+
+      // PiPeg USD-Locked Settlement Adapter (Worker parity)
+      if (path === '/api/payments/pipeg/quote' && method === 'POST') {
+        const subtotalUsd = Number(body.subtotalUsd ?? 0)
+        if (!(subtotalUsd > 0)) return json({ error: 'subtotalUsd must be positive.' }, 400)
+        const rateQuote = await getPiUsdRate({ fallbackRate: env.PI_USD_RATE })
+        const subtotalPi = usdToLockedPi(subtotalUsd, rateQuote.piUsdRate)
+        const fee = calculateBuyerFee(subtotalPi, getConfiguredFeeBps(env.PLATFORM_FEE_BPS), getConfiguredFeeMinPi(env.PLATFORM_FEE_MIN_PI))
+        const quote = await createPiPegQuote(
+          { orderId: body.orderId ? String(body.orderId) : null, subtotalUsd, lockedPiUsdRate: rateQuote.piUsdRate, subtotalPi: fee.subtotalPi, feePi: fee.feePi, totalPi: fee.totalPi },
+          { apiUrl: env.PIPEG_API_URL, apiKey: env.PIPEG_API_KEY },
+        )
+        return json({ quote, feeBreakdown: fee }, 201)
+      }
+
+      if (path === '/api/payments/pipeg/verify' && method === 'POST') {
+        const quoteId = String(body.quoteId ?? '')
+        const totalPi = Number(body.totalPi ?? 0)
+        if (!quoteId || !(totalPi > 0)) return json({ error: 'quoteId and totalPi are required.' }, 400)
+        const verification = await verifyPiPegSettlement(
+          { quoteId, totalPi, txid: body.txid ? String(body.txid) : undefined },
+          { apiUrl: env.PIPEG_API_URL, apiKey: env.PIPEG_API_KEY },
+        )
+        return json({ verification })
       }
 
       return json({ error: `Unknown API endpoint: ${method} ${path}` }, 404)

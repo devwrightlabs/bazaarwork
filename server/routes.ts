@@ -7,6 +7,7 @@ import { getBuyerProtectionStatus } from '../shared/buyerProtection'
 import {
   calculateBuyerFee,
   getConfiguredFeeBps,
+  getConfiguredFeeMinPi,
   toMicroPi,
   sumMicroPiToPi,
   GIG_BOOST_PRICES_PI,
@@ -19,6 +20,8 @@ import {
 } from '../shared/fees'
 import { getPiUsdRate, usdToLockedPi, RATE_LOCK_WINDOW_MS } from '../shared/piPrice'
 import { generateWatermarkedPreview } from '../shared/watermark'
+import { redactContactInfo } from '../shared/redaction'
+import { createPiPegQuote, verifyPiPegSettlement } from '../shared/piPeg'
 import { normalizeGigPackages, getPackageForTier, normalizeTierKey, computeOnTimeScore, type OnTimeStats, type PortfolioItem, type InquiryAttachment } from '../shared/marketplace'
 import { attachUser, requireAuth, requireApprovedFreelancer, signSessionToken } from './auth'
 import {
@@ -464,7 +467,8 @@ export function createApiRouter(): Router {
       }
 
       const feeBps = getConfiguredFeeBps(process.env.PLATFORM_FEE_BPS)
-      const fee = calculateBuyerFee(subtotalPi, feeBps)
+      const feeMinPi = getConfiguredFeeMinPi(process.env.PLATFORM_FEE_MIN_PI)
+      const fee = calculateBuyerFee(subtotalPi, feeBps, feeMinPi)
       const maxRevisions = pkg.revisions > 0 ? Math.min(pkg.revisions, 99) : 2
       const order = await storage.createOrder({
         gigId: gig.id,
@@ -655,6 +659,13 @@ export function createApiRouter(): Router {
       }
       const reason = z.string().min(4).max(1000).parse(req.body?.reason ?? '')
       const updated = await storage.updateOrder(order.id, { status: 'disputed', disputeReason: reason, disputedAt: new Date() })
+      await storage.createDisputeEvent({
+        orderId: order.id,
+        actorId: req.currentUser!.id,
+        actorRole: order.buyerId === req.currentUser!.id ? 'buyer' : 'seller',
+        eventType: 'dispute_opened',
+        summary: reason,
+      })
       res.json({ order: updated })
     }),
   )
@@ -831,7 +842,7 @@ export function createApiRouter(): Router {
       const tierKey = normalizeTierKey(prev.packageTier)
       const pkg = getPackageForTier(gig.packages as Record<string, any>, tierKey)
       const prevMilestones = await storage.listMilestones(prev.id)
-      const fee = calculateBuyerFee(pkg.price, getConfiguredFeeBps(process.env.PLATFORM_FEE_BPS))
+      const fee = calculateBuyerFee(pkg.price, getConfiguredFeeBps(process.env.PLATFORM_FEE_BPS), getConfiguredFeeMinPi(process.env.PLATFORM_FEE_MIN_PI))
       const newOrder = await storage.createOrder({
         gigId: gig.id,
         buyerId: req.currentUser!.id,
@@ -907,6 +918,13 @@ export function createApiRouter(): Router {
         revisionNote: note,
         revisionRequestedAt: new Date(),
       })
+      await storage.createDisputeEvent({
+        orderId: order.id,
+        actorId: req.currentUser!.id,
+        actorRole: 'buyer',
+        eventType: 'revision_requested',
+        summary: note,
+      })
       res.json({ order: updated })
     }),
   )
@@ -941,15 +959,18 @@ export function createApiRouter(): Router {
         sellerId: data.sellerId,
       })
       let firstMessage = null
+      let contactRedacted = false
       if (data.message && data.message.trim()) {
+        const red = redactContactInfo(data.message.trim())
+        contactRedacted = red.redacted
         firstMessage = await storage.addInquiryMessage({
           inquiryId: inquiry.id,
           senderId: req.currentUser!.id,
-          body: data.message.trim(),
+          body: red.text,
           attachments: data.attachments as InquiryAttachment[],
         })
       }
-      res.status(201).json({ inquiry, message: firstMessage })
+      res.status(201).json({ inquiry, message: firstMessage, contactRedacted })
     }),
   )
 
@@ -1008,13 +1029,14 @@ export function createApiRouter(): Router {
         attachments: z.array(attachmentSchema).max(3).default([]),
       })
       const data = schema.parse(req.body)
+      const red = redactContactInfo(data.body.trim())
       const message = await storage.addInquiryMessage({
         inquiryId: inq.id,
         senderId: req.currentUser!.id,
-        body: data.body.trim(),
+        body: red.text,
         attachments: data.attachments as InquiryAttachment[],
       })
-      res.status(201).json({ message })
+      res.status(201).json({ message, contactRedacted: red.redacted })
     }),
   )
 
@@ -1432,6 +1454,253 @@ export function createApiRouter(): Router {
         metadata: { briefId: proposal.briefId, proposalId: proposal.id, usedCredit },
       })
       res.json({ proposal: updated, pricePi, usedCredit })
+    }),
+  )
+
+
+  // ---------- Monthly Recurring Retainers ----------
+  router.post(
+    '/retainers',
+    requireAuth,
+    h(async (req, res) => {
+      const schema = z.object({
+        gigId: z.string().min(1),
+        monthlySubtotalPi: z.number().positive().optional(),
+        billingCycleDays: z.number().int().min(7).max(90).default(30),
+        title: z.string().min(3).max(160).optional(),
+      })
+      const data = schema.parse(req.body)
+      const gig = await storage.getGig(data.gigId)
+      if (!gig) return res.status(404).json({ error: 'Gig not found.' })
+      if (gig.sellerId === req.currentUser!.id) {
+        return res.status(400).json({ error: 'You cannot start a retainer on your own gig.' })
+      }
+      const basicPkg = getPackageForTier(gig.packages as Record<string, any>, 'basic')
+      const subtotalPi = data.monthlySubtotalPi ?? basicPkg.price
+      const fee = calculateBuyerFee(
+        subtotalPi,
+        getConfiguredFeeBps(process.env.PLATFORM_FEE_BPS),
+        getConfiguredFeeMinPi(process.env.PLATFORM_FEE_MIN_PI),
+      )
+      const nextBillingAt = new Date(Date.now() + data.billingCycleDays * 86_400_000)
+      const retainer = await storage.createRetainer({
+        gigId: gig.id,
+        buyerId: req.currentUser!.id,
+        sellerId: gig.sellerId,
+        title: data.title?.trim() || `Monthly Retainer: ${gig.title}`,
+        monthlySubtotalPi: fee.subtotalPi,
+        feeBps: fee.feeBps,
+        platformFeePi: fee.feePi,
+        totalMonthlyPi: fee.totalPi,
+        billingCycleDays: data.billingCycleDays,
+        cyclesCompleted: 1,
+        status: 'active',
+        nextBillingAt,
+      })
+      await storage.createLedgerEntry({
+        orderId: null,
+        buyerId: req.currentUser!.id,
+        freelancerId: gig.sellerId,
+        revenueSource: 'buyer_service_fee',
+        subtotalMicroPi: fee.subtotalMicroPi,
+        feeBps: fee.feeBps,
+        feeMicroPi: fee.feeMicroPi,
+        totalMicroPi: fee.totalMicroPi,
+        subtotalPi: fee.subtotalPi,
+        feePi: fee.feePi,
+        totalPi: fee.totalPi,
+        status: 'collected',
+        metadata: { retainerId: retainer.id, cycle: 1, feeFloorApplied: fee.feeFloorApplied },
+      })
+      res.status(201).json({ retainer, feeBreakdown: fee })
+    }),
+  )
+
+  router.get(
+    '/retainers/me',
+    requireAuth,
+    h(async (req, res) => {
+      const list = await storage.listRetainersForUser(req.currentUser!.id)
+      res.json({ retainers: list })
+    }),
+  )
+
+  router.post(
+    '/retainers/:id/renew',
+    requireAuth,
+    h(async (req, res) => {
+      const ret = await storage.getRetainer(String(req.params.id))
+      if (!ret) return res.status(404).json({ error: 'Retainer not found.' })
+      if (ret.buyerId !== req.currentUser!.id) return res.status(403).json({ error: 'Only the buyer can renew a retainer cycle.' })
+      if (ret.status !== 'active') return res.status(400).json({ error: 'Retainer must be active to renew.' })
+      const fee = calculateBuyerFee(
+        ret.monthlySubtotalPi,
+        ret.feeBps,
+        getConfiguredFeeMinPi(process.env.PLATFORM_FEE_MIN_PI),
+      )
+      const nextCycle = ret.cyclesCompleted + 1
+      const updated = await storage.updateRetainer(ret.id, {
+        cyclesCompleted: nextCycle,
+        nextBillingAt: new Date(Date.now() + ret.billingCycleDays * 86_400_000),
+      })
+      await storage.createLedgerEntry({
+        orderId: null,
+        buyerId: ret.buyerId,
+        freelancerId: ret.sellerId,
+        revenueSource: 'buyer_service_fee',
+        subtotalMicroPi: fee.subtotalMicroPi,
+        feeBps: fee.feeBps,
+        feeMicroPi: fee.feeMicroPi,
+        totalMicroPi: fee.totalMicroPi,
+        subtotalPi: fee.subtotalPi,
+        feePi: fee.feePi,
+        totalPi: fee.totalPi,
+        status: 'collected',
+        metadata: { retainerId: ret.id, cycle: nextCycle, freelancerPayoutPi: fee.freelancerPayoutPi },
+      })
+      res.json({ retainer: updated, cycleCharged: nextCycle, feeBreakdown: fee })
+    }),
+  )
+
+  for (const action of ['pause', 'resume', 'cancel'] as const) {
+    router.post(
+      `/retainers/:id/${action}`,
+      requireAuth,
+      h(async (req, res) => {
+        const ret = await storage.getRetainer(String(req.params.id))
+        if (!ret) return res.status(404).json({ error: 'Retainer not found.' })
+        if (ret.buyerId !== req.currentUser!.id && ret.sellerId !== req.currentUser!.id) {
+          return res.status(403).json({ error: 'Forbidden.' })
+        }
+        const nextStatus = action === 'pause' ? 'paused' : action === 'resume' ? 'active' : 'cancelled'
+        const updated = await storage.updateRetainer(ret.id, { status: nextStatus })
+        res.json({ retainer: updated })
+      }),
+    )
+  }
+
+  // ---------- Dispute Evidence Timeline ----------
+  router.get(
+    '/orders/:id/dispute-timeline',
+    requireAuth,
+    h(async (req, res) => {
+      const order = await loadOrderForParty(req, res, 'any')
+      if (!order) return
+      const events = await storage.listDisputeEvents(order.id)
+      res.json({ orderId: order.id, status: order.status, events })
+    }),
+  )
+
+  router.post(
+    '/orders/:id/dispute-evidence',
+    requireAuth,
+    h(async (req, res) => {
+      const order = await loadOrderForParty(req, res, 'any')
+      if (!order) return
+      if (!['disputed', 'revision_requested', 'delivered'].includes(order.status)) {
+        return res.status(400).json({ error: 'Evidence can be submitted during delivery review, revision, or dispute.' })
+      }
+      const schema = z.object({
+        summary: z.string().min(4).max(1500),
+        evidenceUrl: z.string().max(1000).optional(),
+        evidenceHash: z.string().max(128).optional(),
+      })
+      const data = schema.parse(req.body)
+      const isBuyer = order.buyerId === req.currentUser!.id
+      const event = await storage.createDisputeEvent({
+        orderId: order.id,
+        actorId: req.currentUser!.id,
+        actorRole: isBuyer ? 'buyer' : 'seller',
+        eventType: isBuyer ? 'evidence_submitted' : 'seller_response',
+        summary: data.summary.trim(),
+        evidenceUrl: data.evidenceUrl?.trim() || null,
+        evidenceHash: data.evidenceHash?.trim() || null,
+      })
+      res.status(201).json({ event })
+    }),
+  )
+
+  // ---------- In-App Order Chat with Pre-Completion Contact Redaction ----------
+  router.get(
+    '/orders/:id/messages',
+    requireAuth,
+    h(async (req, res) => {
+      const order = await loadOrderForParty(req, res, 'any')
+      if (!order) return
+      const messages = await storage.listOrderMessages(order.id)
+      res.json({ orderId: order.id, redactionActive: order.status !== 'completed', messages })
+    }),
+  )
+
+  router.post(
+    '/orders/:id/messages',
+    requireAuth,
+    h(async (req, res) => {
+      const order = await loadOrderForParty(req, res, 'any')
+      if (!order) return
+      const bodyText = z.string().min(1).max(2000).parse(req.body?.body ?? '').trim()
+      const shouldRedact = order.status !== 'completed'
+      const red = shouldRedact ? redactContactInfo(bodyText) : { text: bodyText, redacted: false, redactionCount: 0, matchedTypes: [] }
+      const message = await storage.createOrderMessage({
+        orderId: order.id,
+        senderId: req.currentUser!.id,
+        body: red.text,
+        contactRedacted: red.redacted,
+      })
+      res.status(201).json({ message, contactRedacted: red.redacted, matchedTypes: red.matchedTypes })
+    }),
+  )
+
+  // ---------- PiPeg USD-Locked Settlement Adapter ----------
+  router.post(
+    '/payments/pipeg/quote',
+    requireAuth,
+    h(async (req, res) => {
+      const schema = z.object({
+        orderId: z.string().optional(),
+        subtotalUsd: z.number().positive(),
+      })
+      const data = schema.parse(req.body)
+      const rateQuote = await getPiUsdRate({
+        fallbackRate: process.env.PI_USD_RATE,
+        disableLiveFetch: process.env.NODE_ENV === 'test',
+      })
+      const subtotalPi = usdToLockedPi(data.subtotalUsd, rateQuote.piUsdRate)
+      const fee = calculateBuyerFee(
+        subtotalPi,
+        getConfiguredFeeBps(process.env.PLATFORM_FEE_BPS),
+        getConfiguredFeeMinPi(process.env.PLATFORM_FEE_MIN_PI),
+      )
+      const quote = await createPiPegQuote(
+        {
+          orderId: data.orderId ?? null,
+          subtotalUsd: data.subtotalUsd,
+          lockedPiUsdRate: rateQuote.piUsdRate,
+          subtotalPi: fee.subtotalPi,
+          feePi: fee.feePi,
+          totalPi: fee.totalPi,
+        },
+        { apiUrl: process.env.PIPEG_API_URL, apiKey: process.env.PIPEG_API_KEY },
+      )
+      res.status(201).json({ quote, feeBreakdown: fee })
+    }),
+  )
+
+  router.post(
+    '/payments/pipeg/verify',
+    requireAuth,
+    h(async (req, res) => {
+      const schema = z.object({
+        quoteId: z.string().min(4),
+        totalPi: z.number().positive(),
+        txid: z.string().optional(),
+      })
+      const data = schema.parse(req.body)
+      const verification = await verifyPiPegSettlement(data, {
+        apiUrl: process.env.PIPEG_API_URL,
+        apiKey: process.env.PIPEG_API_KEY,
+      })
+      res.json({ verification })
     }),
   )
 
