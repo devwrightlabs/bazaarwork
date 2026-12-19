@@ -17,31 +17,21 @@ export function buildApp(): Express {
   app.set('trust proxy', 1)
   app.use(express.json({ limit: '1mb' }))
 
-  // Security + Pi Browser compatibility headers.
+  // Security + Pi Browser / PiNet compatibility headers (never set X-Frame-Options).
   app.use((_req, res, next) => {
+    res.removeHeader('X-Frame-Options')
     res.setHeader('X-Content-Type-Options', 'nosniff')
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin')
-    // The Pi SDK is loaded from sdk.minepi.com and the app runs inside the Pi Browser,
-    // so the CSP must allow that origin while keeping the rest locked down.
-    const isDev = process.env.NODE_ENV !== 'production'
-    // In dev, Vite serves HMR over a websocket; allow it so live reload works.
-    const connectSrc = ["'self'", 'https://api.minepi.com', 'https://sdk.minepi.com']
-    if (isDev) connectSrc.push('ws:', 'wss:')
-    // 'unsafe-eval' is only required by Vite's dev/HMR runtime; drop it in production.
-    const scriptSrc = isDev
-      ? "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://sdk.minepi.com"
-      : "script-src 'self' 'unsafe-inline' https://sdk.minepi.com"
     res.setHeader(
       'Content-Security-Policy',
       [
         "default-src 'self'",
-        scriptSrc,
+        "script-src 'self' https://sdk.minepi.com",
         "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
         "font-src 'self' https://fonts.gstatic.com data:",
         "img-src 'self' data: https:",
-        `connect-src ${connectSrc.join(' ')}`,
-        "frame-src 'self' https://sdk.minepi.com",
-        "frame-ancestors 'self' https://*.pi https://*.minepi.com https://*.replit.dev https://*.replit.app https://*.repl.co",
+        "connect-src 'self' https://socialchain.app",
+        "frame-ancestors 'self' https://*.pinet.com https://*.minepi.com",
       ].join('; '),
     )
     next()
@@ -56,7 +46,7 @@ export function buildApp(): Express {
       res.setHeader('Vary', 'Origin')
     }
     res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PATCH,DELETE,OPTIONS')
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type')
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization')
     if (req.method === 'OPTIONS') return res.sendStatus(204)
     next()
   })

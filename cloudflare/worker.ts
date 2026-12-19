@@ -1,4 +1,4 @@
-import { getBuyerProtectionStatus, PROTECTED_SHOWCASE_SELLERS } from '../shared/buyerProtection'
+import { getBuyerProtectionStatus } from '../shared/buyerProtection'
 
 interface D1PreparedStatement {
   bind(...values: unknown[]): D1PreparedStatement
@@ -21,7 +21,21 @@ interface Env {
   SESSION_SECRET?: string
   PI_MODE?: string
   PI_API_KEY?: string
+  PI_APP_STUDIO_AUTH_URL?: string
 }
+
+const DEFAULT_APP_STUDIO_AUTH_URL =
+  'https://backend.appstudio-u7cm9zhmha0ruwv8.piappengine.com/pi/auth/v1/login'
+
+const CSP_HEADER = [
+  "default-src 'self'",
+  "script-src 'self' https://sdk.minepi.com",
+  "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+  "font-src 'self' https://fonts.gstatic.com data:",
+  "img-src 'self' data: https:",
+  "connect-src 'self' https://socialchain.app",
+  "frame-ancestors 'self' https://*.pinet.com https://*.minepi.com",
+].join('; ')
 
 const CATEGORIES = [
   { id: '1', name: 'Development', icon: '💻', slug: 'development' },
@@ -174,6 +188,7 @@ function json(data: unknown, status = 200, extraHeaders: Record<string, string> 
       'Content-Type': 'application/json; charset=utf-8',
       'X-Content-Type-Options': 'nosniff',
       'Referrer-Policy': 'strict-origin-when-cross-origin',
+      'Content-Security-Policy': CSP_HEADER,
       ...extraHeaders,
     },
   })
@@ -222,6 +237,10 @@ export default {
     if (!path.startsWith('/api')) {
       const assetRes = await env.ASSETS.fetch(request)
       const headers = new Headers(assetRes.headers)
+      headers.delete('x-frame-options')
+      headers.set('x-content-type-options', 'nosniff')
+      headers.set('referrer-policy', 'strict-origin-when-cross-origin')
+      headers.set('content-security-policy', CSP_HEADER)
       const expectedCt = contentTypeForPath(path)
       if (expectedCt && !headers.get('content-type')) {
         headers.set('content-type', expectedCt)
@@ -242,11 +261,13 @@ export default {
         return json({ ok: true, piMode, runtime: 'cloudflare-workers-d1' })
       }
 
-      // Resolve authenticated user from signed cookie
+      // Resolve authenticated user from Authorization: Bearer <token> or signed bw_sid cookie
       let currentUser: ReturnType<typeof mapUser> | null = null
-      const sid = getCookie(request, 'bw_sid')
-      if (sid) {
-        const verifiedUid = await verifySession(sid, secret)
+      const authHeader = request.headers.get('authorization') ?? ''
+      const bearerToken = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : null
+      const rawToken = bearerToken || getCookie(request, 'bw_sid')
+      if (rawToken) {
+        const verifiedUid = await verifySession(rawToken, secret)
         if (verifiedUid) {
           const row = await env.DB.prepare('SELECT * FROM users WHERE id = ?').bind(verifiedUid).first()
           if (row) currentUser = mapUser(row)
@@ -257,68 +278,73 @@ export default {
 
       // ---------- Auth ----------
       if (path === '/api/auth/me' && method === 'GET') {
-        return json({ user: currentUser, piMode })
+        return json({ user: currentUser, piMode: 'live' })
       }
 
-      if (path === '/api/auth/login' && method === 'POST') {
-        const payload = (body.payload as Record<string, unknown>) ?? body
-        if (piMode === 'live') {
-          if (!env.PI_API_KEY) {
-            return json({ error: 'Live Pi authentication is not configured on this server.' }, 503)
-          }
-          const accessToken = typeof payload?.accessToken === 'string' ? payload.accessToken.trim() : ''
-          if (!accessToken) {
-            return json({ error: 'Live mode requires a verified Pi Network accessToken.' }, 401)
-          }
-          const meRes = await fetch('https://api.minepi.com/v2/me', {
-            headers: { Authorization: `Bearer ${accessToken}` },
-          })
-          if (!meRes.ok) return json({ error: 'Pi Network token verification failed.' }, 401)
-          const piUser = (await meRes.json()) as { uid?: string; username?: string }
-          if (!piUser.uid || !piUser.username) return json({ error: 'Invalid Pi Network user response.' }, 401)
-          let row = await env.DB.prepare('SELECT * FROM users WHERE pi_uid = ?').bind(piUser.uid).first()
-          if (!row) {
-            const newId = uid('usr_')
-            const now = new Date().toISOString()
-            const avatar = `https://api.dicebear.com/7.x/avataaars/svg?seed=${encodeURIComponent(piUser.username)}`
-            await env.DB.prepare(
-              'INSERT INTO users (id, pi_uid, username, display_name, avatar, bio, country, is_client, is_freelancer, freelancer_status, skills, portfolio, response_time, level, seller_rating, seller_review_count, client_rating, client_review_count, completed_orders, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, 1, 0, ?, ?, ?, ?, ?, 0, 0, 0, 0, 0, ?)'
-            ).bind(newId, piUser.uid, piUser.username, piUser.username, avatar, '', '', 'none', '[]', '[]', '1 hour', 'New', now).run()
-            row = await env.DB.prepare('SELECT * FROM users WHERE id = ?').bind(newId).first()
-          }
-          const user = mapUser(row!)
-          const token = await signSession(user.id, secret)
-          return json({ user, piMode }, 200, {
-            'Set-Cookie': `bw_sid=${encodeURIComponent(token)}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=2592000`,
-          })
+      if ((path === '/api/auth/pi' || path === '/api/auth/login') && method === 'POST') {
+        // Extract ONLY accessToken; explicitly ignore any client-supplied uid, username, user, query params, or headers.
+        const payload = (body.payload as Record<string, unknown> | undefined) ?? body
+        const accessToken =
+          typeof body.accessToken === 'string'
+            ? body.accessToken.trim()
+            : typeof payload?.accessToken === 'string'
+              ? payload.accessToken.trim()
+              : ''
+        if (!accessToken) {
+          return json({ error: 'Pi sign-in requires a valid Pi accessToken.' }, 401)
         }
-        const rawUsername = String(payload?.username ?? '').trim().toLowerCase().replace(/[^a-z0-9_.-]/g, '') || 'pioneer'
-        if (PROTECTED_SHOWCASE_SELLERS.has(rawUsername)) {
-          return json({
-            error: 'Seeded showcase seller accounts are protected in sandbox mode. Please sign in with your own demo username.',
-          }, 403)
+
+        const authUrl = env.PI_APP_STUDIO_AUTH_URL || DEFAULT_APP_STUDIO_AUTH_URL
+        let appStudioRes: Response
+        try {
+          appStudioRes = await fetch(authUrl, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ accessToken }),
+          })
+        } catch {
+          return json({ error: 'Pi App Studio authentication service is unreachable.' }, 401)
         }
-        const piUid = `mock_${rawUsername}`
+
+        if (appStudioRes.status !== 200) {
+          return json({ error: `Pi App Studio authentication failed (${appStudioRes.status}).` }, 401)
+        }
+
+        const appStudioData = (await appStudioRes.json().catch(() => null)) as {
+          sessionToken?: unknown
+          user?: { uid?: unknown; username?: unknown }
+        } | null
+
+        const piUid = typeof appStudioData?.user?.uid === 'string' ? appStudioData.user.uid.trim() : ''
+        const piUsername = typeof appStudioData?.user?.username === 'string' ? appStudioData.user.username.trim() : ''
+        if (!piUid || !piUsername) {
+          return json({ error: 'Pi App Studio returned an invalid user identity.' }, 401)
+        }
+
         let row = await env.DB.prepare('SELECT * FROM users WHERE pi_uid = ?').bind(piUid).first()
         if (!row) {
           const newId = uid('usr_')
           const now = new Date().toISOString()
-          const avatar = `https://api.dicebear.com/7.x/avataaars/svg?seed=${encodeURIComponent(rawUsername)}`
+          const avatar = `https://api.dicebear.com/7.x/avataaars/svg?seed=${encodeURIComponent(piUsername)}`
           await env.DB.prepare(
             'INSERT INTO users (id, pi_uid, username, display_name, avatar, bio, country, is_client, is_freelancer, freelancer_status, skills, portfolio, response_time, level, seller_rating, seller_review_count, client_rating, client_review_count, completed_orders, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, 1, 0, ?, ?, ?, ?, ?, 0, 0, 0, 0, 0, ?)'
-          ).bind(newId, piUid, rawUsername, rawUsername, avatar, '', '', 'none', '[]', '[]', '1 hour', 'New', now).run()
+          ).bind(newId, piUid, piUsername, piUsername, avatar, '', '', 'none', '[]', '[]', '1 hour', 'New', now).run()
           row = await env.DB.prepare('SELECT * FROM users WHERE id = ?').bind(newId).first()
+        } else if (String(row.username) !== piUsername) {
+          await env.DB.prepare('UPDATE users SET username = ? WHERE id = ?').bind(piUsername, String(row.id)).run()
+          row = await env.DB.prepare('SELECT * FROM users WHERE id = ?').bind(String(row.id)).first()
         }
+
         const user = mapUser(row!)
-        const token = await signSession(user.id, secret)
-        return json({ user, piMode }, 200, {
-          'Set-Cookie': `bw_sid=${encodeURIComponent(token)}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=2592000`,
+        const sessionToken = await signSession(user.id, secret)
+        return json({ user, sessionToken, piMode: 'live' }, 200, {
+          'Set-Cookie': `bw_sid=${encodeURIComponent(sessionToken)}; Path=/; HttpOnly; Secure; SameSite=None; Max-Age=2592000`,
         })
       }
 
       if (path === '/api/auth/logout' && method === 'POST') {
         return json({ ok: true }, 200, {
-          'Set-Cookie': 'bw_sid=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0',
+          'Set-Cookie': 'bw_sid=; Path=/; HttpOnly; Secure; SameSite=None; Max-Age=0',
         })
       }
 

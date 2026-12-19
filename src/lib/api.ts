@@ -10,29 +10,70 @@ export class ApiError extends Error {
   }
 }
 
+const SESSION_TOKEN_KEY = 'bw_session_token'
+
+export function getStoredSessionToken(): string | null {
+  try {
+    return localStorage.getItem(SESSION_TOKEN_KEY) || sessionStorage.getItem(SESSION_TOKEN_KEY)
+  } catch {
+    try {
+      return sessionStorage.getItem(SESSION_TOKEN_KEY)
+    } catch {
+      return null
+    }
+  }
+}
+
+export function setStoredSessionToken(token: string | null): void {
+  try {
+    if (token) localStorage.setItem(SESSION_TOKEN_KEY, token)
+    else localStorage.removeItem(SESSION_TOKEN_KEY)
+  } catch {
+    /* ignore storage errors in restricted WebViews */
+  }
+  try {
+    if (token) sessionStorage.setItem(SESSION_TOKEN_KEY, token)
+    else sessionStorage.removeItem(SESSION_TOKEN_KEY)
+  } catch {
+    /* ignore */
+  }
+}
+
 async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
+  const headers: Record<string, string> = {}
+  if (options.body) headers['Content-Type'] = 'application/json'
+  const token = getStoredSessionToken()
+  if (token) headers['Authorization'] = `Bearer ${token}`
+
   const res = await fetch(`${BASE}${path}`, {
     credentials: 'include',
-    headers: options.body ? { 'Content-Type': 'application/json' } : undefined,
     ...options,
+    headers: { ...headers, ...(options.headers as Record<string, string> | undefined) },
   })
   const text = await res.text()
   const data = text ? JSON.parse(text) : null
   if (!res.ok) {
+    if (res.status === 401) setStoredSessionToken(null)
     throw new ApiError(data?.error || `Request failed (${res.status})`, res.status)
   }
   return data as T
 }
 
 export const api = {
-  // auth
+  // auth (Pi Auth ONLY — sends ONLY { accessToken })
   me: () => request<{ user: SessionUser | null; piMode: 'mock' | 'live' }>('/auth/me'),
-  login: (payload: Record<string, unknown>) =>
-    request<{ user: SessionUser; piMode: 'mock' | 'live' }>('/auth/login', {
+  loginPi: async (accessToken: string) => {
+    const res = await request<{ user: SessionUser; sessionToken?: string; piMode: 'mock' | 'live' }>('/auth/pi', {
       method: 'POST',
-      body: JSON.stringify({ payload }),
-    }),
-  logout: () => request<{ ok: true }>('/auth/logout', { method: 'POST' }),
+      body: JSON.stringify({ accessToken }),
+    })
+    if (res.sessionToken) setStoredSessionToken(res.sessionToken)
+    return res
+  },
+  logout: async () => {
+    setStoredSessionToken(null)
+    return request<{ ok: true }>('/auth/logout', { method: 'POST' })
+  },
   updateProfile: (patch: Partial<Pick<SessionUser, 'displayName' | 'bio' | 'country' | 'avatar' | 'isClient'>>) =>
     request<{ user: SessionUser }>('/me', { method: 'PATCH', body: JSON.stringify(patch) }),
 

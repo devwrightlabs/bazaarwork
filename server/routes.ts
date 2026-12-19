@@ -1,9 +1,10 @@
 import { Router, type Request, type Response, type NextFunction } from 'express'
 import { z } from 'zod'
 import { storage } from './storage'
-import { piAuth, piPayments, PI_MODE } from './pi'
-import { getBuyerProtectionStatus, PROTECTED_SHOWCASE_SELLERS } from '../shared/buyerProtection'
-import { attachUser, requireAuth, requireApprovedFreelancer } from './auth'
+import { piPayments, PI_MODE } from './pi'
+import { exchangePiAccessToken, PiAuthError } from './pi/live'
+import { getBuyerProtectionStatus } from '../shared/buyerProtection'
+import { attachUser, requireAuth, requireApprovedFreelancer, signSessionToken } from './auth'
 import {
   insertGigSchema,
   applicationSchema,
@@ -75,37 +76,45 @@ export function createApiRouter(): Router {
   router.use(attachUser)
 
   // ---------- Auth ----------
-  router.post(
-    '/auth/login',
-    h(async (req, res) => {
-      const rawPayload = req.body?.payload ?? req.body
-      if (PI_MODE === 'live') {
-        if (!process.env.PI_API_KEY) {
-          return res.status(503).json({ error: 'Live Pi authentication is not configured on this server.' })
-        }
-        if (!rawPayload || typeof rawPayload.accessToken !== 'string' || !rawPayload.accessToken.trim()) {
-          return res.status(401).json({ error: 'Live mode requires a verified Pi Network accessToken.' })
-        }
-      } else {
-        const requested = String(rawPayload?.username ?? '').trim().toLowerCase().replace(/[^a-z0-9_.-]/g, '')
-        if (PROTECTED_SHOWCASE_SELLERS.has(requested)) {
-          return res.status(403).json({
-            error: 'Seeded showcase seller accounts are protected in sandbox mode. Please sign in with your own demo username.',
-          })
-        }
-      }
-      const identity = await piAuth.verify(rawPayload)
+  const handlePiAuth = h(async (req, res) => {
+    // Extract ONLY accessToken; explicitly ignore any client-supplied uid, username, user, query params, or headers.
+    const rawBody = req.body as { accessToken?: unknown; payload?: { accessToken?: unknown } } | undefined
+    const accessToken =
+      typeof rawBody?.accessToken === 'string'
+        ? rawBody.accessToken
+        : typeof rawBody?.payload?.accessToken === 'string'
+          ? rawBody.payload.accessToken
+          : ''
+
+    if (!accessToken.trim()) {
+      return res.status(401).json({ error: 'Pi sign-in requires a valid Pi accessToken.' })
+    }
+
+    try {
+      const identity = await exchangePiAccessToken(accessToken)
       let user = await storage.getUserByPiUid(identity.piUid)
-      if (!user) user = await storage.createUserFromPi(identity.piUid, identity.username)
+      if (!user) {
+        user = await storage.createUserFromPi(identity.piUid, identity.username)
+      } else if (user.username !== identity.username) {
+        user = await storage.updateUser(user.id, { username: identity.username })
+      }
       req.session.userId = user.id
-      res.json({ user, piMode: PI_MODE })
-    }),
-  )
+      const sessionToken = signSessionToken(user.id)
+      return res.json({ user, sessionToken, piMode: 'live' })
+    } catch (err) {
+      const status = err instanceof PiAuthError ? err.status : 401
+      const message = err instanceof Error ? err.message : 'Pi authentication failed.'
+      return res.status(status).json({ error: message })
+    }
+  })
+
+  router.post('/auth/pi', handlePiAuth)
+  router.post('/auth/login', handlePiAuth)
 
   router.get(
     '/auth/me',
     h(async (req, res) => {
-      res.json({ user: req.currentUser ?? null, piMode: PI_MODE })
+      res.json({ user: req.currentUser ?? null, piMode: 'live' })
     }),
   )
 

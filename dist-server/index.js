@@ -476,6 +476,7 @@ import { ZodError } from "zod";
 
 // server/auth.ts
 init_db();
+import crypto from "node:crypto";
 import session from "express-session";
 import connectPgSimple from "connect-pg-simple";
 
@@ -678,12 +679,30 @@ var storage = {
 
 // server/auth.ts
 var PgStore = connectPgSimple(session);
-function sessionMiddleware() {
+function getSessionSecret() {
   const isProd2 = process.env.NODE_ENV === "production";
   if (isProd2 && !process.env.SESSION_SECRET) {
     throw new Error("SESSION_SECRET must be set in production for secure session signing.");
   }
-  const secret = process.env.SESSION_SECRET || "bazaarwork-dev-secret-change-me";
+  return process.env.SESSION_SECRET || "bazaarwork-dev-secret-change-me";
+}
+function signSessionToken(userId) {
+  const sig = crypto.createHmac("sha256", getSessionSecret()).update(userId).digest("hex");
+  return `${userId}.${sig}`;
+}
+function verifySessionToken(token) {
+  const dot = token.lastIndexOf(".");
+  if (dot <= 0) return null;
+  const userId = token.slice(0, dot);
+  const expected = signSessionToken(userId);
+  const a = Buffer.from(token);
+  const b = Buffer.from(expected);
+  if (a.length !== b.length) return null;
+  return crypto.timingSafeEqual(a, b) ? userId : null;
+}
+function sessionMiddleware() {
+  const isProd2 = process.env.NODE_ENV === "production";
+  const secret = getSessionSecret();
   const store = dbKind === "pg" && pool != null ? new PgStore({ pool, tableName: "user_sessions", createTableIfMissing: true }) : void 0;
   return session({
     store,
@@ -692,17 +711,27 @@ function sessionMiddleware() {
     saveUninitialized: false,
     cookie: {
       httpOnly: true,
-      sameSite: "lax",
-      secure: process.env.NODE_ENV === "production",
+      sameSite: isProd2 ? "none" : "lax",
+      secure: isProd2,
       maxAge: 1e3 * 60 * 60 * 24 * 30
     }
   });
 }
 var attachUser = async (req, _res, next) => {
-  if (req.session.userId) {
-    const user = await storage.getUser(req.session.userId);
+  let userId;
+  const authHeader = req.headers.authorization;
+  if (typeof authHeader === "string" && authHeader.startsWith("Bearer ")) {
+    const token = authHeader.slice(7).trim();
+    const verified = verifySessionToken(token);
+    if (verified) userId = verified;
+  }
+  if (!userId && req.session.userId) {
+    userId = req.session.userId;
+  }
+  if (userId) {
+    const user = await storage.getUser(userId);
     if (user) req.currentUser = user;
-    else req.session.userId = void 0;
+    else if (req.session.userId) req.session.userId = void 0;
   }
   next();
 };
@@ -724,17 +753,6 @@ import { z as z2 } from "zod";
 
 // server/pi/mock.ts
 import { nanoid as nanoid2 } from "nanoid";
-var mockAuth = {
-  mode: "mock",
-  async verify(payload) {
-    const p = payload ?? {};
-    const username = (p.username || "").trim().toLowerCase().replace(/[^a-z0-9_]/g, "");
-    if (!username || username.length < 3) {
-      throw new Error("A username of at least 3 characters is required for mock sign-in.");
-    }
-    return { piUid: `mock_${username}`, username };
-  }
-};
 var mockPayments = {
   mode: "mock",
   async approve() {
@@ -750,29 +768,53 @@ var mockPayments = {
 };
 
 // server/pi/live.ts
+var DEFAULT_APP_STUDIO_AUTH_URL = "https://backend.appstudio-u7cm9zhmha0ruwv8.piappengine.com/pi/auth/v1/login";
 var PI_API_BASE = process.env.PI_API_BASE || "https://api.minepi.com";
+function getAppStudioAuthUrl() {
+  return process.env.PI_APP_STUDIO_AUTH_URL || DEFAULT_APP_STUDIO_AUTH_URL;
+}
+var PiAuthError = class extends Error {
+  status;
+  constructor(message, status = 401) {
+    super(message);
+    this.status = status;
+  }
+};
+async function exchangePiAccessToken(accessToken, authUrl = getAppStudioAuthUrl()) {
+  const token = typeof accessToken === "string" ? accessToken.trim() : "";
+  if (!token) {
+    throw new PiAuthError("Pi authentication requires a valid accessToken.", 401);
+  }
+  let res;
+  try {
+    res = await fetch(authUrl, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ accessToken: token })
+    });
+  } catch {
+    throw new PiAuthError("Pi App Studio authentication service is unreachable.", 401);
+  }
+  if (res.status !== 200) {
+    throw new PiAuthError(`Pi App Studio authentication failed (${res.status}).`, 401);
+  }
+  const data = await res.json().catch(() => null);
+  const uid = typeof data?.user?.uid === "string" ? data.user.uid.trim() : "";
+  const username = typeof data?.user?.username === "string" ? data.user.username.trim() : "";
+  if (!uid || !username) {
+    throw new PiAuthError("Pi App Studio returned an invalid user identity.", 401);
+  }
+  return { piUid: uid, username };
+}
 function requireApiKey() {
   const key = process.env.PI_API_KEY;
   if (!key) {
     throw new Error(
-      "Live Pi mode requires PI_API_KEY (from the Pi Developer Portal). Set it as a secret or switch PI_MODE=mock."
+      "Live Pi payments require PI_API_KEY (from the Pi Developer Portal). Set it as a secret or keep payments in mock mode."
     );
   }
   return key;
 }
-var liveAuth = {
-  mode: "live",
-  async verify(payload) {
-    const p = payload ?? {};
-    if (!p.accessToken) throw new Error("Live sign-in requires a Pi accessToken from the Pi SDK.");
-    const res = await fetch(`${PI_API_BASE}/v2/me`, {
-      headers: { Authorization: `Bearer ${p.accessToken}` }
-    });
-    if (!res.ok) throw new Error(`Pi /me verification failed (${res.status}).`);
-    const me = await res.json();
-    return { piUid: me.uid, username: me.username };
-  }
-};
 async function piFetch(path2, init) {
   const res = await fetch(`${PI_API_BASE}${path2}`, {
     ...init,
@@ -811,19 +853,10 @@ var livePayments = {
 
 // server/pi/index.ts
 var PI_MODE = process.env.PI_MODE === "live" ? "live" : "mock";
-var piAuth = PI_MODE === "live" ? liveAuth : mockAuth;
 var piPayments = PI_MODE === "live" ? livePayments : mockPayments;
 
 // shared/buyerProtection.ts
 var DISPUTE_REVIEW_WINDOW_HOURS = 48;
-var PROTECTED_SHOWCASE_SELLERS = /* @__PURE__ */ new Set([
-  "alexrivera",
-  "priyasharma",
-  "marcochen",
-  "fatimaalrashid",
-  "lucasmoreira",
-  "davidkim"
-]);
 var MS_PER_HOUR = 60 * 60 * 1e3;
 var MS_PER_DAY = 24 * MS_PER_HOUR;
 function toValidDate(val) {
@@ -985,36 +1018,35 @@ function publicUser(u) {
 function createApiRouter() {
   const router = Router();
   router.use(attachUser);
-  router.post(
-    "/auth/login",
-    h(async (req, res) => {
-      const rawPayload = req.body?.payload ?? req.body;
-      if (PI_MODE === "live") {
-        if (!process.env.PI_API_KEY) {
-          return res.status(503).json({ error: "Live Pi authentication is not configured on this server." });
-        }
-        if (!rawPayload || typeof rawPayload.accessToken !== "string" || !rawPayload.accessToken.trim()) {
-          return res.status(401).json({ error: "Live mode requires a verified Pi Network accessToken." });
-        }
-      } else {
-        const requested = String(rawPayload?.username ?? "").trim().toLowerCase().replace(/[^a-z0-9_.-]/g, "");
-        if (PROTECTED_SHOWCASE_SELLERS.has(requested)) {
-          return res.status(403).json({
-            error: "Seeded showcase seller accounts are protected in sandbox mode. Please sign in with your own demo username."
-          });
-        }
-      }
-      const identity = await piAuth.verify(rawPayload);
+  const handlePiAuth = h(async (req, res) => {
+    const rawBody = req.body;
+    const accessToken = typeof rawBody?.accessToken === "string" ? rawBody.accessToken : typeof rawBody?.payload?.accessToken === "string" ? rawBody.payload.accessToken : "";
+    if (!accessToken.trim()) {
+      return res.status(401).json({ error: "Pi sign-in requires a valid Pi accessToken." });
+    }
+    try {
+      const identity = await exchangePiAccessToken(accessToken);
       let user = await storage.getUserByPiUid(identity.piUid);
-      if (!user) user = await storage.createUserFromPi(identity.piUid, identity.username);
+      if (!user) {
+        user = await storage.createUserFromPi(identity.piUid, identity.username);
+      } else if (user.username !== identity.username) {
+        user = await storage.updateUser(user.id, { username: identity.username });
+      }
       req.session.userId = user.id;
-      res.json({ user, piMode: PI_MODE });
-    })
-  );
+      const sessionToken = signSessionToken(user.id);
+      return res.json({ user, sessionToken, piMode: "live" });
+    } catch (err) {
+      const status = err instanceof PiAuthError ? err.status : 401;
+      const message = err instanceof Error ? err.message : "Pi authentication failed.";
+      return res.status(status).json({ error: message });
+    }
+  });
+  router.post("/auth/pi", handlePiAuth);
+  router.post("/auth/login", handlePiAuth);
   router.get(
     "/auth/me",
     h(async (req, res) => {
-      res.json({ user: req.currentUser ?? null, piMode: PI_MODE });
+      res.json({ user: req.currentUser ?? null, piMode: "live" });
     })
   );
   router.post(
@@ -1474,23 +1506,19 @@ function buildApp() {
   app.set("trust proxy", 1);
   app.use(express2.json({ limit: "1mb" }));
   app.use((_req, res, next) => {
+    res.removeHeader("X-Frame-Options");
     res.setHeader("X-Content-Type-Options", "nosniff");
     res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
-    const isDev = process.env.NODE_ENV !== "production";
-    const connectSrc = ["'self'", "https://api.minepi.com", "https://sdk.minepi.com"];
-    if (isDev) connectSrc.push("ws:", "wss:");
-    const scriptSrc = isDev ? "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://sdk.minepi.com" : "script-src 'self' 'unsafe-inline' https://sdk.minepi.com";
     res.setHeader(
       "Content-Security-Policy",
       [
         "default-src 'self'",
-        scriptSrc,
+        "script-src 'self' https://sdk.minepi.com",
         "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
         "font-src 'self' https://fonts.gstatic.com data:",
         "img-src 'self' data: https:",
-        `connect-src ${connectSrc.join(" ")}`,
-        "frame-src 'self' https://sdk.minepi.com",
-        "frame-ancestors 'self' https://*.pi https://*.minepi.com https://*.replit.dev https://*.replit.app https://*.repl.co"
+        "connect-src 'self' https://socialchain.app",
+        "frame-ancestors 'self' https://*.pinet.com https://*.minepi.com"
       ].join("; ")
     );
     next();
@@ -1503,7 +1531,7 @@ function buildApp() {
       res.setHeader("Vary", "Origin");
     }
     res.setHeader("Access-Control-Allow-Methods", "GET,POST,PATCH,DELETE,OPTIONS");
-    res.setHeader("Access-Control-Allow-Headers", "Content-Type");
+    res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");
     if (req.method === "OPTIONS") return res.sendStatus(204);
     next();
   });

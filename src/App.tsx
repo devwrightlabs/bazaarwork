@@ -24,23 +24,6 @@ function Protected({ children }: { children: ReactNode }) {
   return <>{children}</>
 }
 
-function SandboxBanner() {
-  const { piMode } = useAuth()
-  if (piMode !== 'mock') return null
-  return (
-    <div style={{
-      background: 'rgba(245, 158, 11, 0.14)',
-      borderBottom: '1px solid rgba(245, 158, 11, 0.35)',
-      color: 'var(--text-primary)',
-      fontSize: 12,
-      textAlign: 'center',
-      padding: '6px 12px',
-    }}>
-      <strong>Sandbox Mode:</strong> Demo environment using simulated Pi authentication and mock Pi escrow payments (no real Pi is transferred).
-    </div>
-  )
-}
-
 function NotFound() {
   return (
     <div className="container" style={{ padding: '72px 0', textAlign: 'center', maxWidth: 520 }}>
@@ -65,7 +48,6 @@ export default function App() {
   return (
     <BrowserRouter>
       <div style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>
-        <SandboxBanner />
         <Navbar />
         <main style={{ flex: 1 }}>
           <Routes>

@@ -2,9 +2,52 @@
  * E2E test — full order lifecycle on in-memory PGlite (NODE_ENV=test).
  * No external services. Run with: npm run test:e2e
  */
+import http from 'node:http'
+import type { AddressInfo } from 'node:net'
 import { initDb, pool, db } from '../server/db'
 import { orders } from '../shared/schema'
 import { eq } from 'drizzle-orm'
+
+// Local stub Pi App Studio /pi/auth/v1/login server for E2E verification.
+const STUB_TOKENS: Record<string, { uid: string; username: string }> = {
+  tok_buyerbob: { uid: 'pi_uid_buyerbob', username: 'buyerbob' },
+  tok_sellersam: { uid: 'pi_uid_sellersam', username: 'sellersam' },
+  tok_verified_pioneer: { uid: 'pi_uid_real_777', username: 'real_appstudio_pioneer' },
+}
+
+const appStudioStub = http.createServer((req, res) => {
+  if (req.method === 'POST' && req.url === '/pi/auth/v1/login') {
+    let raw = ''
+    req.on('data', (chunk) => { raw += chunk })
+    req.on('end', () => {
+      try {
+        const parsed = JSON.parse(raw || '{}') as { accessToken?: string }
+        const identity = parsed.accessToken ? STUB_TOKENS[parsed.accessToken] : undefined
+        if (!identity) {
+          res.writeHead(401, { 'Content-Type': 'application/json' })
+          res.end(JSON.stringify({ error: 'Invalid Pi accessToken' }))
+          return
+        }
+        res.writeHead(200, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify({
+          sessionToken: 'appstudio_stub_session_' + identity.uid,
+          user: identity,
+        }))
+      } catch {
+        res.writeHead(400, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify({ error: 'Bad JSON' }))
+      }
+    })
+    return
+  }
+  res.writeHead(404)
+  res.end()
+})
+
+await new Promise<void>((resolve) => appStudioStub.listen(0, '127.0.0.1', () => resolve()))
+const stubPort = (appStudioStub.address() as AddressInfo).port
+process.env.PI_APP_STUDIO_AUTH_URL = `http://127.0.0.1:${stubPort}/pi/auth/v1/login`
+
 
 // Must initDb BEFORE importing anything that accesses `db` at module level.
 await initDb()
@@ -50,7 +93,7 @@ function assertStatus(label: string, res: Res, expected: number) {
 // ── a) Login as buyerbob ─────────────────────────────────────────────────────
 console.log('\n[a] Login as buyerbob')
 {
-  const res = await agent.post('/api/auth/login').send({ username: 'buyerbob' })
+  const res = await agent.post('/api/auth/pi').send({ accessToken: 'tok_buyerbob' })
   assertStatus('POST /api/auth/login (buyerbob)', res, 200)
   assert('buyerbob user present', !!res.body?.user?.id, JSON.stringify(res.body))
 }
@@ -58,7 +101,7 @@ console.log('\n[a] Login as buyerbob')
 // ── b) Login as sellersam ────────────────────────────────────────────────────
 console.log('\n[b] Login as sellersam')
 {
-  const res = await agentSam.post('/api/auth/login').send({ username: 'sellersam' })
+  const res = await agentSam.post('/api/auth/pi').send({ accessToken: 'tok_sellersam' })
   assertStatus('POST /api/auth/login (sellersam)', res, 200)
   sellerId = res.body?.user?.id ?? ''
   assert('sellersam user present', !!sellerId, JSON.stringify(res.body))
@@ -421,9 +464,9 @@ console.log('\n[n] QA Bugfix Regressions')
   assertStatus('GET /api/me/gigs (sellersam) → 200', samMyGigs, 200)
   assert('sellersam /api/me/gigs contains created gig', Array.isArray(samMyGigs.body) && samMyGigs.body.some((g: { id: string }) => g.id === gigId))
 
-  // 2. Mock login impersonation guard blocks seeded showcase sellers
+  // 2. Arbitrary username-only login (without Pi accessToken) is rejected with 401
   const impRes = await request(app).post('/api/auth/login').send({ username: 'priyasharma' })
-  assertStatus('POST /api/auth/login (seeded seller priyasharma) → 403', impRes, 403)
+  assertStatus('POST /api/auth/login (username-only without accessToken) → 401', impRes, 401)
 
   // 3. Delivered order -> dispute -> immediate buyer self-refund blocked (48h review window) -> unlocks after 48h
   const o5 = await agent.post('/api/orders').send({ gigId, packageTier: 'basic', requirements: 'Delivered dispute review window test' })
@@ -445,11 +488,61 @@ console.log('\n[n] QA Bugfix Regressions')
   assert('refund succeeded after 48h review window', afterWindowRefund.body?.order?.status === 'refunded')
 }
 
+
+// ── o) Official Pi App Studio Auth Spec & Headers ───────────────────────────
+console.log('\n[o] Official Pi App Studio Auth Spec & Headers')
+{
+  // 1. Spoofed body/query/headers are completely ignored; only App Studio identity is trusted
+  const spoofAgent = request.agent(app)
+  const spoofRes = await spoofAgent
+    .post('/api/auth/pi?uid=evil_query_uid&username=evil_query_user')
+    .set('x-pi-uid', 'evil_header_uid')
+    .set('x-pi-username', 'evil_header_user')
+    .send({
+      accessToken: 'tok_verified_pioneer',
+      uid: 'spoofed_uid',
+      username: 'spoofed_admin',
+      user: { uid: 'spoofed_nested_uid', username: 'spoofed_nested_user' },
+    })
+  assertStatus('POST /api/auth/pi (with spoofed client fields) → 200', spoofRes, 200)
+  assert('user.piUid matches App Studio uid (not spoofed)', spoofRes.body?.user?.piUid === 'pi_uid_real_777', spoofRes.body?.user?.piUid)
+  assert('user.username matches App Studio username (not spoofed)', spoofRes.body?.user?.username === 'real_appstudio_pioneer', spoofRes.body?.user?.username)
+  const bearerToken: string = spoofRes.body?.sessionToken ?? ''
+  assert('signed sessionToken returned', typeof bearerToken === 'string' && bearerToken.includes('.'))
+
+  // 2. Both cookie session AND Authorization: Bearer token authenticate GET /api/auth/me
+  const cookieMe = await spoofAgent.get('/api/auth/me')
+  assertStatus('GET /api/auth/me (cookie session) → 200', cookieMe, 200)
+  assert('cookie /me returns exact App Studio identity', cookieMe.body?.user?.piUid === 'pi_uid_real_777' && cookieMe.body?.user?.username === 'real_appstudio_pioneer')
+
+  const bearerMe = await request(app).get('/api/auth/me').set('Authorization', `Bearer ${bearerToken}`)
+  assertStatus('GET /api/auth/me (Bearer sessionToken) → 200', bearerMe, 200)
+  assert('Bearer /me returns exact App Studio identity', bearerMe.body?.user?.piUid === 'pi_uid_real_777' && bearerMe.body?.user?.username === 'real_appstudio_pioneer')
+
+  // 3. Rejected App Studio token returns 401 and sets no session
+  const badRes = await request(app).post('/api/auth/pi').send({ accessToken: 'tok_invalid_rejected' })
+  assertStatus('POST /api/auth/pi (rejected by App Studio) → 401', badRes, 401)
+  assert('rejected auth returns no sessionToken', !badRes.body?.sessionToken)
+  assert('rejected auth sets no session cookie', !badRes.headers['set-cookie'])
+
+  // 4. Headers omit X-Frame-Options and enforce exact CSP directives
+  const hdrRes = await request(app).get('/api/health')
+  assertStatus('GET /api/health → 200', hdrRes, 200)
+  assert('X-Frame-Options header is absent', hdrRes.headers['x-frame-options'] === undefined, String(hdrRes.headers['x-frame-options']))
+  const csp = String(hdrRes.headers['content-security-policy'] ?? '')
+  assert("CSP includes script-src 'self' https://sdk.minepi.com", csp.includes("script-src 'self' https://sdk.minepi.com"), csp)
+  assert("CSP includes connect-src 'self' https://socialchain.app", csp.includes("connect-src 'self' https://socialchain.app"), csp)
+  assert("CSP includes frame-ancestors 'self' https://*.pinet.com https://*.minepi.com", csp.includes("frame-ancestors 'self' https://*.pinet.com https://*.minepi.com"), csp)
+  assert('CSP does NOT contain App Studio backend origin', !csp.includes('appstudio-u7cm9zhmha0ruwv8.piappengine.com'), csp)
+  assert('CSP connect-src does NOT contain wildcard *', !/connect-src[^;]*\*/.test(csp), csp)
+}
+
 // ── Summary ──────────────────────────────────────────────────────────────────
 console.log(`\n${'─'.repeat(50)}`)
 console.log(`Results: ${passed} passed, ${failed} failed`)
 
 // Cleanup
+appStudioStub.close()
 if (pool) await pool.end()
 
 if (failed > 0) {
