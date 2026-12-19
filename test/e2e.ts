@@ -537,6 +537,170 @@ console.log('\n[o] Official Pi App Studio Auth Spec & Headers')
   assert('CSP connect-src does NOT contain wildcard *', !/connect-src[^;]*\*/.test(csp), csp)
 }
 
+
+// ── p) Eight Marketplace Features & Pi Auth Timeout ─────────────────────────
+console.log('\n[p] Eight Marketplace Features & Pi Auth Timeout')
+{
+  // Feature 1, 4, 7: Catalog gigs have Basic/Standard/Pro, foundingFreelancer, verifiedSkills, portfolio, onTimeDeliveryScore
+  const catRes = await request(app).get('/api/gigs')
+  assertStatus('GET /api/gigs → 200', catRes, 200)
+  const allGigs = catRes.body as Array<{
+    id: string
+    packages: { basic?: { price: number }; standard?: { price: number }; pro?: { price: number } }
+    seller: { id: string; foundingFreelancer?: boolean; verifiedSkills?: string[]; portfolio?: unknown[]; onTimeDeliveryScore?: number }
+  }>
+  assert('Catalog gigs expose Basic/Standard/Pro tiers', allGigs.length > 0 && Boolean(allGigs[0].packages.basic && allGigs[0].packages.standard && allGigs[0].packages.pro))
+  assert('Seeded seller exposes foundingFreelancer, verifiedSkills, and portfolio', allGigs.some((g) => g.seller.foundingFreelancer === true && (g.seller.verifiedSkills?.length ?? 0) > 0 && (g.seller.portfolio?.length ?? 0) > 0))
+  assert('Seeded seller exposes onTimeDeliveryScore (0-100)', typeof allGigs[0].seller.onTimeDeliveryScore === 'number' && allGigs[0].seller.onTimeDeliveryScore >= 80)
+
+  // Feature 4: GET /api/sellers/:id alias & PUT /api/me/profile
+  const spRes = await request(app).get(`/api/sellers/${allGigs[0].seller.id}`)
+  assertStatus('GET /api/sellers/:id → 200', spRes, 200)
+  assert('Seller profile includes portfolio array & onTimeDeliveryScore', Array.isArray(spRes.body?.user?.portfolio) && spRes.body?.user?.onTimeDeliveryScore >= 80)
+
+  const profUp = await agentSam.put('/api/me/profile').send({
+    verifiedSkills: ['Pi SDK Auth', 'TypeScript'],
+    portfolio: [{ id: 'pf_e2e_1', title: 'Pi Escrow Portal', description: 'Live Pi dApp', category: 'Development', imageUrl: 'https://images.unsplash.com/photo-1639762681485-074b7f938ba0?w=400', linkUrl: 'https://bazaarwork-app.pages.dev' }],
+  })
+  assertStatus('PUT /api/me/profile updates portfolio & verifiedSkills → 200', profUp, 200)
+  assert('Updated profile persists verifiedSkills & portfolio', profUp.body?.user?.verifiedSkills?.includes('Pi SDK Auth') && profUp.body?.user?.portfolio?.length === 1)
+  const samId = profUp.body.user.id as string
+
+  // Feature 1: Create gig with Basic / Standard / Pro tiers
+  const proGigRes = await agentSam.post('/api/gigs').send({
+    title: 'Build a Production Pi dApp with Milestone Escrow',
+    description: 'End-to-end Pi Network application architecture, Pi SDK authentication, milestone checkout, and Cloudflare deployment.',
+    category: 'development',
+    image: 'https://images.unsplash.com/photo-1639762681485-074b7f938ba0?w=600&q=80',
+    tags: ['Pi Network', 'Escrow'],
+    deliveryDays: 5,
+    packages: {
+      basic: { name: 'Basic', description: 'Starter MVP', price: 20, deliveryDays: 3, revisions: 1, features: ['Core flow'] },
+      standard: { name: 'Standard', description: 'Full build', price: 40, deliveryDays: 5, revisions: 2, features: ['Core flow', 'Tests'] },
+      pro: { name: 'Pro', description: 'Complete launch', price: 60, deliveryDays: 7, revisions: 4, features: ['Core flow', 'Tests', 'Priority support'] },
+    },
+  })
+  assertStatus('POST /api/gigs with Basic/Standard/Pro → 201', proGigRes, 201)
+  const proGigId = proGigRes.body.gig.id as string
+
+  // Feature 2: Milestone-based Pi escrow
+  const badMs = await agent.post('/api/orders').send({
+    gigId: proGigId,
+    packageTier: 'pro',
+    requirements: 'Build with milestones',
+    milestones: [
+      { title: 'M1', amountPi: 10, dueDays: 3 },
+      { title: 'M2', amountPi: 10, dueDays: 7 },
+    ],
+  })
+  assertStatus('POST /api/orders with mismatched milestone sum → 400', badMs, 400)
+
+  const msOrderRes = await agent.post('/api/orders').send({
+    gigId: proGigId,
+    packageTier: 'pro',
+    requirements: 'Deliver milestone 1 and milestone 2',
+    milestones: [
+      { title: 'Milestone 1: Architecture', description: 'Initial spec & prototype', amountPi: 25, dueDays: 3 },
+      { title: 'Milestone 2: Final Launch', description: 'Production deploy & handoff', amountPi: 35, dueDays: 7 },
+    ],
+  })
+  assertStatus('POST /api/orders (pro tier + 2 milestones summing to 60 Pi) → 201', msOrderRes, 201)
+  const msOrder = msOrderRes.body.order as { id: string; packageTier: string; milestones: Array<{ id: string; status: string }> }
+  assert('Order tier is pro and has 2 pending milestones', msOrder.packageTier === 'pro' && msOrder.milestones.length === 2 && msOrder.milestones[0].status === 'pending')
+
+  const fundMs = await agent.post(`/api/orders/${msOrder.id}/fund`).send({})
+  assertStatus('Fund milestone order → 200', fundMs, 200)
+  const msListRes = await agent.get(`/api/orders/${msOrder.id}/milestones`)
+  assertStatus('GET /api/orders/:id/milestones → 200', msListRes, 200)
+  const msList = msListRes.body.milestones as Array<{ id: string; status: string }>
+  assert('Milestones transition to funded when order is funded', msList.every((m) => m.status === 'funded'))
+
+  const sub1 = await agentSam.post(`/api/orders/${msOrder.id}/milestones/${msList[0].id}/submit`).send({ deliverableNote: 'Architecture doc & prototype ready' })
+  assertStatus('Seller submits milestone 1 → 200', sub1, 200)
+  const app1 = await agent.post(`/api/orders/${msOrder.id}/milestones/${msList[0].id}/approve`).send({})
+  assertStatus('Buyer approves milestone 1 → 200', app1, 200)
+  assert('Order not yet completed after milestone 1 of 2', app1.body?.orderCompleted === false)
+
+  const sub2 = await agentSam.post(`/api/orders/${msOrder.id}/milestones/${msList[1].id}/submit`).send({ deliverableNote: 'Final build deployed and verified' })
+  assertStatus('Seller submits milestone 2 → 200', sub2, 200)
+  const app2 = await agent.post(`/api/orders/${msOrder.id}/milestones/${msList[1].id}/approve`).send({})
+  assertStatus('Buyer approves milestone 2 → 200', app2, 200)
+  assert('All milestones released auto-completes order', app2.body?.orderCompleted === true && app2.body?.order?.status === 'completed')
+
+  // Feature 7: Bidirectional reviews (buyer reviews seller AND seller reviews client)
+  const revBuyer = await agent.post(`/api/orders/${msOrder.id}/review`).send({ rating: 5, comment: 'Outstanding milestone execution!' })
+  const revSeller = await agentSam.post(`/api/orders/${msOrder.id}/review`).send({ rating: 5, comment: 'Clear requirements and prompt approvals!' })
+  assertStatus('Buyer reviews seller on completed order → 201', revBuyer, 201)
+  assertStatus('Seller reviews client on completed order → 201', revSeller, 201)
+
+  // Feature 3: One-tap rebooking from completed order
+  const rebookRes = await agent.post(`/api/orders/${msOrder.id}/rebook`).send({})
+  assertStatus('POST /api/orders/:id/rebook on completed order → 201', rebookRes, 201)
+  const rebooked = rebookRes.body.order as { id: string; gigId: string; packageTier: string; milestones: unknown[] }
+  assert('Rebooked order clones gig, tier, and 2 milestones', rebooked.id !== msOrder.id && rebooked.gigId === proGigId && rebooked.packageTier === 'pro' && rebooked.milestones.length === 2)
+  const badRebook = await agent.post(`/api/orders/${rebooked.id}/rebook`).send({})
+  assertStatus('Rebooking unfunded order rejected → 400', badRebook, 400)
+
+  // Feature 8: Revision request + redelivery workflow
+  await agent.post(`/api/orders/${rebooked.id}/fund`).send({})
+  await agentSam.post(`/api/orders/${rebooked.id}/deliver`).send({ deliveryNote: 'Initial delivery v1' })
+  const badRevReq = await agent.post(`/api/orders/${rebooked.id}/request-revision`).send({ note: 'no' })
+  assertStatus('Revision request with <4 char note rejected → 400', badRevReq, 400)
+  const revReq = await agent.post(`/api/orders/${rebooked.id}/request-revision`).send({ note: 'Please adjust the mobile header spacing.' })
+  assertStatus('Buyer requests revision on delivered order → 200', revReq, 200)
+  assert('Order transitions to revision_requested with revisionCount=1', revReq.body?.order?.status === 'revision_requested' && revReq.body?.order?.revisionCount === 1)
+  const redeliver = await agentSam.post(`/api/orders/${rebooked.id}/deliver`).send({ deliveryNote: 'Updated mobile header spacing v2' })
+  assertStatus('Seller redelivers after revision request → 200', redeliver, 200)
+  assert('Order returns to delivered after redelivery', redeliver.body?.order?.status === 'delivered')
+
+  // Feature 5: Pre-booking in-app chat with file/brief attachments
+  const inqRes = await agent.post('/api/inquiries').send({
+    gigId: proGigId,
+    sellerId: samId,
+    message: 'Hi! Here is our project brief before booking.',
+    attachments: [{ name: 'project-brief.txt', mimeType: 'text/plain', size: 128, url: 'data:text/plain;base64,SGVsbG8gUGk=' }],
+  })
+  assertStatus('POST /api/inquiries with attachment → 201', inqRes, 201)
+  const inqId = inqRes.body.inquiry.id as string
+  const replyRes = await agentSam.post(`/api/inquiries/${inqId}/messages`).send({ body: 'Got the brief! Happy to build this in 2 milestones.' })
+  assertStatus('Seller replies in pre-booking inquiry → 201', replyRes, 201)
+  const msgsRes = await agent.get(`/api/inquiries/${inqId}/messages`)
+  assertStatus('GET /api/inquiries/:id/messages → 200', msgsRes, 200)
+  const msgs = msgsRes.body.messages as Array<{ attachments: unknown[] }>
+  assert('Inquiry thread has 2 messages and preserves attachment', msgs.length === 2 && msgs[0].attachments.length === 1)
+  const listInqRes = await agentSam.get('/api/inquiries')
+  assertStatus('GET /api/inquiries for seller → 200', listInqRes, 200)
+  assert('Seller sees inquiry in inbox', (listInqRes.body.inquiries as Array<{ id: string }>).some((i) => i.id === inqId))
+
+  // Feature 6: Dynamic OG & Twitter meta tag injection helper
+  const { injectGigMetaTags } = await import('../shared/marketplace')
+  const ogHtml = injectGigMetaTags(
+    '<!doctype html><html><head><title>BazaarWork</title></head><body></body></html>',
+    { id: proGigId, title: 'Build a Production Pi dApp', description: 'Escrow protected Pi service', image: 'https://example.com/img.jpg', pricePi: 20, sellerName: 'Alex' },
+    'https://bazaarwork-app.pages.dev',
+  )
+  assert('injectGigMetaTags injects og:title and twitter:card', ogHtml.includes('property="og:title"') && ogHtml.includes('name="twitter:card"') && ogHtml.includes('Build a Production Pi dApp'))
+
+  // QA Bugfix: Pi.authenticate 10-second timeout prevents indefinite hang outside Pi Browser
+  const { authenticateWithPi, PI_BROWSER_REQUIRED_MSG } = await import('../src/lib/pi')
+  const prevWin = (globalThis as Record<string, unknown>).window
+  ;(globalThis as Record<string, unknown>).window = {
+    Pi: {
+      init: () => {},
+      authenticate: () => new Promise(() => {}), // hangs forever outside Pi Browser
+    },
+  }
+  let timeoutErrMsg = ''
+  try {
+    await authenticateWithPi(60)
+  } catch (err) {
+    timeoutErrMsg = err instanceof Error ? err.message : String(err)
+  } finally {
+    ;(globalThis as Record<string, unknown>).window = prevWin
+  }
+  assert('Hanging Pi.authenticate rejects on timeout with Pi Browser guidance', timeoutErrMsg === PI_BROWSER_REQUIRED_MSG, timeoutErrMsg)
+}
+
 // ── Summary ──────────────────────────────────────────────────────────────────
 console.log(`\n${'─'.repeat(50)}`)
 console.log(`Results: ${passed} passed, ${failed} failed`)

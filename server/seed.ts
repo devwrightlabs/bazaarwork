@@ -1,5 +1,6 @@
 import { initDb, pool, db } from './db'
 import { users, gigs, type GigPackages } from '../shared/schema'
+import type { PortfolioItem } from '../shared/marketplace'
 import { sql } from 'drizzle-orm'
 import { pathToFileURL } from 'node:url'
 
@@ -13,6 +14,9 @@ type SeedSeller = {
   completedOrders: number
   responseTime: string
   skills: string[]
+  foundingFreelancer: boolean
+  verifiedSkills: string[]
+  portfolio: PortfolioItem[]
   rating: number
   shopName: string
 }
@@ -28,6 +32,12 @@ const sellers: SeedSeller[] = [
     completedOrders: 342,
     responseTime: '1 hour',
     skills: ['React', 'Node.js', 'Solidity', 'TypeScript'],
+    foundingFreelancer: true,
+    verifiedSkills: ['Pi SDK Auth & Payments', 'React & TypeScript', 'Node.js & PostgreSQL'],
+    portfolio: [
+      { id: 'pf_alex_1', title: 'PiSwap Decentralized Exchange', description: 'Non-custodial Pi token swap with instant Pi Browser authentication and live pool analytics.', category: 'Development', imageUrl: 'https://images.unsplash.com/photo-1639762681485-074b7f938ba0?w=800&q=80', linkUrl: 'https://bazaarwork-app.pages.dev' },
+      { id: 'pf_alex_2', title: 'Pioneer Escrow Checkout SDK', description: 'Drop-in milestone escrow widget used by 14 Pi ecosystem storefronts.', category: 'Development', imageUrl: 'https://images.unsplash.com/photo-1551288049-bebda4e38f71?w=800&q=80', linkUrl: 'https://bazaarwork-app.pages.dev' },
+    ],
     rating: 4.9,
     shopName: 'Rivera Web3 Studio',
   },
@@ -41,6 +51,12 @@ const sellers: SeedSeller[] = [
     completedOrders: 218,
     responseTime: '2 hours',
     skills: ['Figma', 'Webflow', 'Branding', 'UI/UX'],
+    foundingFreelancer: true,
+    verifiedSkills: ['Figma Design Systems', 'Crypto Wallet UX', 'Brand Identity'],
+    portfolio: [
+      { id: 'pf_priya_1', title: 'Lumina Pi Mobile Wallet Redesign', description: 'End-to-end mobile UX refresh increasing checkout conversion by 34%.', category: 'Design', imageUrl: 'https://images.unsplash.com/photo-1611974789855-9c2a0a7236a3?w=800&q=80', linkUrl: 'https://bazaarwork-app.pages.dev' },
+      { id: 'pf_priya_2', title: 'Pi Bazaar Brand System', description: 'Logo, color tokens, typography scale, and component library for Web3 commerce.', category: 'Design', imageUrl: 'https://images.unsplash.com/photo-1561070791-2526d30994b5?w=800&q=80', linkUrl: 'https://bazaarwork-app.pages.dev' },
+    ],
     rating: 4.8,
     shopName: 'Pixel & Pi Design',
   },
@@ -54,6 +70,11 @@ const sellers: SeedSeller[] = [
     completedOrders: 87,
     responseTime: '3 hours',
     skills: ['Solidity', 'Rust', 'Audit', 'DeFi'],
+    foundingFreelancer: false,
+    verifiedSkills: ['Smart Contract Security Audit', 'DeFi Tokenomics', 'Rust & Solidity'],
+    portfolio: [
+      { id: 'pf_marco_1', title: 'VaultPi Escrow Audit Report', description: 'Comprehensive formal review uncovering 3 critical reentrancy edge cases before mainnet launch.', category: 'Security', imageUrl: 'https://images.unsplash.com/photo-1558494949-ef010cbdcc31?w=800&q=80', linkUrl: 'https://bazaarwork-app.pages.dev' },
+    ],
     rating: 4.7,
     shopName: 'ChainGuard Audits',
   },
@@ -67,6 +88,12 @@ const sellers: SeedSeller[] = [
     completedOrders: 456,
     responseTime: '30 min',
     skills: ['Copywriting', 'SEO', 'Content Strategy', 'Web3'],
+    foundingFreelancer: true,
+    verifiedSkills: ['Web3 Whitepapers', 'Pi Ecosystem Growth', 'Technical Copywriting'],
+    portfolio: [
+      { id: 'pf_fatima_1', title: 'Pi Merchant Onboarding Playbook', description: 'Conversion-focused landing copy and 12-part Fireside launch series.', category: 'Writing', imageUrl: 'https://images.unsplash.com/photo-1471107340929-a87cd0f5b5f3?w=800&q=80', linkUrl: 'https://bazaarwork-app.pages.dev' },
+      { id: 'pf_fatima_2', title: 'DeFi Protocol Launch Campaign', description: 'Grew Pioneer community from 400 to 12,000 active members in 6 weeks.', category: 'Marketing', imageUrl: 'https://images.unsplash.com/photo-1460925895917-afdab827c52f?w=800&q=80', linkUrl: 'https://bazaarwork-app.pages.dev' },
+    ],
     rating: 5.0,
     shopName: 'Clarity Crypto Content',
   },
@@ -80,6 +107,11 @@ const sellers: SeedSeller[] = [
     completedOrders: 134,
     responseTime: '2 hours',
     skills: ['Flutter', 'Dart', 'React Native', 'iOS', 'Android'],
+    foundingFreelancer: false,
+    verifiedSkills: ['Flutter Cross-Platform', 'Pi Browser WebView', 'Mobile Performance'],
+    portfolio: [
+      { id: 'pf_james_1', title: 'PiPay Local Merchant App', description: 'Cross-platform Flutter point-of-sale app supporting instant QR Pi payments.', category: 'Mobile', imageUrl: 'https://images.unsplash.com/photo-1512941937669-90a1b58e7e9c?w=800&q=80', linkUrl: 'https://bazaarwork-app.pages.dev' },
+    ],
     rating: 4.6,
     shopName: 'Okonkwo Mobile Labs',
   },
@@ -103,13 +135,13 @@ function mkPackages(base: number, days: number): GigPackages {
       revisions: 3,
       features: ['Everything in Basic', 'Source files', 'Priority support', '3 revisions'],
     },
-    premium: {
-      name: 'Premium',
-      description: 'The complete end-to-end solution.',
+    pro: {
+      name: 'Pro',
+      description: 'The complete end-to-end solution with priority turnaround.',
       price: Math.round(base * 3),
       deliveryDays: days + 4,
       revisions: 10,
-      features: ['Everything in Standard', 'Full ownership', 'Unlimited revisions', 'Post-delivery support'],
+      features: ['Everything in Standard', 'Full source & IP ownership', 'Priority turnaround', '10 revisions + post-delivery support'],
     },
   }
 }
@@ -147,7 +179,10 @@ export async function runSeed() {
         isFreelancer: true,
         freelancerStatus: 'approved',
         shopName: s.shopName,
+        foundingFreelancer: s.foundingFreelancer,
         skills: s.skills,
+        verifiedSkills: s.verifiedSkills,
+        portfolio: s.portfolio,
         responseTime: s.responseTime,
         level: s.level,
         sellerRating: s.rating,

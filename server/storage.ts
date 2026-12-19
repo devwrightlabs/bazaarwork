@@ -8,6 +8,9 @@ import {
   escrow,
   reviews,
   freelancerApplications,
+  orderMilestones,
+  inquiries,
+  inquiryMessages,
   type User,
   type Gig,
   type Order,
@@ -267,6 +270,94 @@ export const storage = {
       .update(gigs)
       .set({ rating: Number(agg?.avg ?? 0), reviewCount: Number(agg?.count ?? 0) })
       .where(eq(gigs.id, gigId))
+  },
+
+
+  // ---------- Order Milestones ----------
+  async createMilestones(rows: (typeof orderMilestones.$inferInsert)[]) {
+    if (!rows.length) return []
+    return db.insert(orderMilestones).values(rows).returning()
+  },
+
+  async listMilestones(orderId: string) {
+    return db
+      .select()
+      .from(orderMilestones)
+      .where(eq(orderMilestones.orderId, orderId))
+      .orderBy(asc(orderMilestones.position))
+  },
+
+  async getMilestone(id: string) {
+    return db.query.orderMilestones.findFirst({ where: eq(orderMilestones.id, id) })
+  },
+
+  async updateMilestone(id: string, patch: Partial<typeof orderMilestones.$inferInsert>) {
+    const [row] = await db.update(orderMilestones).set(patch).where(eq(orderMilestones.id, id)).returning()
+    return row
+  },
+
+  async fundAllPendingMilestones(orderId: string) {
+    return db
+      .update(orderMilestones)
+      .set({ status: 'funded' })
+      .where(and(eq(orderMilestones.orderId, orderId), eq(orderMilestones.status, 'pending')))
+      .returning()
+  },
+
+  // ---------- Pre-booking Inquiries ----------
+  async findOrCreateInquiry(args: { gigId: string | null; buyerId: string; sellerId: string }) {
+    const conds = [eq(inquiries.buyerId, args.buyerId), eq(inquiries.sellerId, args.sellerId)]
+    if (args.gigId) conds.push(eq(inquiries.gigId, args.gigId))
+    const existing = await db
+      .select()
+      .from(inquiries)
+      .where(and(...conds))
+      .orderBy(desc(inquiries.updatedAt))
+      .limit(1)
+    if (existing[0]) return existing[0]
+    const [created] = await db
+      .insert(inquiries)
+      .values({ gigId: args.gigId, buyerId: args.buyerId, sellerId: args.sellerId })
+      .returning()
+    return created
+  },
+
+  async getInquiry(id: string) {
+    const rows = await db.select().from(inquiries).where(eq(inquiries.id, id)).limit(1)
+    return rows[0]
+  },
+
+  async listInquiriesForUser(userId: string) {
+    return db
+      .select()
+      .from(inquiries)
+      .where(or(eq(inquiries.buyerId, userId), eq(inquiries.sellerId, userId)))
+      .orderBy(desc(inquiries.updatedAt))
+  },
+
+  async addInquiryMessage(data: typeof inquiryMessages.$inferInsert) {
+    const [msg] = await db.insert(inquiryMessages).values(data).returning()
+    await db.update(inquiries).set({ updatedAt: new Date() }).where(eq(inquiries.id, data.inquiryId))
+    return msg
+  },
+
+  async listInquiryMessages(inquiryId: string) {
+    return db
+      .select()
+      .from(inquiryMessages)
+      .where(eq(inquiryMessages.inquiryId, inquiryId))
+      .orderBy(asc(inquiryMessages.createdAt))
+  },
+
+  async listSellerDeliveredOrders(sellerId: string) {
+    return db
+      .select({
+        fundedAt: orders.fundedAt,
+        deliveredAt: orders.deliveredAt,
+        deliveryDays: orders.deliveryDays,
+      })
+      .from(orders)
+      .where(eq(orders.sellerId, sellerId))
   },
 
   // ---------- Freelancer applications ----------

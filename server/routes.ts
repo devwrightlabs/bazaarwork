@@ -4,6 +4,7 @@ import { storage } from './storage'
 import { piPayments, PI_MODE } from './pi'
 import { exchangePiAccessToken, PiAuthError } from './pi/live'
 import { getBuyerProtectionStatus } from '../shared/buyerProtection'
+import { normalizeGigPackages, getPackageForTier, normalizeTierKey, computeOnTimeScore, type OnTimeStats, type PortfolioItem, type InquiryAttachment } from '../shared/marketplace'
 import { attachUser, requireAuth, requireApprovedFreelancer, signSessionToken } from './auth'
 import {
   insertGigSchema,
@@ -31,25 +32,32 @@ function h(fn: (req: Request, res: Response) => Promise<unknown>) {
   return (req: Request, res: Response, next: NextFunction) => fn(req, res).catch(next)
 }
 
-function publicUser(u: {
-  id: string
-  username: string
-  displayName: string
-  avatar: string
-  bio: string
-  country: string
-  isFreelancer: boolean
-  freelancerStatus: string
-  shopName: string | null
-  skills: string[]
-  level: string
-  responseTime: string
-  sellerRating: number
-  sellerReviewCount: number
-  clientRating: number
-  clientReviewCount: number
-  completedOrders: number
-}) {
+function publicUser(
+  u: {
+    id: string
+    username: string
+    displayName: string
+    avatar: string
+    bio: string
+    country: string
+    isFreelancer: boolean
+    freelancerStatus: string
+    shopName: string | null
+    foundingFreelancer?: boolean
+    skills: string[]
+    verifiedSkills?: string[]
+    portfolio?: PortfolioItem[]
+    level: string
+    responseTime: string
+    sellerRating: number
+    sellerReviewCount: number
+    clientRating: number
+    clientReviewCount: number
+    completedOrders: number
+  },
+  onTime?: OnTimeStats,
+) {
+  const stats = onTime ?? computeOnTimeScore([], u.completedOrders)
   return {
     id: u.id,
     username: u.username,
@@ -60,7 +68,10 @@ function publicUser(u: {
     isFreelancer: u.isFreelancer,
     freelancerStatus: u.freelancerStatus,
     shopName: u.shopName,
+    foundingFreelancer: Boolean(u.foundingFreelancer),
     skills: u.skills,
+    verifiedSkills: u.verifiedSkills ?? [],
+    portfolio: u.portfolio ?? [],
     level: u.level,
     responseTime: u.responseTime,
     sellerRating: u.sellerRating,
@@ -68,6 +79,9 @@ function publicUser(u: {
     clientRating: u.clientRating,
     clientReviewCount: u.clientReviewCount,
     completedOrders: u.completedOrders,
+    onTimeDeliveryScore: stats.onTimeDeliveryScore,
+    onTimeOrders: stats.onTimeOrders,
+    totalDeliveredOrders: stats.totalDeliveredOrders,
   }
 }
 
@@ -127,23 +141,36 @@ export function createApiRouter(): Router {
   )
 
   // ---------- Profile / roles ----------
+  const portfolioItemSchema = z.object({
+    id: z.string().optional(),
+    title: z.string().min(1).max(120),
+    description: z.string().max(600).optional(),
+    category: z.string().max(60).optional(),
+    imageUrl: z.string().max(1000).optional(),
+    linkUrl: z.string().max(1000).optional(),
+    url: z.string().max(1000).optional(),
+  })
+
   const profilePatch = z.object({
     displayName: z.string().min(2).max(60).optional(),
     bio: z.string().max(1000).optional(),
     country: z.string().max(60).optional(),
     avatar: z.string().url().optional(),
+    shopName: z.string().min(2).max(60).optional(),
+    skills: z.array(z.string().min(1).max(40)).max(20).optional(),
+    verifiedSkills: z.array(z.string().min(1).max(40)).max(15).optional(),
+    portfolio: z.array(portfolioItemSchema).max(12).optional(),
     isClient: z.boolean().optional(),
   })
 
-  router.patch(
-    '/me',
-    requireAuth,
-    h(async (req, res) => {
-      const patch = profilePatch.parse(req.body)
-      const user = await storage.updateUser(req.currentUser!.id, patch)
-      res.json({ user })
-    }),
-  )
+  const handleProfileUpdate = h(async (req, res) => {
+    const patch = profilePatch.parse(req.body)
+    const user = await storage.updateUser(req.currentUser!.id, patch)
+    res.json({ user })
+  })
+
+  router.patch('/me', requireAuth, handleProfileUpdate)
+  router.put('/me/profile', requireAuth, handleProfileUpdate)
 
   // ---------- Freelancer onboarding + vetting ----------
   router.post(
@@ -215,7 +242,14 @@ export function createApiRouter(): Router {
       const gig = await storage.getGig(String(req.params.id))
       if (!gig) return res.status(404).json({ error: 'Gig not found.' })
       const reviews = await storage.listReviewsForGig(gig.id)
-      res.json({ ...gig, seller: publicUser(gig.seller), reviews })
+      const sellerOrders = await storage.listSellerDeliveredOrders(gig.seller.id)
+      const onTime = computeOnTimeScore(sellerOrders, gig.seller.completedOrders)
+      res.json({
+        ...gig,
+        packages: normalizeGigPackages(gig.packages as Record<string, any>),
+        seller: publicUser(gig.seller, onTime),
+        reviews,
+      })
     }),
   )
 
@@ -224,16 +258,17 @@ export function createApiRouter(): Router {
     requireApprovedFreelancer,
     h(async (req, res) => {
       const data = insertGigSchema.parse(req.body)
+      const normalizedPkgs = normalizeGigPackages(data.packages as Record<string, any>)
       const gig = await storage.createGig(req.currentUser!.id, {
         title: data.title,
         description: data.description,
         category: data.category,
         image: data.image,
         tags: data.tags ?? [],
-        packages: data.packages as GigPackages,
-        deliveryDays: data.deliveryDays ?? 3,
+        packages: normalizedPkgs as GigPackages,
+        deliveryDays: data.deliveryDays ?? normalizedPkgs.basic.deliveryDays,
       })
-      res.status(201).json({ gig })
+      res.status(201).json({ gig: { ...gig, packages: normalizedPkgs } })
     }),
   )
 
@@ -242,7 +277,7 @@ export function createApiRouter(): Router {
     requireAuth,
     h(async (req, res) => {
       const gigs = await storage.listGigs({ sellerId: req.currentUser!.id, activeOnly: false })
-      res.json(gigs.map((g) => ({ ...g, seller: publicUser(g.seller) })))
+      res.json(gigs.map((g) => ({ ...g, packages: normalizeGigPackages(g.packages as Record<string, any>), seller: publicUser(g.seller) })))
     }),
   )
 
@@ -288,20 +323,27 @@ export function createApiRouter(): Router {
   )
 
   // ---------- Users (public profiles) ----------
-  router.get(
-    '/users/:id',
-    h(async (req, res) => {
-      const user = await storage.getUser(String(req.params.id))
-      if (!user) return res.status(404).json({ error: 'User not found.' })
-      const gigs = await storage.listGigs({ sellerId: user.id })
-      const reviews = await storage.listReviewsForUser(user.id)
-      res.json({
-        user: publicUser(user),
-        gigs: gigs.map((g) => ({ ...g, seller: publicUser(g.seller) })),
-        reviews,
-      })
-    }),
-  )
+  const handlePublicProfile = h(async (req, res) => {
+    const user = await storage.getUser(String(req.params.id))
+    if (!user) return res.status(404).json({ error: 'User not found.' })
+    const [userGigs, reviews, sellerOrders] = await Promise.all([
+      storage.listGigs({ sellerId: user.id }),
+      storage.listReviewsForUser(user.id),
+      storage.listSellerDeliveredOrders(user.id),
+    ])
+    const onTime = computeOnTimeScore(sellerOrders, user.completedOrders)
+    res.json({
+      user: publicUser(user, onTime),
+      gigs: userGigs.map((g) => ({
+        ...g,
+        packages: normalizeGigPackages(g.packages as Record<string, any>),
+        seller: publicUser(g.seller, onTime),
+      })),
+      reviews,
+    })
+  })
+  router.get('/users/:id', handlePublicProfile)
+  router.get('/sellers/:id', handlePublicProfile)
 
   // ---------- Orders ----------
   router.get(
@@ -325,7 +367,8 @@ export function createApiRouter(): Router {
       if (order.buyerId !== req.currentUser!.id && order.sellerId !== req.currentUser!.id) {
         return res.status(403).json({ error: 'You do not have access to this order.' })
       }
-      res.json({ order: { ...order, buyerProtection: getBuyerProtectionStatus(order) } })
+      const milestones = await storage.listMilestones(order.id)
+      res.json({ order: { ...order, milestones, buyerProtection: getBuyerProtectionStatus(order) } })
     }),
   )
 
@@ -339,16 +382,25 @@ export function createApiRouter(): Router {
       if (gig.sellerId === req.currentUser!.id) {
         return res.status(400).json({ error: 'You cannot order your own gig.' })
       }
-      const pkg = (gig.packages as GigPackages)[data.packageTier]
+      const tierKey = normalizeTierKey(data.packageTier)
+      const pkg = getPackageForTier(gig.packages as Record<string, any>, tierKey)
+      if (data.milestones && data.milestones.length > 0) {
+        const sum = data.milestones.reduce((acc, m) => acc + m.amountPi, 0)
+        if (Math.abs(sum - pkg.price) > 0.01) {
+          return res.status(400).json({ error: `Milestone amounts (${sum} Pi) must sum to the package price (${pkg.price} Pi).` })
+        }
+      }
+      const maxRevisions = pkg.revisions > 0 ? Math.min(pkg.revisions, 99) : 2
       const order = await storage.createOrder({
         gigId: gig.id,
         buyerId: req.currentUser!.id,
         sellerId: gig.sellerId,
-        packageTier: data.packageTier,
+        packageTier: tierKey,
         title: gig.title,
         amountPi: pkg.price,
         deliveryDays: pkg.deliveryDays,
         requirements: data.requirements,
+        maxRevisions,
         status: 'created',
       })
       await storage.createEscrow({
@@ -357,7 +409,21 @@ export function createApiRouter(): Router {
         amountPi: pkg.price,
         status: 'awaiting_funding',
       })
-      res.status(201).json({ order, piMode: PI_MODE })
+      const createdMilestones =
+        data.milestones && data.milestones.length > 0
+          ? await storage.createMilestones(
+              data.milestones.map((m, idx) => ({
+                orderId: order.id,
+                position: idx + 1,
+                title: m.title,
+                description: m.description,
+                amountPi: m.amountPi,
+                dueDays: m.dueDays,
+                status: 'pending' as const,
+              })),
+            )
+          : []
+      res.status(201).json({ order: { ...order, milestones: createdMilestones }, piMode: PI_MODE })
     }),
   )
 
@@ -414,8 +480,10 @@ export function createApiRouter(): Router {
         await storage.updateEscrow(order.id, { providerPaymentId: paymentId })
       }
       await storage.updateEscrow(order.id, { status: 'held', fundedAt: new Date() })
+      await storage.fundAllPendingMilestones(order.id)
       const updated = await storage.updateOrder(order.id, { status: 'in_progress', fundedAt: new Date() })
-      res.json({ order: updated })
+      const milestones = await storage.listMilestones(order.id)
+      res.json({ order: { ...updated, milestones } })
     }),
   )
 
@@ -425,7 +493,7 @@ export function createApiRouter(): Router {
     h(async (req, res) => {
       const order = await loadOrderForParty(req, res, 'seller')
       if (!order) return
-      if (!['funded', 'in_progress'].includes(order.status)) {
+      if (!['funded', 'in_progress', 'revision_requested'].includes(order.status)) {
         return res.status(400).json({ error: 'Order must be funded and in progress to deliver.' })
       }
       const note = z.string().max(2000).default('').parse(req.body?.deliveryNote ?? '')
@@ -481,7 +549,7 @@ export function createApiRouter(): Router {
     h(async (req, res) => {
       const order = await loadOrderForParty(req, res, 'any')
       if (!order) return
-      if (!['funded', 'in_progress', 'delivered'].includes(order.status)) {
+      if (!['funded', 'in_progress', 'delivered', 'revision_requested'].includes(order.status)) {
         return res.status(400).json({ error: 'Only active orders can be disputed.' })
       }
       const reason = z.string().min(4).max(1000).parse(req.body?.reason ?? '')
@@ -501,7 +569,7 @@ export function createApiRouter(): Router {
     h(async (req, res) => {
       const order = await loadOrderForParty(req, res, 'any')
       if (!order) return
-      if (!['funded', 'in_progress', 'delivered', 'disputed'].includes(order.status)) {
+      if (!['funded', 'in_progress', 'delivered', 'revision_requested', 'disputed'].includes(order.status)) {
         return res.status(400).json({ error: 'This order cannot be refunded.' })
       }
 
@@ -560,12 +628,269 @@ export function createApiRouter(): Router {
         authorId: req.currentUser!.id,
         targetId,
         role,
+        reviewerRole: isBuyer ? 'buyer' : 'seller',
         rating: data.rating,
         comment: data.comment,
       })
       await storage.recomputeUserRating(targetId, role)
       if (isBuyer) await storage.recomputeGigRating(order.gigId)
       res.status(201).json({ review })
+    }),
+  )
+
+
+  // ---------- Order Milestones ----------
+  router.get(
+    '/orders/:id/milestones',
+    requireAuth,
+    h(async (req, res) => {
+      const order = await loadOrderForParty(req, res, 'any')
+      if (!order) return
+      const milestones = await storage.listMilestones(order.id)
+      res.json({ milestones })
+    }),
+  )
+
+  router.post(
+    '/orders/:id/milestones/:milestoneId/submit',
+    requireAuth,
+    h(async (req, res) => {
+      const order = await loadOrderForParty(req, res, 'seller')
+      if (!order) return
+      if (!['funded', 'in_progress', 'revision_requested'].includes(order.status)) {
+        return res.status(400).json({ error: 'Order must be funded and in progress to submit a milestone.' })
+      }
+      const ms = await storage.getMilestone(String(req.params.milestoneId))
+      if (!ms || ms.orderId !== order.id) return res.status(404).json({ error: 'Milestone not found.' })
+      if (!['funded', 'submitted'].includes(ms.status)) {
+        return res.status(400).json({ error: 'Milestone must be funded before submission.' })
+      }
+      const note = z.string().min(2).max(2000).parse(req.body?.deliverableNote ?? '')
+      const updated = await storage.updateMilestone(ms.id, {
+        status: 'submitted',
+        deliverableNote: note,
+        submittedAt: new Date(),
+      })
+      res.json({ milestone: updated })
+    }),
+  )
+
+  router.post(
+    '/orders/:id/milestones/:milestoneId/approve',
+    requireAuth,
+    h(async (req, res) => {
+      const order = await loadOrderForParty(req, res, 'buyer')
+      if (!order) return
+      const ms = await storage.getMilestone(String(req.params.milestoneId))
+      if (!ms || ms.orderId !== order.id) return res.status(404).json({ error: 'Milestone not found.' })
+      if (ms.status !== 'submitted') {
+        return res.status(400).json({ error: 'Milestone must be submitted by the seller before approval.' })
+      }
+      const seller = await storage.getUser(order.sellerId)
+      await piPayments.payout({
+        uid: seller!.piUid,
+        amountPi: ms.amountPi,
+        memo: `BazaarWork milestone release: ${ms.title}`,
+        metadata: { orderId: order.id, milestoneId: ms.id },
+      })
+      const now = new Date()
+      const updatedMs = await storage.updateMilestone(ms.id, {
+        status: 'released',
+        approvedAt: now,
+        releasedAt: now,
+      })
+      const allMs = await storage.listMilestones(order.id)
+      const allReleased = allMs.length > 0 && allMs.every((m) => m.status === 'released')
+      let updatedOrder = order
+      if (allReleased) {
+        await storage.updateEscrow(order.id, { status: 'released', releasedAt: now })
+        await storage.updateOrder(order.id, { status: 'completed', deliveredAt: order.deliveredAt ?? now, completedAt: now })
+        await storage.updateUser(order.sellerId, { completedOrders: (seller!.completedOrders ?? 0) + 1 })
+        updatedOrder = (await storage.getOrder(order.id))!
+      }
+      res.json({ milestone: updatedMs, orderCompleted: allReleased, order: updatedOrder })
+    }),
+  )
+
+  // ---------- One-Tap Rebooking ----------
+  router.post(
+    '/orders/:id/rebook',
+    requireAuth,
+    h(async (req, res) => {
+      const prev = await loadOrderForParty(req, res, 'buyer')
+      if (!prev) return
+      if (prev.status !== 'completed') {
+        return res.status(400).json({ error: 'Only completed orders can be rebooked in one tap.' })
+      }
+      const gig = await storage.getGig(prev.gigId)
+      if (!gig) return res.status(404).json({ error: 'Original gig is no longer available.' })
+      const tierKey = normalizeTierKey(prev.packageTier)
+      const pkg = getPackageForTier(gig.packages as Record<string, any>, tierKey)
+      const prevMilestones = await storage.listMilestones(prev.id)
+      const newOrder = await storage.createOrder({
+        gigId: gig.id,
+        buyerId: req.currentUser!.id,
+        sellerId: gig.sellerId,
+        packageTier: tierKey,
+        title: gig.title,
+        amountPi: pkg.price,
+        deliveryDays: pkg.deliveryDays,
+        requirements: prev.requirements,
+        maxRevisions: prev.maxRevisions,
+        status: 'created',
+      })
+      await storage.createEscrow({
+        orderId: newOrder.id,
+        provider: PI_MODE,
+        amountPi: pkg.price,
+        status: 'awaiting_funding',
+      })
+      const clonedMilestones =
+        prevMilestones.length > 0
+          ? await storage.createMilestones(
+              prevMilestones.map((m) => ({
+                orderId: newOrder.id,
+                position: m.position,
+                title: m.title,
+                description: m.description,
+                amountPi: m.amountPi,
+                dueDays: m.dueDays,
+                status: 'pending' as const,
+              })),
+            )
+          : []
+      res.status(201).json({ order: { ...newOrder, milestones: clonedMilestones } })
+    }),
+  )
+
+  // ---------- Revision Request Workflow ----------
+  router.post(
+    '/orders/:id/request-revision',
+    requireAuth,
+    h(async (req, res) => {
+      const order = await loadOrderForParty(req, res, 'buyer')
+      if (!order) return
+      if (order.status !== 'delivered') {
+        return res.status(400).json({ error: 'Revisions can only be requested on delivered orders.' })
+      }
+      if (order.revisionCount >= order.maxRevisions) {
+        return res.status(400).json({ error: `All ${order.maxRevisions} included revisions have been used. You may open a dispute if deliverables do not match the scope.` })
+      }
+      const note = z.string().min(4).max(1500).parse(req.body?.note ?? '')
+      const updated = await storage.updateOrder(order.id, {
+        status: 'revision_requested',
+        revisionCount: order.revisionCount + 1,
+        revisionNote: note,
+        revisionRequestedAt: new Date(),
+      })
+      res.json({ order: updated })
+    }),
+  )
+
+  // ---------- Pre-Booking Inquiries & Chat ----------
+  const attachmentSchema = z.object({
+    name: z.string().min(1).max(160),
+    mimeType: z.string().min(1).max(100),
+    size: z.number().int().min(0).max(5 * 1024 * 1024),
+    url: z.string().min(1).max(200_000),
+  })
+
+  router.post(
+    '/inquiries',
+    requireAuth,
+    h(async (req, res) => {
+      const schema = z.object({
+        gigId: z.string().optional(),
+        sellerId: z.string().min(1),
+        message: z.string().max(2000).optional(),
+        attachments: z.array(attachmentSchema).max(3).default([]),
+      })
+      const data = schema.parse(req.body)
+      if (data.sellerId === req.currentUser!.id) {
+        return res.status(400).json({ error: 'You cannot start an inquiry with yourself.' })
+      }
+      const seller = await storage.getUser(data.sellerId)
+      if (!seller) return res.status(404).json({ error: 'Seller not found.' })
+      const inquiry = await storage.findOrCreateInquiry({
+        gigId: data.gigId ?? null,
+        buyerId: req.currentUser!.id,
+        sellerId: data.sellerId,
+      })
+      let firstMessage = null
+      if (data.message && data.message.trim()) {
+        firstMessage = await storage.addInquiryMessage({
+          inquiryId: inquiry.id,
+          senderId: req.currentUser!.id,
+          body: data.message.trim(),
+          attachments: data.attachments as InquiryAttachment[],
+        })
+      }
+      res.status(201).json({ inquiry, message: firstMessage })
+    }),
+  )
+
+  router.get(
+    '/inquiries',
+    requireAuth,
+    h(async (req, res) => {
+      const list = await storage.listInquiriesForUser(req.currentUser!.id)
+      const enriched = await Promise.all(
+        list.map(async (inq) => {
+          const [buyer, seller, gig, msgs] = await Promise.all([
+            storage.getUser(inq.buyerId),
+            storage.getUser(inq.sellerId),
+            inq.gigId ? storage.getGig(inq.gigId) : Promise.resolve(undefined),
+            storage.listInquiryMessages(inq.id),
+          ])
+          return {
+            ...inq,
+            buyer: buyer ? publicUser(buyer) : undefined,
+            seller: seller ? publicUser(seller) : undefined,
+            gig: gig ? { id: gig.id, title: gig.title, image: gig.image } : undefined,
+            lastMessage: msgs[msgs.length - 1] ?? null,
+            messageCount: msgs.length,
+          }
+        }),
+      )
+      res.json({ inquiries: enriched })
+    }),
+  )
+
+  router.get(
+    '/inquiries/:id/messages',
+    requireAuth,
+    h(async (req, res) => {
+      const inq = await storage.getInquiry(String(req.params.id))
+      if (!inq) return res.status(404).json({ error: 'Inquiry not found.' })
+      if (inq.buyerId !== req.currentUser!.id && inq.sellerId !== req.currentUser!.id) {
+        return res.status(403).json({ error: 'You do not have access to this conversation.' })
+      }
+      const messages = await storage.listInquiryMessages(inq.id)
+      res.json({ inquiry: inq, messages })
+    }),
+  )
+
+  router.post(
+    '/inquiries/:id/messages',
+    requireAuth,
+    h(async (req, res) => {
+      const inq = await storage.getInquiry(String(req.params.id))
+      if (!inq) return res.status(404).json({ error: 'Inquiry not found.' })
+      if (inq.buyerId !== req.currentUser!.id && inq.sellerId !== req.currentUser!.id) {
+        return res.status(403).json({ error: 'You do not have access to this conversation.' })
+      }
+      const schema = z.object({
+        body: z.string().min(1).max(2000),
+        attachments: z.array(attachmentSchema).max(3).default([]),
+      })
+      const data = schema.parse(req.body)
+      const message = await storage.addInquiryMessage({
+        inquiryId: inq.id,
+        senderId: req.currentUser!.id,
+        body: data.body.trim(),
+        attachments: data.attachments as InquiryAttachment[],
+      })
+      res.status(201).json({ message })
     }),
   )
 

@@ -11,7 +11,9 @@ CREATE TABLE IF NOT EXISTS users (
   is_freelancer INTEGER NOT NULL DEFAULT 0,
   freelancer_status TEXT NOT NULL DEFAULT 'none',
   shop_name TEXT,
+  founding_freelancer INTEGER NOT NULL DEFAULT 0,
   skills TEXT NOT NULL DEFAULT '[]',
+  verified_skills TEXT NOT NULL DEFAULT '[]',
   portfolio TEXT NOT NULL DEFAULT '[]',
   response_time TEXT NOT NULL DEFAULT '1 hour',
   level TEXT NOT NULL DEFAULT 'New',
@@ -61,6 +63,10 @@ CREATE TABLE IF NOT EXISTS orders (
   status TEXT NOT NULL DEFAULT 'created',
   delivery_note TEXT,
   dispute_reason TEXT,
+  revision_count INTEGER NOT NULL DEFAULT 0,
+  max_revisions INTEGER NOT NULL DEFAULT 2,
+  revision_note TEXT,
+  revision_requested_at TEXT,
   created_at TEXT NOT NULL,
   funded_at TEXT,
   delivered_at TEXT,
@@ -87,6 +93,7 @@ CREATE TABLE IF NOT EXISTS reviews (
   author_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   target_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   role TEXT NOT NULL,
+  reviewer_role TEXT NOT NULL DEFAULT 'buyer',
   rating INTEGER NOT NULL,
   comment TEXT NOT NULL DEFAULT '',
   created_at TEXT NOT NULL
@@ -100,5 +107,39 @@ CREATE TABLE IF NOT EXISTS freelancer_applications (
   skills TEXT NOT NULL DEFAULT '[]',
   portfolio TEXT NOT NULL DEFAULT '[]',
   status TEXT NOT NULL DEFAULT 'pending',
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS order_milestones (
+  id TEXT PRIMARY KEY,
+  order_id TEXT NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+  position INTEGER NOT NULL,
+  title TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  amount_pi REAL NOT NULL,
+  due_days INTEGER NOT NULL DEFAULT 2,
+  status TEXT NOT NULL DEFAULT 'pending',
+  deliverable_note TEXT,
+  submitted_at TEXT,
+  approved_at TEXT,
+  released_at TEXT,
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS inquiries (
+  id TEXT PRIMARY KEY,
+  gig_id TEXT REFERENCES gigs(id) ON DELETE SET NULL,
+  buyer_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  seller_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS inquiry_messages (
+  id TEXT PRIMARY KEY,
+  inquiry_id TEXT NOT NULL REFERENCES inquiries(id) ON DELETE CASCADE,
+  sender_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  body TEXT NOT NULL,
+  attachments TEXT NOT NULL DEFAULT '[]',
   created_at TEXT NOT NULL
 );

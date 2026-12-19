@@ -1,4 +1,5 @@
 import { getBuyerProtectionStatus } from '../shared/buyerProtection'
+import { normalizeGigPackages, getPackageForTier, normalizeTierKey, computeOnTimeScore, injectGigMetaTags, type OnTimeStats, type PortfolioItem, type InquiryAttachment } from '../shared/marketplace'
 
 interface D1PreparedStatement {
   bind(...values: unknown[]): D1PreparedStatement
@@ -76,8 +77,10 @@ function mapUser(r: Record<string, unknown>) {
     isFreelancer: Boolean(r.is_freelancer),
     freelancerStatus: String(r.freelancer_status ?? 'none'),
     shopName: r.shop_name ? String(r.shop_name) : null,
+    foundingFreelancer: Boolean(r.founding_freelancer),
     skills: parseJson<string[]>(r.skills, []),
-    portfolio: parseJson<{ title: string; url: string }[]>(r.portfolio, []),
+    verifiedSkills: parseJson<string[]>(r.verified_skills, []),
+    portfolio: parseJson<PortfolioItem[]>(r.portfolio, []),
     responseTime: String(r.response_time ?? '1 hour'),
     level: String(r.level ?? 'New'),
     sellerRating: Number(r.seller_rating ?? 0),
@@ -89,12 +92,53 @@ function mapUser(r: Record<string, unknown>) {
   }
 }
 
-function publicUser(u: ReturnType<typeof mapUser>) {
-  const { piUid: _piUid, isClient: _isClient, portfolio: _portfolio, createdAt: _createdAt, ...pub } = u
-  return pub
+function publicUser(u: ReturnType<typeof mapUser>, onTime?: OnTimeStats) {
+  const stats = onTime ?? computeOnTimeScore([], u.completedOrders)
+  const { piUid: _piUid, isClient: _isClient, createdAt: _createdAt, ...pub } = u
+  return {
+    ...pub,
+    onTimeDeliveryScore: stats.onTimeDeliveryScore,
+    onTimeOrders: stats.onTimeOrders,
+    totalDeliveredOrders: stats.totalDeliveredOrders,
+  }
 }
 
-function mapGig(r: Record<string, unknown>, seller?: ReturnType<typeof mapUser>) {
+async function getSellerOnTime(db: D1Database, sellerId: string, completedOrders: number): Promise<OnTimeStats> {
+  const rows = (
+    await db
+      .prepare('SELECT funded_at, delivered_at, delivery_days FROM orders WHERE seller_id = ? AND delivered_at IS NOT NULL')
+      .bind(sellerId)
+      .all()
+  ).results
+  return computeOnTimeScore(
+    rows.map((r) => ({
+      fundedAt: r.funded_at ? String(r.funded_at) : null,
+      deliveredAt: r.delivered_at ? String(r.delivered_at) : null,
+      deliveryDays: Number(r.delivery_days ?? 3),
+    })),
+    completedOrders,
+  )
+}
+
+function mapMilestone(r: Record<string, unknown>) {
+  return {
+    id: String(r.id),
+    orderId: String(r.order_id),
+    position: Number(r.position ?? 1),
+    title: String(r.title),
+    description: String(r.description ?? ''),
+    amountPi: Number(r.amount_pi),
+    dueDays: Number(r.due_days ?? 3),
+    status: String(r.status ?? 'pending'),
+    deliverableNote: r.deliverable_note ? String(r.deliverable_note) : null,
+    submittedAt: r.submitted_at ? String(r.submitted_at) : null,
+    approvedAt: r.approved_at ? String(r.approved_at) : null,
+    releasedAt: r.released_at ? String(r.released_at) : null,
+    createdAt: String(r.created_at),
+  }
+}
+
+function mapGig(r: Record<string, unknown>, seller?: ReturnType<typeof mapUser>, sellerOnTime?: OnTimeStats) {
   return {
     id: String(r.id),
     sellerId: String(r.seller_id),
@@ -103,14 +147,14 @@ function mapGig(r: Record<string, unknown>, seller?: ReturnType<typeof mapUser>)
     category: String(r.category),
     image: String(r.image),
     tags: parseJson<string[]>(r.tags, []),
-    packages: parseJson<Record<string, { name: string; description: string; price: number; deliveryDays: number; revisions: number; features: string[] }>>(r.packages, {}),
+    packages: normalizeGigPackages(parseJson<Record<string, any>>(r.packages, {})),
     deliveryDays: Number(r.delivery_days ?? 3),
     active: Boolean(r.active),
     featured: Boolean(r.featured),
     rating: Number(r.rating ?? 0),
     reviewCount: Number(r.review_count ?? 0),
     createdAt: String(r.created_at),
-    ...(seller ? { seller: publicUser(seller) } : {}),
+    ...(seller ? { seller: publicUser(seller, sellerOnTime) } : {}),
   }
 }
 
@@ -143,6 +187,10 @@ function mapOrder(r: Record<string, unknown>) {
     status: String(r.status),
     deliveryNote: r.delivery_note ? String(r.delivery_note) : null,
     disputeReason: r.dispute_reason ? String(r.dispute_reason) : null,
+    revisionCount: Number(r.revision_count ?? 0),
+    maxRevisions: Number(r.max_revisions ?? 2),
+    revisionNote: r.revision_note ? String(r.revision_note) : null,
+    revisionRequestedAt: r.revision_requested_at ? String(r.revision_requested_at) : null,
     createdAt: String(r.created_at),
     fundedAt: r.funded_at ? String(r.funded_at) : null,
     deliveredAt: r.delivered_at ? String(r.delivered_at) : null,
@@ -196,11 +244,12 @@ function json(data: unknown, status = 200, extraHeaders: Record<string, string> 
 
 async function enrichOrder(db: D1Database, row: Record<string, unknown>) {
   const o = mapOrder(row)
-  const [gigRow, buyerRow, sellerRow, escrowRow] = await Promise.all([
+  const [gigRow, buyerRow, sellerRow, escrowRow, msRows] = await Promise.all([
     db.prepare('SELECT * FROM gigs WHERE id = ?').bind(o.gigId).first(),
     db.prepare('SELECT * FROM users WHERE id = ?').bind(o.buyerId).first(),
     db.prepare('SELECT * FROM users WHERE id = ?').bind(o.sellerId).first(),
     db.prepare('SELECT * FROM escrow WHERE order_id = ?').bind(o.id).first(),
+    db.prepare('SELECT * FROM order_milestones WHERE order_id = ? ORDER BY position ASC').bind(o.id).all(),
   ])
   return {
     ...o,
@@ -208,6 +257,7 @@ async function enrichOrder(db: D1Database, row: Record<string, unknown>) {
     buyer: buyerRow ? publicUser(mapUser(buyerRow)) : undefined,
     seller: sellerRow ? publicUser(mapUser(sellerRow)) : undefined,
     escrow: mapEscrow(escrowRow),
+    milestones: msRows.results.map(mapMilestone),
     buyerProtection: getBuyerProtectionStatus(o),
   }
 }
@@ -245,6 +295,34 @@ export default {
       if (expectedCt && !headers.get('content-type')) {
         headers.set('content-type', expectedCt)
       }
+      const gigPageMatch = method === 'GET' ? path.match(/^\/gig\/([^/]+)$/) : null
+      if (gigPageMatch && assetRes.status === 200) {
+        try {
+          const gRow = await env.DB.prepare('SELECT * FROM gigs WHERE id = ?').bind(gigPageMatch[1]).first()
+          if (gRow) {
+            const sRow = await env.DB.prepare('SELECT display_name FROM users WHERE id = ?').bind(String(gRow.seller_id)).first()
+            const gig = mapGig(gRow)
+            const basic = getPackageForTier(gig.packages as Record<string, any>, 'basic')
+            const html = await assetRes.text()
+            const injected = injectGigMetaTags(
+              html,
+              {
+                id: gig.id,
+                title: gig.title,
+                description: gig.description,
+                image: gig.image,
+                pricePi: basic.price,
+                sellerName: sRow ? String(sRow.display_name) : 'Pi Freelancer',
+              },
+              url.origin,
+            )
+            headers.set('content-type', 'text/html; charset=utf-8')
+            return new Response(injected, { status: 200, headers })
+          }
+        } catch {
+          /* fall back to original asset response */
+        }
+      }
       return new Response(assetRes.body, {
         status: assetRes.status,
         statusText: assetRes.statusText,
@@ -274,7 +352,7 @@ export default {
         }
       }
 
-      const body = method === 'POST' || method === 'PATCH' ? await request.json().catch(() => ({})) as Record<string, unknown> : {}
+      const body = method === 'POST' || method === 'PATCH' || method === 'PUT' ? await request.json().catch(() => ({})) as Record<string, unknown> : {}
 
       // ---------- Auth ----------
       if (path === '/api/auth/me' && method === 'GET') {
@@ -412,7 +490,7 @@ export default {
       }
 
       // ---------- Users ----------
-      const userMatch = path.match(/^\/api\/users\/([^/]+)$/)
+      const userMatch = path.match(/^\/api\/(?:users|sellers)\/([^/]+)$/)
       if (userMatch && method === 'GET') {
         const uRow = await env.DB.prepare('SELECT * FROM users WHERE id = ?').bind(userMatch[1]).first()
         if (!uRow) return json({ error: 'User not found.' }, 404)
@@ -445,14 +523,18 @@ export default {
         return json(rows.map((g) => mapGig(g, currentUser)))
       }
 
-      // Profile patch
-      if (path === '/api/me' && method === 'PATCH') {
+      // Profile patch / PUT /api/me/profile
+      if ((path === '/api/me' && method === 'PATCH') || (path === '/api/me/profile' && method === 'PUT')) {
         const displayName = body.displayName ? String(body.displayName) : currentUser.displayName
         const bio = body.bio !== undefined ? String(body.bio) : currentUser.bio
         const country = body.country !== undefined ? String(body.country) : currentUser.country
         const avatar = body.avatar ? String(body.avatar) : currentUser.avatar
-        await env.DB.prepare('UPDATE users SET display_name = ?, bio = ?, country = ?, avatar = ? WHERE id = ?')
-          .bind(displayName, bio, country, avatar, currentUser.id).run()
+        const shopName = body.shopName !== undefined ? (body.shopName ? String(body.shopName) : null) : currentUser.shopName
+        const skills = Array.isArray(body.skills) ? body.skills : currentUser.skills
+        const verifiedSkills = Array.isArray(body.verifiedSkills) ? body.verifiedSkills : currentUser.verifiedSkills
+        const portfolio = Array.isArray(body.portfolio) ? body.portfolio : currentUser.portfolio
+        await env.DB.prepare('UPDATE users SET display_name = ?, bio = ?, country = ?, avatar = ?, shop_name = ?, skills = ?, verified_skills = ?, portfolio = ? WHERE id = ?')
+          .bind(displayName, bio, country, avatar, shopName, JSON.stringify(skills), JSON.stringify(verifiedSkills), JSON.stringify(portfolio), currentUser.id).run()
         const updated = await env.DB.prepare('SELECT * FROM users WHERE id = ?').bind(currentUser.id).first()
         return json({ user: mapUser(updated!) })
       }
@@ -501,7 +583,7 @@ export default {
           String(body.category ?? 'development'),
           String(body.image ?? 'https://images.unsplash.com/photo-1555066931-4365d14bab8c?w=600&q=80'),
           JSON.stringify(Array.isArray(body.tags) ? body.tags : []),
-          JSON.stringify(body.packages ?? {}),
+          JSON.stringify(normalizeGigPackages((body.packages ?? {}) as Record<string, any>)),
           Number(body.deliveryDays ?? 3),
           now,
         ).run()
@@ -605,6 +687,7 @@ export default {
           if (!isBuyer) return json({ error: 'Only the buyer can do that.' }, 403)
           if (order.status !== 'created') return json({ error: 'Order is already funded.' }, 400)
           await env.DB.prepare('UPDATE escrow SET status = ?, funded_at = ? WHERE order_id = ?').bind('held', now, orderId).run()
+          await env.DB.prepare('UPDATE order_milestones SET status = ? WHERE order_id = ? AND status = ?').bind('funded', orderId, 'pending').run()
           await env.DB.prepare('UPDATE orders SET status = ?, funded_at = ? WHERE id = ?').bind('in_progress', now, orderId).run()
           const updated = await env.DB.prepare('SELECT * FROM orders WHERE id = ?').bind(orderId).first()
           return json({ order: await enrichOrder(env.DB, updated!) })
@@ -620,7 +703,7 @@ export default {
 
         if (action === 'deliver') {
           if (!isSeller) return json({ error: 'Only the seller can do that.' }, 403)
-          if (!['funded', 'in_progress'].includes(order.status)) {
+          if (!['funded', 'in_progress', 'revision_requested'].includes(order.status)) {
             return json({ error: 'Order must be funded and in progress to deliver.' }, 400)
           }
           const note = String(body.deliveryNote ?? '').slice(0, 2000)
@@ -643,7 +726,7 @@ export default {
         }
 
         if (action === 'dispute') {
-          if (!['funded', 'in_progress', 'delivered'].includes(order.status)) {
+          if (!['funded', 'in_progress', 'delivered', 'revision_requested'].includes(order.status)) {
             return json({ error: 'Only active orders can be disputed.' }, 400)
           }
           const reason = String(body.reason ?? '').trim()
@@ -656,7 +739,7 @@ export default {
         }
 
         if (action === 'refund') {
-          if (!['funded', 'in_progress', 'delivered', 'disputed'].includes(order.status)) {
+          if (!['funded', 'in_progress', 'delivered', 'revision_requested', 'disputed'].includes(order.status)) {
             return json({ error: 'This order cannot be refunded.' }, 400)
           }
           const protection = getBuyerProtectionStatus(order)
@@ -682,6 +765,46 @@ export default {
           return json({ order: await enrichOrder(env.DB, updated!), refundInitiator })
         }
 
+        if (action === 'rebook') {
+          if (!isBuyer) return json({ error: 'Only the buyer can rebook this order.' }, 403)
+          if (order.status !== 'completed') return json({ error: 'Only completed orders can be rebooked in one tap.' }, 400)
+          const gRow = await env.DB.prepare('SELECT * FROM gigs WHERE id = ?').bind(order.gigId).first()
+          if (!gRow) return json({ error: 'Original gig is no longer available.' }, 404)
+          const gig = mapGig(gRow)
+          const tierKey = normalizeTierKey(order.packageTier)
+          const pkg = getPackageForTier(gig.packages as Record<string, any>, tierKey)
+          const newOrderId = uid('ord_')
+          await env.DB.prepare(
+            'INSERT INTO orders (id, gig_id, buyer_id, seller_id, package_tier, title, amount_pi, delivery_days, requirements, max_revisions, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+          ).bind(newOrderId, gig.id, currentUser.id, gig.sellerId, tierKey, gig.title, pkg.price, pkg.deliveryDays, order.requirements, order.maxRevisions, 'created', now).run()
+          await env.DB.prepare(
+            'INSERT INTO escrow (id, order_id, provider, amount_pi, status) VALUES (?, ?, ?, ?, ?)'
+          ).bind(uid('esc_'), newOrderId, piMode, pkg.price, 'awaiting_funding').run()
+          const prevMs = (await env.DB.prepare('SELECT * FROM order_milestones WHERE order_id = ? ORDER BY position ASC').bind(orderId).all()).results.map(mapMilestone)
+          for (const m of prevMs) {
+            await env.DB.prepare(
+              'INSERT INTO order_milestones (id, order_id, position, title, description, amount_pi, due_days, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
+            ).bind(uid('ms_'), newOrderId, m.position, m.title, m.description, m.amountPi, m.dueDays, 'pending', now).run()
+          }
+          const created = await env.DB.prepare('SELECT * FROM orders WHERE id = ?').bind(newOrderId).first()
+          return json({ order: await enrichOrder(env.DB, created!) }, 201)
+        }
+
+        if (action === 'request-revision') {
+          if (!isBuyer) return json({ error: 'Only the buyer can request a revision.' }, 403)
+          if (order.status !== 'delivered') return json({ error: 'Revisions can only be requested on delivered orders.' }, 400)
+          if (order.revisionCount >= order.maxRevisions) {
+            return json({ error: `All ${order.maxRevisions} included revisions have been used.` }, 400)
+          }
+          const note = String(body.note ?? '').trim()
+          if (note.length < 4) return json({ error: 'Please describe the requested revision (at least 4 characters).' }, 400)
+          await env.DB.prepare(
+            'UPDATE orders SET status = ?, revision_count = revision_count + 1, revision_note = ?, revision_requested_at = ? WHERE id = ?'
+          ).bind('revision_requested', note.slice(0, 1500), now, orderId).run()
+          const updated = await env.DB.prepare('SELECT * FROM orders WHERE id = ?').bind(orderId).first()
+          return json({ order: await enrichOrder(env.DB, updated!) })
+        }
+
         if (action === 'review') {
           if (order.status !== 'completed') return json({ error: 'You can only review completed orders.' }, 400)
           const existing = await env.DB.prepare('SELECT id FROM reviews WHERE order_id = ? AND author_id = ?').bind(orderId, currentUser.id).first()
@@ -690,12 +813,24 @@ export default {
           const comment = String(body.comment ?? '').slice(0, 1000)
           if (!Number.isInteger(rating) || rating < 1 || rating > 5) return json({ error: 'Invalid rating.' }, 400)
           const role = isBuyer ? 'freelancer' : 'client'
+          const reviewerRole = isBuyer ? 'buyer' : 'seller'
           const targetId = isBuyer ? order.sellerId : order.buyerId
           const revId = uid('rev_')
           await env.DB.prepare(
-            'INSERT INTO reviews (id, order_id, gig_id, author_id, target_id, role, rating, comment, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
-          ).bind(revId, orderId, isBuyer ? order.gigId : null, currentUser.id, targetId, role, rating, comment, now).run()
-          return json({ review: { id: revId, orderId, rating, comment, role, createdAt: now } }, 201)
+            'INSERT INTO reviews (id, order_id, gig_id, author_id, target_id, role, reviewer_role, rating, comment, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+          ).bind(revId, orderId, isBuyer ? order.gigId : null, currentUser.id, targetId, role, reviewerRole, rating, comment, now).run()
+          // Recompute aggregate ratings in D1
+          const agg = await env.DB.prepare('SELECT AVG(rating) as avg, COUNT(*) as cnt FROM reviews WHERE target_id = ? AND role = ?').bind(targetId, role).first()
+          const avg = Number(agg?.avg ?? 0)
+          const cnt = Number(agg?.cnt ?? 0)
+          if (role === 'freelancer') {
+            await env.DB.prepare('UPDATE users SET seller_rating = ?, seller_review_count = ? WHERE id = ?').bind(avg, cnt, targetId).run()
+            const gAgg = await env.DB.prepare('SELECT AVG(rating) as avg, COUNT(*) as cnt FROM reviews WHERE gig_id = ? AND role = ?').bind(order.gigId, 'freelancer').first()
+            await env.DB.prepare('UPDATE gigs SET rating = ?, review_count = ? WHERE id = ?').bind(Number(gAgg?.avg ?? 0), Number(gAgg?.cnt ?? 0), order.gigId).run()
+          } else {
+            await env.DB.prepare('UPDATE users SET client_rating = ?, client_review_count = ? WHERE id = ?').bind(avg, cnt, targetId).run()
+          }
+          return json({ review: { id: revId, orderId, rating, comment, role, reviewerRole, createdAt: now } }, 201)
         }
       }
 

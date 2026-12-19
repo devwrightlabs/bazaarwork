@@ -27,12 +27,18 @@ __export(schema_exports, {
   gigs: () => gigs,
   gigsQuerySchema: () => gigsQuerySchema,
   gigsRelations: () => gigsRelations,
+  inquiries: () => inquiries,
+  inquiryMessages: () => inquiryMessages,
   insertGigSchema: () => insertGigSchema,
+  milestoneStatusEnum: () => milestoneStatusEnum,
+  orderMilestoneInputSchema: () => orderMilestoneInputSchema,
+  orderMilestones: () => orderMilestones,
   orderStatusEnum: () => orderStatusEnum,
   orders: () => orders,
   ordersRelations: () => ordersRelations,
   reviewRoleEnum: () => reviewRoleEnum,
   reviewSchema: () => reviewSchema,
+  reviewerRoleEnum: () => reviewerRoleEnum,
   reviews: () => reviews,
   savedGigs: () => savedGigs,
   savedGigsRelations: () => savedGigsRelations,
@@ -44,7 +50,7 @@ import { relations } from "drizzle-orm";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 import { nanoid } from "nanoid";
-var id, freelancerStatusEnum, orderStatusEnum, escrowStatusEnum, reviewRoleEnum, gigSortEnum, users, gigs, savedGigs, orders, escrow, reviews, freelancerApplications, usersRelations, gigsRelations, savedGigsRelations, ordersRelations, gigPackageSchema, insertGigSchema, applicationSchema, createOrderSchema, reviewSchema, gigsQuerySchema;
+var id, freelancerStatusEnum, orderStatusEnum, escrowStatusEnum, milestoneStatusEnum, reviewerRoleEnum, reviewRoleEnum, gigSortEnum, users, gigs, savedGigs, orders, escrow, reviews, orderMilestones, inquiries, inquiryMessages, freelancerApplications, usersRelations, gigsRelations, savedGigsRelations, ordersRelations, gigPackageSchema, insertGigSchema, applicationSchema, orderMilestoneInputSchema, createOrderSchema, reviewSchema, gigsQuerySchema;
 var init_schema = __esm({
   "shared/schema.ts"() {
     id = () => text("id").primaryKey().$defaultFn(() => nanoid());
@@ -54,12 +60,15 @@ var init_schema = __esm({
       "funded",
       "in_progress",
       "delivered",
+      "revision_requested",
       "completed",
       "disputed",
       "refunded",
       "cancelled"
     ];
     escrowStatusEnum = ["awaiting_funding", "held", "released", "refunded"];
+    milestoneStatusEnum = ["pending", "funded", "submitted", "approved", "released"];
+    reviewerRoleEnum = ["buyer", "seller"];
     reviewRoleEnum = ["client", "freelancer"];
     gigSortEnum = ["newest", "budget_asc", "budget_desc", "rating"];
     users = pgTable("users", {
@@ -74,7 +83,9 @@ var init_schema = __esm({
       isFreelancer: boolean("is_freelancer").notNull().default(false),
       freelancerStatus: text("freelancer_status", { enum: freelancerStatusEnum }).notNull().default("none"),
       shopName: text("shop_name"),
+      foundingFreelancer: boolean("founding_freelancer").notNull().default(false),
       skills: jsonb("skills").$type().notNull().default([]),
+      verifiedSkills: jsonb("verified_skills").$type().notNull().default([]),
       portfolio: jsonb("portfolio").$type().notNull().default([]),
       responseTime: text("response_time").notNull().default("1 hour"),
       level: text("level").notNull().default("New"),
@@ -122,6 +133,10 @@ var init_schema = __esm({
       status: text("status", { enum: orderStatusEnum }).notNull().default("created"),
       deliveryNote: text("delivery_note"),
       disputeReason: text("dispute_reason"),
+      revisionCount: integer("revision_count").notNull().default(0),
+      maxRevisions: integer("max_revisions").notNull().default(2),
+      revisionNote: text("revision_note"),
+      revisionRequestedAt: timestamp("revision_requested_at"),
       createdAt: timestamp("created_at").notNull().defaultNow(),
       fundedAt: timestamp("funded_at"),
       deliveredAt: timestamp("delivered_at"),
@@ -146,12 +161,44 @@ var init_schema = __esm({
       authorId: text("author_id").notNull().references(() => users.id, { onDelete: "cascade" }),
       targetId: text("target_id").notNull().references(() => users.id, { onDelete: "cascade" }),
       role: text("role", { enum: reviewRoleEnum }).notNull(),
+      reviewerRole: text("reviewer_role", { enum: reviewerRoleEnum }).notNull().default("buyer"),
       rating: integer("rating").notNull(),
       comment: text("comment").notNull().default(""),
       createdAt: timestamp("created_at").notNull().defaultNow()
     }, (t) => ({
       uniqueAuthorOrder: uniqueIndex("reviews_order_author_unique").on(t.orderId, t.authorId)
     }));
+    orderMilestones = pgTable("order_milestones", {
+      id: id(),
+      orderId: text("order_id").notNull().references(() => orders.id, { onDelete: "cascade" }),
+      position: integer("position").notNull(),
+      title: text("title").notNull(),
+      description: text("description").notNull().default(""),
+      amountPi: doublePrecision("amount_pi").notNull(),
+      dueDays: integer("due_days").notNull().default(2),
+      status: text("status", { enum: milestoneStatusEnum }).notNull().default("pending"),
+      deliverableNote: text("deliverable_note"),
+      submittedAt: timestamp("submitted_at"),
+      approvedAt: timestamp("approved_at"),
+      releasedAt: timestamp("released_at"),
+      createdAt: timestamp("created_at").notNull().defaultNow()
+    });
+    inquiries = pgTable("inquiries", {
+      id: id(),
+      gigId: text("gig_id").references(() => gigs.id, { onDelete: "set null" }),
+      buyerId: text("buyer_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+      sellerId: text("seller_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+      createdAt: timestamp("created_at").notNull().defaultNow(),
+      updatedAt: timestamp("updated_at").notNull().defaultNow()
+    });
+    inquiryMessages = pgTable("inquiry_messages", {
+      id: id(),
+      inquiryId: text("inquiry_id").notNull().references(() => inquiries.id, { onDelete: "cascade" }),
+      senderId: text("sender_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+      body: text("body").notNull(),
+      attachments: jsonb("attachments").$type().notNull().default([]),
+      createdAt: timestamp("created_at").notNull().defaultNow()
+    });
     freelancerApplications = pgTable("freelancer_applications", {
       id: id(),
       userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
@@ -188,7 +235,12 @@ var init_schema = __esm({
       features: z.array(z.string()).default([])
     });
     insertGigSchema = createInsertSchema(gigs, {
-      packages: z.object({ basic: gigPackageSchema, standard: gigPackageSchema, premium: gigPackageSchema }),
+      packages: z.object({
+        basic: gigPackageSchema,
+        standard: gigPackageSchema,
+        pro: gigPackageSchema.optional(),
+        premium: gigPackageSchema.optional()
+      }).refine((p) => Boolean(p.pro || p.premium), { message: "Pro package tier is required." }),
       tags: z.array(z.string()).default([])
     }).omit({ id: true, sellerId: true, rating: true, reviewCount: true, createdAt: true, active: true, featured: true });
     applicationSchema = z.object({
@@ -197,10 +249,17 @@ var init_schema = __esm({
       skills: z.array(z.string().min(1)).min(1).max(15),
       portfolio: z.array(z.object({ title: z.string().min(1), url: z.string().url() })).max(8).default([])
     });
+    orderMilestoneInputSchema = z.object({
+      title: z.string().min(2).max(120),
+      description: z.string().max(600).default(""),
+      amountPi: z.number().positive(),
+      dueDays: z.number().int().positive().default(2)
+    });
     createOrderSchema = z.object({
       gigId: z.string().min(1),
-      packageTier: z.enum(["basic", "standard", "premium"]),
-      requirements: z.string().max(2e3).default("")
+      packageTier: z.enum(["basic", "standard", "pro", "premium"]),
+      requirements: z.string().max(2e3).default(""),
+      milestones: z.array(orderMilestoneInputSchema).max(6).optional()
     });
     reviewSchema = z.object({
       orderId: z.string().min(1),
@@ -317,13 +376,13 @@ function mkPackages(base, days) {
       revisions: 3,
       features: ["Everything in Basic", "Source files", "Priority support", "3 revisions"]
     },
-    premium: {
-      name: "Premium",
-      description: "The complete end-to-end solution.",
+    pro: {
+      name: "Pro",
+      description: "The complete end-to-end solution with priority turnaround.",
       price: Math.round(base * 3),
       deliveryDays: days + 4,
       revisions: 10,
-      features: ["Everything in Standard", "Full ownership", "Unlimited revisions", "Post-delivery support"]
+      features: ["Everything in Standard", "Full source & IP ownership", "Priority turnaround", "10 revisions + post-delivery support"]
     }
   };
 }
@@ -345,7 +404,10 @@ async function runSeed() {
       isFreelancer: true,
       freelancerStatus: "approved",
       shopName: s.shopName,
+      foundingFreelancer: s.foundingFreelancer,
       skills: s.skills,
+      verifiedSkills: s.verifiedSkills,
+      portfolio: s.portfolio,
       responseTime: s.responseTime,
       level: s.level,
       sellerRating: s.rating,
@@ -390,6 +452,12 @@ var init_seed = __esm({
         completedOrders: 342,
         responseTime: "1 hour",
         skills: ["React", "Node.js", "Solidity", "TypeScript"],
+        foundingFreelancer: true,
+        verifiedSkills: ["Pi SDK Auth & Payments", "React & TypeScript", "Node.js & PostgreSQL"],
+        portfolio: [
+          { id: "pf_alex_1", title: "PiSwap Decentralized Exchange", description: "Non-custodial Pi token swap with instant Pi Browser authentication and live pool analytics.", category: "Development", imageUrl: "https://images.unsplash.com/photo-1639762681485-074b7f938ba0?w=800&q=80", linkUrl: "https://bazaarwork-app.pages.dev" },
+          { id: "pf_alex_2", title: "Pioneer Escrow Checkout SDK", description: "Drop-in milestone escrow widget used by 14 Pi ecosystem storefronts.", category: "Development", imageUrl: "https://images.unsplash.com/photo-1551288049-bebda4e38f71?w=800&q=80", linkUrl: "https://bazaarwork-app.pages.dev" }
+        ],
         rating: 4.9,
         shopName: "Rivera Web3 Studio"
       },
@@ -403,6 +471,12 @@ var init_seed = __esm({
         completedOrders: 218,
         responseTime: "2 hours",
         skills: ["Figma", "Webflow", "Branding", "UI/UX"],
+        foundingFreelancer: true,
+        verifiedSkills: ["Figma Design Systems", "Crypto Wallet UX", "Brand Identity"],
+        portfolio: [
+          { id: "pf_priya_1", title: "Lumina Pi Mobile Wallet Redesign", description: "End-to-end mobile UX refresh increasing checkout conversion by 34%.", category: "Design", imageUrl: "https://images.unsplash.com/photo-1611974789855-9c2a0a7236a3?w=800&q=80", linkUrl: "https://bazaarwork-app.pages.dev" },
+          { id: "pf_priya_2", title: "Pi Bazaar Brand System", description: "Logo, color tokens, typography scale, and component library for Web3 commerce.", category: "Design", imageUrl: "https://images.unsplash.com/photo-1561070791-2526d30994b5?w=800&q=80", linkUrl: "https://bazaarwork-app.pages.dev" }
+        ],
         rating: 4.8,
         shopName: "Pixel & Pi Design"
       },
@@ -416,6 +490,11 @@ var init_seed = __esm({
         completedOrders: 87,
         responseTime: "3 hours",
         skills: ["Solidity", "Rust", "Audit", "DeFi"],
+        foundingFreelancer: false,
+        verifiedSkills: ["Smart Contract Security Audit", "DeFi Tokenomics", "Rust & Solidity"],
+        portfolio: [
+          { id: "pf_marco_1", title: "VaultPi Escrow Audit Report", description: "Comprehensive formal review uncovering 3 critical reentrancy edge cases before mainnet launch.", category: "Security", imageUrl: "https://images.unsplash.com/photo-1558494949-ef010cbdcc31?w=800&q=80", linkUrl: "https://bazaarwork-app.pages.dev" }
+        ],
         rating: 4.7,
         shopName: "ChainGuard Audits"
       },
@@ -429,6 +508,12 @@ var init_seed = __esm({
         completedOrders: 456,
         responseTime: "30 min",
         skills: ["Copywriting", "SEO", "Content Strategy", "Web3"],
+        foundingFreelancer: true,
+        verifiedSkills: ["Web3 Whitepapers", "Pi Ecosystem Growth", "Technical Copywriting"],
+        portfolio: [
+          { id: "pf_fatima_1", title: "Pi Merchant Onboarding Playbook", description: "Conversion-focused landing copy and 12-part Fireside launch series.", category: "Writing", imageUrl: "https://images.unsplash.com/photo-1471107340929-a87cd0f5b5f3?w=800&q=80", linkUrl: "https://bazaarwork-app.pages.dev" },
+          { id: "pf_fatima_2", title: "DeFi Protocol Launch Campaign", description: "Grew Pioneer community from 400 to 12,000 active members in 6 weeks.", category: "Marketing", imageUrl: "https://images.unsplash.com/photo-1460925895917-afdab827c52f?w=800&q=80", linkUrl: "https://bazaarwork-app.pages.dev" }
+        ],
         rating: 5,
         shopName: "Clarity Crypto Content"
       },
@@ -442,6 +527,11 @@ var init_seed = __esm({
         completedOrders: 134,
         responseTime: "2 hours",
         skills: ["Flutter", "Dart", "React Native", "iOS", "Android"],
+        foundingFreelancer: false,
+        verifiedSkills: ["Flutter Cross-Platform", "Pi Browser WebView", "Mobile Performance"],
+        portfolio: [
+          { id: "pf_james_1", title: "PiPay Local Merchant App", description: "Cross-platform Flutter point-of-sale app supporting instant QR Pi payments.", category: "Mobile", imageUrl: "https://images.unsplash.com/photo-1512941937669-90a1b58e7e9c?w=800&q=80", linkUrl: "https://bazaarwork-app.pages.dev" }
+        ],
         rating: 4.6,
         shopName: "Okonkwo Mobile Labs"
       }
@@ -664,6 +754,55 @@ var storage = {
     const [agg] = await db.select({ avg: sql2`coalesce(avg(${reviews.rating}), 0)`, count: sql2`count(*)` }).from(reviews).where(and(eq(reviews.gigId, gigId), eq(reviews.role, "freelancer")));
     await db.update(gigs).set({ rating: Number(agg?.avg ?? 0), reviewCount: Number(agg?.count ?? 0) }).where(eq(gigs.id, gigId));
   },
+  // ---------- Order Milestones ----------
+  async createMilestones(rows) {
+    if (!rows.length) return [];
+    return db.insert(orderMilestones).values(rows).returning();
+  },
+  async listMilestones(orderId) {
+    return db.select().from(orderMilestones).where(eq(orderMilestones.orderId, orderId)).orderBy(asc(orderMilestones.position));
+  },
+  async getMilestone(id2) {
+    return db.query.orderMilestones.findFirst({ where: eq(orderMilestones.id, id2) });
+  },
+  async updateMilestone(id2, patch) {
+    const [row] = await db.update(orderMilestones).set(patch).where(eq(orderMilestones.id, id2)).returning();
+    return row;
+  },
+  async fundAllPendingMilestones(orderId) {
+    return db.update(orderMilestones).set({ status: "funded" }).where(and(eq(orderMilestones.orderId, orderId), eq(orderMilestones.status, "pending"))).returning();
+  },
+  // ---------- Pre-booking Inquiries ----------
+  async findOrCreateInquiry(args) {
+    const conds = [eq(inquiries.buyerId, args.buyerId), eq(inquiries.sellerId, args.sellerId)];
+    if (args.gigId) conds.push(eq(inquiries.gigId, args.gigId));
+    const existing = await db.select().from(inquiries).where(and(...conds)).orderBy(desc(inquiries.updatedAt)).limit(1);
+    if (existing[0]) return existing[0];
+    const [created] = await db.insert(inquiries).values({ gigId: args.gigId, buyerId: args.buyerId, sellerId: args.sellerId }).returning();
+    return created;
+  },
+  async getInquiry(id2) {
+    const rows = await db.select().from(inquiries).where(eq(inquiries.id, id2)).limit(1);
+    return rows[0];
+  },
+  async listInquiriesForUser(userId) {
+    return db.select().from(inquiries).where(or(eq(inquiries.buyerId, userId), eq(inquiries.sellerId, userId))).orderBy(desc(inquiries.updatedAt));
+  },
+  async addInquiryMessage(data) {
+    const [msg] = await db.insert(inquiryMessages).values(data).returning();
+    await db.update(inquiries).set({ updatedAt: /* @__PURE__ */ new Date() }).where(eq(inquiries.id, data.inquiryId));
+    return msg;
+  },
+  async listInquiryMessages(inquiryId) {
+    return db.select().from(inquiryMessages).where(eq(inquiryMessages.inquiryId, inquiryId)).orderBy(asc(inquiryMessages.createdAt));
+  },
+  async listSellerDeliveredOrders(sellerId) {
+    return db.select({
+      fundedAt: orders.fundedAt,
+      deliveredAt: orders.deliveredAt,
+      deliveryDays: orders.deliveryDays
+    }).from(orders).where(eq(orders.sellerId, sellerId));
+  },
   // ---------- Freelancer applications ----------
   async createApplication(data) {
     const [row] = await db.insert(freelancerApplications).values(data).returning();
@@ -870,7 +1009,7 @@ function getBuyerProtectionStatus(order, now = /* @__PURE__ */ new Date()) {
   const disputedDate = toValidDate(order.disputedAt);
   const deadlineDate = fundedDate ? new Date(fundedDate.getTime() + Math.max(1, order.deliveryDays) * MS_PER_DAY) : null;
   const deadlineAt = deadlineDate ? deadlineDate.toISOString() : null;
-  const isActiveUndelivered = (order.status === "funded" || order.status === "in_progress") && deliveredDate === null;
+  const isActiveUndelivered = (order.status === "funded" || order.status === "in_progress" || order.status === "revision_requested") && deliveredDate === null;
   const isOverdue = isActiveUndelivered && deadlineDate !== null && now.getTime() >= deadlineDate.getTime();
   if (order.status === "created") {
     return {
@@ -979,6 +1118,95 @@ function getBuyerProtectionStatus(order, now = /* @__PURE__ */ new Date()) {
   };
 }
 
+// shared/marketplace.ts
+function normalizeTierKey(tier) {
+  if (tier === "basic") return "basic";
+  if (tier === "standard") return "standard";
+  return "pro";
+}
+function normalizeGigPackages(raw) {
+  const fallback = {
+    name: "Basic",
+    description: "",
+    price: 10,
+    deliveryDays: 3,
+    revisions: 2,
+    features: []
+  };
+  const basic = { ...fallback, ...raw?.basic ?? {}, name: raw?.basic?.name || "Basic" };
+  const standard = {
+    ...fallback,
+    ...raw?.standard ?? basic,
+    name: raw?.standard?.name || "Standard"
+  };
+  const proSource = raw?.pro ?? raw?.premium ?? standard;
+  const pro = {
+    ...fallback,
+    ...proSource,
+    name: proSource?.name && proSource.name !== "Premium" ? proSource.name : "Pro"
+  };
+  return { basic, standard, pro, premium: pro };
+}
+function getPackageForTier(raw, tier) {
+  const pkgs = normalizeGigPackages(raw);
+  const key = normalizeTierKey(tier);
+  return pkgs[key];
+}
+var MS_PER_DAY2 = 24 * 60 * 60 * 1e3;
+function computeOnTimeScore(sellerOrders, historicalCompletedOrders = 0) {
+  let onTime = 0;
+  let delivered = 0;
+  for (const o of sellerOrders) {
+    if (!o.deliveredAt || !o.fundedAt) continue;
+    delivered++;
+    const fundedMs = new Date(o.fundedAt).getTime();
+    const deliveredMs = new Date(o.deliveredAt).getTime();
+    const deadlineMs = fundedMs + Math.max(1, o.deliveryDays) * MS_PER_DAY2;
+    if (!Number.isNaN(fundedMs) && !Number.isNaN(deliveredMs) && deliveredMs <= deadlineMs) {
+      onTime++;
+    }
+  }
+  if (delivered === 0) {
+    const baseline = historicalCompletedOrders > 0 ? 98 : 100;
+    return {
+      onTimeDeliveryScore: baseline,
+      onTimeOrders: historicalCompletedOrders,
+      totalDeliveredOrders: historicalCompletedOrders
+    };
+  }
+  const score = Math.round(onTime / delivered * 100);
+  return {
+    onTimeDeliveryScore: Math.max(0, Math.min(100, score)),
+    onTimeOrders: onTime,
+    totalDeliveredOrders: delivered
+  };
+}
+function escapeHtmlAttr(val) {
+  return val.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+function injectGigMetaTags(html, gig, origin) {
+  const safeTitle = escapeHtmlAttr(`${gig.title} \u2014 ${gig.pricePi} \u03C0 on BazaarWork`);
+  const safeDesc = escapeHtmlAttr(
+    `Hire ${gig.sellerName} on BazaarWork (Pi Network): ${gig.description.slice(0, 150)}`
+  );
+  const safeImage = escapeHtmlAttr(gig.image);
+  const safeUrl = escapeHtmlAttr(`${origin}/gig/${gig.id}`);
+  const metaTags = [
+    `<meta property="og:type" content="website" />`,
+    `<meta property="og:site_name" content="BazaarWork" />`,
+    `<meta property="og:title" content="${safeTitle}" />`,
+    `<meta property="og:description" content="${safeDesc}" />`,
+    `<meta property="og:image" content="${safeImage}" />`,
+    `<meta property="og:url" content="${safeUrl}" />`,
+    `<meta name="twitter:card" content="summary_large_image" />`,
+    `<meta name="twitter:title" content="${safeTitle}" />`,
+    `<meta name="twitter:description" content="${safeDesc}" />`,
+    `<meta name="twitter:image" content="${safeImage}" />`
+  ].join("\n    ");
+  return html.replace("</head>", `    ${metaTags}
+  </head>`);
+}
+
 // server/routes.ts
 init_schema();
 var CATEGORIES = [
@@ -994,7 +1222,8 @@ var CATEGORIES = [
 function h(fn) {
   return (req, res, next) => fn(req, res).catch(next);
 }
-function publicUser(u) {
+function publicUser(u, onTime) {
+  const stats = onTime ?? computeOnTimeScore([], u.completedOrders);
   return {
     id: u.id,
     username: u.username,
@@ -1005,14 +1234,20 @@ function publicUser(u) {
     isFreelancer: u.isFreelancer,
     freelancerStatus: u.freelancerStatus,
     shopName: u.shopName,
+    foundingFreelancer: Boolean(u.foundingFreelancer),
     skills: u.skills,
+    verifiedSkills: u.verifiedSkills ?? [],
+    portfolio: u.portfolio ?? [],
     level: u.level,
     responseTime: u.responseTime,
     sellerRating: u.sellerRating,
     sellerReviewCount: u.sellerReviewCount,
     clientRating: u.clientRating,
     clientReviewCount: u.clientReviewCount,
-    completedOrders: u.completedOrders
+    completedOrders: u.completedOrders,
+    onTimeDeliveryScore: stats.onTimeDeliveryScore,
+    onTimeOrders: stats.onTimeOrders,
+    totalDeliveredOrders: stats.totalDeliveredOrders
   };
 }
 function createApiRouter() {
@@ -1056,22 +1291,33 @@ function createApiRouter() {
       res.json({ ok: true });
     })
   );
+  const portfolioItemSchema = z2.object({
+    id: z2.string().optional(),
+    title: z2.string().min(1).max(120),
+    description: z2.string().max(600).optional(),
+    category: z2.string().max(60).optional(),
+    imageUrl: z2.string().max(1e3).optional(),
+    linkUrl: z2.string().max(1e3).optional(),
+    url: z2.string().max(1e3).optional()
+  });
   const profilePatch = z2.object({
     displayName: z2.string().min(2).max(60).optional(),
     bio: z2.string().max(1e3).optional(),
     country: z2.string().max(60).optional(),
     avatar: z2.string().url().optional(),
+    shopName: z2.string().min(2).max(60).optional(),
+    skills: z2.array(z2.string().min(1).max(40)).max(20).optional(),
+    verifiedSkills: z2.array(z2.string().min(1).max(40)).max(15).optional(),
+    portfolio: z2.array(portfolioItemSchema).max(12).optional(),
     isClient: z2.boolean().optional()
   });
-  router.patch(
-    "/me",
-    requireAuth,
-    h(async (req, res) => {
-      const patch = profilePatch.parse(req.body);
-      const user = await storage.updateUser(req.currentUser.id, patch);
-      res.json({ user });
-    })
-  );
+  const handleProfileUpdate = h(async (req, res) => {
+    const patch = profilePatch.parse(req.body);
+    const user = await storage.updateUser(req.currentUser.id, patch);
+    res.json({ user });
+  });
+  router.patch("/me", requireAuth, handleProfileUpdate);
+  router.put("/me/profile", requireAuth, handleProfileUpdate);
   router.post(
     "/freelancer/apply",
     requireAuth,
@@ -1133,7 +1379,14 @@ function createApiRouter() {
       const gig = await storage.getGig(String(req.params.id));
       if (!gig) return res.status(404).json({ error: "Gig not found." });
       const reviews2 = await storage.listReviewsForGig(gig.id);
-      res.json({ ...gig, seller: publicUser(gig.seller), reviews: reviews2 });
+      const sellerOrders = await storage.listSellerDeliveredOrders(gig.seller.id);
+      const onTime = computeOnTimeScore(sellerOrders, gig.seller.completedOrders);
+      res.json({
+        ...gig,
+        packages: normalizeGigPackages(gig.packages),
+        seller: publicUser(gig.seller, onTime),
+        reviews: reviews2
+      });
     })
   );
   router.post(
@@ -1141,16 +1394,17 @@ function createApiRouter() {
     requireApprovedFreelancer,
     h(async (req, res) => {
       const data = insertGigSchema.parse(req.body);
+      const normalizedPkgs = normalizeGigPackages(data.packages);
       const gig = await storage.createGig(req.currentUser.id, {
         title: data.title,
         description: data.description,
         category: data.category,
         image: data.image,
         tags: data.tags ?? [],
-        packages: data.packages,
-        deliveryDays: data.deliveryDays ?? 3
+        packages: normalizedPkgs,
+        deliveryDays: data.deliveryDays ?? normalizedPkgs.basic.deliveryDays
       });
-      res.status(201).json({ gig });
+      res.status(201).json({ gig: { ...gig, packages: normalizedPkgs } });
     })
   );
   router.get(
@@ -1158,7 +1412,7 @@ function createApiRouter() {
     requireAuth,
     h(async (req, res) => {
       const gigs2 = await storage.listGigs({ sellerId: req.currentUser.id, activeOnly: false });
-      res.json(gigs2.map((g) => ({ ...g, seller: publicUser(g.seller) })));
+      res.json(gigs2.map((g) => ({ ...g, packages: normalizeGigPackages(g.packages), seller: publicUser(g.seller) })));
     })
   );
   router.get(
@@ -1197,20 +1451,27 @@ function createApiRouter() {
       res.json({ saved: false, gigId });
     })
   );
-  router.get(
-    "/users/:id",
-    h(async (req, res) => {
-      const user = await storage.getUser(String(req.params.id));
-      if (!user) return res.status(404).json({ error: "User not found." });
-      const gigs2 = await storage.listGigs({ sellerId: user.id });
-      const reviews2 = await storage.listReviewsForUser(user.id);
-      res.json({
-        user: publicUser(user),
-        gigs: gigs2.map((g) => ({ ...g, seller: publicUser(g.seller) })),
-        reviews: reviews2
-      });
-    })
-  );
+  const handlePublicProfile = h(async (req, res) => {
+    const user = await storage.getUser(String(req.params.id));
+    if (!user) return res.status(404).json({ error: "User not found." });
+    const [userGigs, reviews2, sellerOrders] = await Promise.all([
+      storage.listGigs({ sellerId: user.id }),
+      storage.listReviewsForUser(user.id),
+      storage.listSellerDeliveredOrders(user.id)
+    ]);
+    const onTime = computeOnTimeScore(sellerOrders, user.completedOrders);
+    res.json({
+      user: publicUser(user, onTime),
+      gigs: userGigs.map((g) => ({
+        ...g,
+        packages: normalizeGigPackages(g.packages),
+        seller: publicUser(g.seller, onTime)
+      })),
+      reviews: reviews2
+    });
+  });
+  router.get("/users/:id", handlePublicProfile);
+  router.get("/sellers/:id", handlePublicProfile);
   router.get(
     "/orders",
     requireAuth,
@@ -1231,7 +1492,8 @@ function createApiRouter() {
       if (order.buyerId !== req.currentUser.id && order.sellerId !== req.currentUser.id) {
         return res.status(403).json({ error: "You do not have access to this order." });
       }
-      res.json({ order: { ...order, buyerProtection: getBuyerProtectionStatus(order) } });
+      const milestones = await storage.listMilestones(order.id);
+      res.json({ order: { ...order, milestones, buyerProtection: getBuyerProtectionStatus(order) } });
     })
   );
   router.post(
@@ -1244,16 +1506,25 @@ function createApiRouter() {
       if (gig.sellerId === req.currentUser.id) {
         return res.status(400).json({ error: "You cannot order your own gig." });
       }
-      const pkg = gig.packages[data.packageTier];
+      const tierKey = normalizeTierKey(data.packageTier);
+      const pkg = getPackageForTier(gig.packages, tierKey);
+      if (data.milestones && data.milestones.length > 0) {
+        const sum = data.milestones.reduce((acc, m) => acc + m.amountPi, 0);
+        if (Math.abs(sum - pkg.price) > 0.01) {
+          return res.status(400).json({ error: `Milestone amounts (${sum} Pi) must sum to the package price (${pkg.price} Pi).` });
+        }
+      }
+      const maxRevisions = pkg.revisions > 0 ? Math.min(pkg.revisions, 99) : 2;
       const order = await storage.createOrder({
         gigId: gig.id,
         buyerId: req.currentUser.id,
         sellerId: gig.sellerId,
-        packageTier: data.packageTier,
+        packageTier: tierKey,
         title: gig.title,
         amountPi: pkg.price,
         deliveryDays: pkg.deliveryDays,
         requirements: data.requirements,
+        maxRevisions,
         status: "created"
       });
       await storage.createEscrow({
@@ -1262,7 +1533,18 @@ function createApiRouter() {
         amountPi: pkg.price,
         status: "awaiting_funding"
       });
-      res.status(201).json({ order, piMode: PI_MODE });
+      const createdMilestones = data.milestones && data.milestones.length > 0 ? await storage.createMilestones(
+        data.milestones.map((m, idx) => ({
+          orderId: order.id,
+          position: idx + 1,
+          title: m.title,
+          description: m.description,
+          amountPi: m.amountPi,
+          dueDays: m.dueDays,
+          status: "pending"
+        }))
+      ) : [];
+      res.status(201).json({ order: { ...order, milestones: createdMilestones }, piMode: PI_MODE });
     })
   );
   async function loadOrderForParty(req, res, party) {
@@ -1315,8 +1597,10 @@ function createApiRouter() {
         await storage.updateEscrow(order.id, { providerPaymentId: paymentId });
       }
       await storage.updateEscrow(order.id, { status: "held", fundedAt: /* @__PURE__ */ new Date() });
+      await storage.fundAllPendingMilestones(order.id);
       const updated = await storage.updateOrder(order.id, { status: "in_progress", fundedAt: /* @__PURE__ */ new Date() });
-      res.json({ order: updated });
+      const milestones = await storage.listMilestones(order.id);
+      res.json({ order: { ...updated, milestones } });
     })
   );
   router.post(
@@ -1325,7 +1609,7 @@ function createApiRouter() {
     h(async (req, res) => {
       const order = await loadOrderForParty(req, res, "seller");
       if (!order) return;
-      if (!["funded", "in_progress"].includes(order.status)) {
+      if (!["funded", "in_progress", "revision_requested"].includes(order.status)) {
         return res.status(400).json({ error: "Order must be funded and in progress to deliver." });
       }
       const note = z2.string().max(2e3).default("").parse(req.body?.deliveryNote ?? "");
@@ -1378,7 +1662,7 @@ function createApiRouter() {
     h(async (req, res) => {
       const order = await loadOrderForParty(req, res, "any");
       if (!order) return;
-      if (!["funded", "in_progress", "delivered"].includes(order.status)) {
+      if (!["funded", "in_progress", "delivered", "revision_requested"].includes(order.status)) {
         return res.status(400).json({ error: "Only active orders can be disputed." });
       }
       const reason = z2.string().min(4).max(1e3).parse(req.body?.reason ?? "");
@@ -1397,7 +1681,7 @@ function createApiRouter() {
     h(async (req, res) => {
       const order = await loadOrderForParty(req, res, "any");
       if (!order) return;
-      if (!["funded", "in_progress", "delivered", "disputed"].includes(order.status)) {
+      if (!["funded", "in_progress", "delivered", "revision_requested", "disputed"].includes(order.status)) {
         return res.status(400).json({ error: "This order cannot be refunded." });
       }
       const isSeller = order.sellerId === req.currentUser.id;
@@ -1446,12 +1730,251 @@ function createApiRouter() {
         authorId: req.currentUser.id,
         targetId,
         role,
+        reviewerRole: isBuyer ? "buyer" : "seller",
         rating: data.rating,
         comment: data.comment
       });
       await storage.recomputeUserRating(targetId, role);
       if (isBuyer) await storage.recomputeGigRating(order.gigId);
       res.status(201).json({ review });
+    })
+  );
+  router.get(
+    "/orders/:id/milestones",
+    requireAuth,
+    h(async (req, res) => {
+      const order = await loadOrderForParty(req, res, "any");
+      if (!order) return;
+      const milestones = await storage.listMilestones(order.id);
+      res.json({ milestones });
+    })
+  );
+  router.post(
+    "/orders/:id/milestones/:milestoneId/submit",
+    requireAuth,
+    h(async (req, res) => {
+      const order = await loadOrderForParty(req, res, "seller");
+      if (!order) return;
+      if (!["funded", "in_progress", "revision_requested"].includes(order.status)) {
+        return res.status(400).json({ error: "Order must be funded and in progress to submit a milestone." });
+      }
+      const ms = await storage.getMilestone(String(req.params.milestoneId));
+      if (!ms || ms.orderId !== order.id) return res.status(404).json({ error: "Milestone not found." });
+      if (!["funded", "submitted"].includes(ms.status)) {
+        return res.status(400).json({ error: "Milestone must be funded before submission." });
+      }
+      const note = z2.string().min(2).max(2e3).parse(req.body?.deliverableNote ?? "");
+      const updated = await storage.updateMilestone(ms.id, {
+        status: "submitted",
+        deliverableNote: note,
+        submittedAt: /* @__PURE__ */ new Date()
+      });
+      res.json({ milestone: updated });
+    })
+  );
+  router.post(
+    "/orders/:id/milestones/:milestoneId/approve",
+    requireAuth,
+    h(async (req, res) => {
+      const order = await loadOrderForParty(req, res, "buyer");
+      if (!order) return;
+      const ms = await storage.getMilestone(String(req.params.milestoneId));
+      if (!ms || ms.orderId !== order.id) return res.status(404).json({ error: "Milestone not found." });
+      if (ms.status !== "submitted") {
+        return res.status(400).json({ error: "Milestone must be submitted by the seller before approval." });
+      }
+      const seller = await storage.getUser(order.sellerId);
+      await piPayments.payout({
+        uid: seller.piUid,
+        amountPi: ms.amountPi,
+        memo: `BazaarWork milestone release: ${ms.title}`,
+        metadata: { orderId: order.id, milestoneId: ms.id }
+      });
+      const now = /* @__PURE__ */ new Date();
+      const updatedMs = await storage.updateMilestone(ms.id, {
+        status: "released",
+        approvedAt: now,
+        releasedAt: now
+      });
+      const allMs = await storage.listMilestones(order.id);
+      const allReleased = allMs.length > 0 && allMs.every((m) => m.status === "released");
+      let updatedOrder = order;
+      if (allReleased) {
+        await storage.updateEscrow(order.id, { status: "released", releasedAt: now });
+        await storage.updateOrder(order.id, { status: "completed", deliveredAt: order.deliveredAt ?? now, completedAt: now });
+        await storage.updateUser(order.sellerId, { completedOrders: (seller.completedOrders ?? 0) + 1 });
+        updatedOrder = await storage.getOrder(order.id);
+      }
+      res.json({ milestone: updatedMs, orderCompleted: allReleased, order: updatedOrder });
+    })
+  );
+  router.post(
+    "/orders/:id/rebook",
+    requireAuth,
+    h(async (req, res) => {
+      const prev = await loadOrderForParty(req, res, "buyer");
+      if (!prev) return;
+      if (prev.status !== "completed") {
+        return res.status(400).json({ error: "Only completed orders can be rebooked in one tap." });
+      }
+      const gig = await storage.getGig(prev.gigId);
+      if (!gig) return res.status(404).json({ error: "Original gig is no longer available." });
+      const tierKey = normalizeTierKey(prev.packageTier);
+      const pkg = getPackageForTier(gig.packages, tierKey);
+      const prevMilestones = await storage.listMilestones(prev.id);
+      const newOrder = await storage.createOrder({
+        gigId: gig.id,
+        buyerId: req.currentUser.id,
+        sellerId: gig.sellerId,
+        packageTier: tierKey,
+        title: gig.title,
+        amountPi: pkg.price,
+        deliveryDays: pkg.deliveryDays,
+        requirements: prev.requirements,
+        maxRevisions: prev.maxRevisions,
+        status: "created"
+      });
+      await storage.createEscrow({
+        orderId: newOrder.id,
+        provider: PI_MODE,
+        amountPi: pkg.price,
+        status: "awaiting_funding"
+      });
+      const clonedMilestones = prevMilestones.length > 0 ? await storage.createMilestones(
+        prevMilestones.map((m) => ({
+          orderId: newOrder.id,
+          position: m.position,
+          title: m.title,
+          description: m.description,
+          amountPi: m.amountPi,
+          dueDays: m.dueDays,
+          status: "pending"
+        }))
+      ) : [];
+      res.status(201).json({ order: { ...newOrder, milestones: clonedMilestones } });
+    })
+  );
+  router.post(
+    "/orders/:id/request-revision",
+    requireAuth,
+    h(async (req, res) => {
+      const order = await loadOrderForParty(req, res, "buyer");
+      if (!order) return;
+      if (order.status !== "delivered") {
+        return res.status(400).json({ error: "Revisions can only be requested on delivered orders." });
+      }
+      if (order.revisionCount >= order.maxRevisions) {
+        return res.status(400).json({ error: `All ${order.maxRevisions} included revisions have been used. You may open a dispute if deliverables do not match the scope.` });
+      }
+      const note = z2.string().min(4).max(1500).parse(req.body?.note ?? "");
+      const updated = await storage.updateOrder(order.id, {
+        status: "revision_requested",
+        revisionCount: order.revisionCount + 1,
+        revisionNote: note,
+        revisionRequestedAt: /* @__PURE__ */ new Date()
+      });
+      res.json({ order: updated });
+    })
+  );
+  const attachmentSchema = z2.object({
+    name: z2.string().min(1).max(160),
+    mimeType: z2.string().min(1).max(100),
+    size: z2.number().int().min(0).max(5 * 1024 * 1024),
+    url: z2.string().min(1).max(2e5)
+  });
+  router.post(
+    "/inquiries",
+    requireAuth,
+    h(async (req, res) => {
+      const schema = z2.object({
+        gigId: z2.string().optional(),
+        sellerId: z2.string().min(1),
+        message: z2.string().max(2e3).optional(),
+        attachments: z2.array(attachmentSchema).max(3).default([])
+      });
+      const data = schema.parse(req.body);
+      if (data.sellerId === req.currentUser.id) {
+        return res.status(400).json({ error: "You cannot start an inquiry with yourself." });
+      }
+      const seller = await storage.getUser(data.sellerId);
+      if (!seller) return res.status(404).json({ error: "Seller not found." });
+      const inquiry = await storage.findOrCreateInquiry({
+        gigId: data.gigId ?? null,
+        buyerId: req.currentUser.id,
+        sellerId: data.sellerId
+      });
+      let firstMessage = null;
+      if (data.message && data.message.trim()) {
+        firstMessage = await storage.addInquiryMessage({
+          inquiryId: inquiry.id,
+          senderId: req.currentUser.id,
+          body: data.message.trim(),
+          attachments: data.attachments
+        });
+      }
+      res.status(201).json({ inquiry, message: firstMessage });
+    })
+  );
+  router.get(
+    "/inquiries",
+    requireAuth,
+    h(async (req, res) => {
+      const list = await storage.listInquiriesForUser(req.currentUser.id);
+      const enriched = await Promise.all(
+        list.map(async (inq) => {
+          const [buyer, seller, gig, msgs] = await Promise.all([
+            storage.getUser(inq.buyerId),
+            storage.getUser(inq.sellerId),
+            inq.gigId ? storage.getGig(inq.gigId) : Promise.resolve(void 0),
+            storage.listInquiryMessages(inq.id)
+          ]);
+          return {
+            ...inq,
+            buyer: buyer ? publicUser(buyer) : void 0,
+            seller: seller ? publicUser(seller) : void 0,
+            gig: gig ? { id: gig.id, title: gig.title, image: gig.image } : void 0,
+            lastMessage: msgs[msgs.length - 1] ?? null,
+            messageCount: msgs.length
+          };
+        })
+      );
+      res.json({ inquiries: enriched });
+    })
+  );
+  router.get(
+    "/inquiries/:id/messages",
+    requireAuth,
+    h(async (req, res) => {
+      const inq = await storage.getInquiry(String(req.params.id));
+      if (!inq) return res.status(404).json({ error: "Inquiry not found." });
+      if (inq.buyerId !== req.currentUser.id && inq.sellerId !== req.currentUser.id) {
+        return res.status(403).json({ error: "You do not have access to this conversation." });
+      }
+      const messages = await storage.listInquiryMessages(inq.id);
+      res.json({ inquiry: inq, messages });
+    })
+  );
+  router.post(
+    "/inquiries/:id/messages",
+    requireAuth,
+    h(async (req, res) => {
+      const inq = await storage.getInquiry(String(req.params.id));
+      if (!inq) return res.status(404).json({ error: "Inquiry not found." });
+      if (inq.buyerId !== req.currentUser.id && inq.sellerId !== req.currentUser.id) {
+        return res.status(403).json({ error: "You do not have access to this conversation." });
+      }
+      const schema = z2.object({
+        body: z2.string().min(1).max(2e3),
+        attachments: z2.array(attachmentSchema).max(3).default([])
+      });
+      const data = schema.parse(req.body);
+      const message = await storage.addInquiryMessage({
+        inquiryId: inq.id,
+        senderId: req.currentUser.id,
+        body: data.body.trim(),
+        attachments: data.attachments
+      });
+      res.status(201).json({ message });
     })
   );
   router.use((req, res) => {
@@ -1491,8 +2014,34 @@ function serveStatic(app) {
     throw new Error("Client build not found. Run `npm run build` before starting in production.");
   }
   app.use(express.static(dist));
-  app.use((_req, res) => {
-    res.sendFile(path.resolve(dist, "index.html"));
+  app.use(async (req, res) => {
+    const indexPath = path.resolve(dist, "index.html");
+    const gigMatch = req.path.match(/^\/gig\/([^/]+)$/);
+    if (gigMatch) {
+      try {
+        const gig = await storage.getGig(gigMatch[1]);
+        if (gig) {
+          const html = await fs.promises.readFile(indexPath, "utf-8");
+          const basic = getPackageForTier(gig.packages, "basic");
+          const origin = `${req.protocol}://${req.get("host") || "bazaarwork-app.pages.dev"}`;
+          const injected = injectGigMetaTags(
+            html,
+            {
+              id: gig.id,
+              title: gig.title,
+              description: gig.description,
+              image: gig.image,
+              pricePi: basic.price,
+              sellerName: gig.seller.displayName
+            },
+            origin
+          );
+          return res.status(200).set({ "Content-Type": "text/html; charset=utf-8" }).end(injected);
+        }
+      } catch {
+      }
+    }
+    res.sendFile(indexPath);
   });
 }
 

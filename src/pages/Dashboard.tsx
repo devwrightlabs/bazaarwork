@@ -1,12 +1,14 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Link } from 'react-router-dom'
-import { TrendingUp, ShoppingBag, Star, Plus, Eye, ArrowRight, Briefcase, MessageSquare, Shield } from 'lucide-react'
+import { Link, useNavigate } from 'react-router-dom'
+import { TrendingUp, ShoppingBag, Star, Plus, Eye, ArrowRight, Briefcase, MessageSquare, Shield, RotateCcw, Share2, Trash2, CheckCircle } from 'lucide-react'
+import ShareGigModal from '../components/ShareGigModal'
+import InquiryChatDrawer from '../components/InquiryChatDrawer'
 import { useAuth } from '../context/AuthContext'
 import { api } from '../lib/api'
 import { statusColors, statusLabels, formatDate } from '../lib/orderStatus'
-import type { Gig, Order, UserReview } from '../types'
+import type { Gig, InquiryThread, Order, PortfolioItem, UserReview } from '../types'
 
-type Tab = 'overview' | 'buying' | 'selling' | 'gigs' | 'reviews'
+type Tab = 'overview' | 'buying' | 'selling' | 'gigs' | 'messages' | 'portfolio' | 'reviews'
 
 function StarRow({ rating, size = 14 }: { rating: number; size?: number }) {
   return (
@@ -24,14 +26,28 @@ function StarRow({ rating, size = 14 }: { rating: number; size?: number }) {
 }
 
 export default function Dashboard() {
-  const { user } = useAuth()
+  const { user, refresh } = useAuth()
+  const navigate = useNavigate()
   const [tab, setTab] = useState<Tab>('overview')
   const [asBuyer, setAsBuyer] = useState<Order[]>([])
   const [asSeller, setAsSeller] = useState<Order[]>([])
   const [myGigs, setMyGigs] = useState<Gig[]>([])
   const [reviews, setReviews] = useState<UserReview[]>([])
+  const [inquiries, setInquiries] = useState<InquiryThread[]>([])
   const [loading, setLoading] = useState(true)
   const [reviewsLoading, setReviewsLoading] = useState(false)
+  const [rebookingId, setRebookingId] = useState<string | null>(null)
+  const [shareGig, setShareGig] = useState<Gig | null>(null)
+  const [activeInquiry, setActiveInquiry] = useState<InquiryThread | null>(null)
+  const [portfolioItems, setPortfolioItems] = useState<PortfolioItem[]>(user?.portfolio ?? [])
+  const [verifiedSkillsInput, setVerifiedSkillsInput] = useState((user?.verifiedSkills ?? []).join(', '))
+  const [newItemTitle, setNewItemTitle] = useState('')
+  const [newItemDesc, setNewItemDesc] = useState('')
+  const [newItemCat, setNewItemCat] = useState('Development')
+  const [newItemImg, setNewItemImg] = useState('')
+  const [newItemLink, setNewItemLink] = useState('')
+  const [savingProfile, setSavingProfile] = useState(false)
+  const [profileSaved, setProfileSaved] = useState(false)
 
   const isApprovedSeller = user?.freelancerStatus === 'approved'
 
@@ -39,6 +55,7 @@ export default function Dashboard() {
     Promise.all([
       api.orders().then((res) => { setAsBuyer(res.asBuyer); setAsSeller(res.asSeller) }).catch(() => {}),
       isApprovedSeller ? api.myGigs().then(setMyGigs).catch(() => {}) : Promise.resolve(),
+      api.inquiries().then((res) => setInquiries(res.inquiries)).catch(() => {}),
     ]).finally(() => setLoading(false))
   }, [isApprovedSeller])
 
@@ -60,6 +77,54 @@ export default function Dashboard() {
     () => asSeller.filter((o) => ['funded', 'in_progress', 'delivered'].includes(o.status)).length,
     [asSeller],
   )
+  useEffect(() => {
+    if (user) {
+      setPortfolioItems(user.portfolio ?? [])
+      setVerifiedSkillsInput((user.verifiedSkills ?? []).join(', '))
+    }
+  }, [user])
+
+  const handleRebook = async (orderId: string) => {
+    setRebookingId(orderId)
+    try {
+      const res = await api.rebookOrder(orderId)
+      navigate(`/order/${res.order.id}`)
+    } finally {
+      setRebookingId(null)
+    }
+  }
+
+  const handleAddPortfolioItem = () => {
+    if (!newItemTitle.trim()) return
+    const item: PortfolioItem = {
+      id: `pf_${Date.now()}`,
+      title: newItemTitle.trim(),
+      description: newItemDesc.trim() || undefined,
+      category: newItemCat.trim() || undefined,
+      imageUrl: newItemImg.trim() || undefined,
+      linkUrl: newItemLink.trim() || undefined,
+    }
+    setPortfolioItems((prev) => [...prev, item])
+    setNewItemTitle('')
+    setNewItemDesc('')
+    setNewItemImg('')
+    setNewItemLink('')
+  }
+
+  const handleSavePortfolioProfile = async () => {
+    setSavingProfile(true)
+    setProfileSaved(false)
+    try {
+      const verifiedSkills = verifiedSkillsInput.split(',').map((s) => s.trim()).filter(Boolean)
+      await api.updateProfile({ portfolio: portfolioItems, verifiedSkills })
+      await refresh()
+      setProfileSaved(true)
+      setTimeout(() => setProfileSaved(false), 3000)
+    } finally {
+      setSavingProfile(false)
+    }
+  }
+
   const sellerReviews = reviews.filter((r) => r.role === 'freelancer')
   const clientReviews = reviews.filter((r) => r.role === 'client')
 
@@ -122,6 +187,8 @@ export default function Dashboard() {
           ['buying', 'My Purchases'],
           ['selling', 'Sales'],
           ['gigs', 'My Gigs'],
+          ['messages', `Messages (${inquiries.length})`],
+          ['portfolio', 'Portfolio & Skills'],
           ['reviews', 'Reviews'],
         ] as [Tab, string][]).map(([t, label]) => (
           <button key={t} onClick={() => setTab(t)} style={{ padding: '10px 20px', fontSize: 14, fontWeight: 500, background: 'none', border: 'none', borderBottom: tab === t ? '2px solid var(--primary)' : '2px solid transparent', color: tab === t ? 'var(--primary-light)' : 'var(--text-secondary)', cursor: 'pointer', transition: 'all 0.2s', whiteSpace: 'nowrap', flexShrink: 0 }}>
@@ -135,7 +202,7 @@ export default function Dashboard() {
       ) : (
         <>
           {(tab === 'overview' || tab === 'buying') && (
-            <OrderTable title="Orders You Placed" orders={asBuyer} counterpartyLabel="Seller" counterpartyKey="seller" emptyText="You haven't placed any orders yet." />
+            <OrderTable title="Orders You Placed" orders={asBuyer} counterpartyLabel="Seller" counterpartyKey="seller" emptyText="You haven't placed any orders yet." onRebook={handleRebook} rebookingId={rebookingId} />
           )}
           {(tab === 'overview' || tab === 'selling') && (
             <div style={{ marginTop: tab === 'overview' ? 32 : 0 }}>
@@ -172,14 +239,122 @@ export default function Dashboard() {
                             <span className="pi-symbol">π</span> {gig.packages.basic.price}
                           </span>
                         </div>
-                        <Link to={`/gig/${gig.id}`} className="btn btn-ghost" style={{ width: '100%', justifyContent: 'center', padding: '7px', fontSize: 13, marginTop: 12 }}>
-                          <Eye size={13} /> View Gig
-                        </Link>
+                        <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
+                          <Link to={`/gig/${gig.id}`} className="btn btn-ghost" style={{ flex: 1, justifyContent: 'center', padding: '7px', fontSize: 13 }}>
+                            <Eye size={13} /> View
+                          </Link>
+                          <button type="button" className="btn btn-outline" style={{ flex: 1, justifyContent: 'center', padding: '7px', fontSize: 13 }} onClick={() => setShareGig(gig)}>
+                            <Share2 size={13} /> Share Card
+                          </button>
+                        </div>
                       </div>
                     </div>
                   ))}
                 </div>
               )}
+            </div>
+          )}
+
+          {tab === 'messages' && (
+            <div>
+              <h2 style={{ fontSize: 18, marginBottom: 16 }}>Pre-Booking Messages &amp; Briefs</h2>
+              {inquiries.length === 0 ? (
+                <div style={{ padding: '32px 20px', background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 'var(--radius-md)', color: 'var(--text-muted)', fontSize: 14 }}>
+                  No pre-booking conversations yet. Use "Contact Seller" on any gig to ask questions or share a project brief.
+                </div>
+              ) : (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                  {inquiries.map((inq) => {
+                    const other = inq.buyerId === user?.id ? inq.seller : inq.buyer
+                    return (
+                      <div key={inq.id} style={{ background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 'var(--radius-md)', padding: 16, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 14, flexWrap: 'wrap' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 12, minWidth: 0 }}>
+                          {other?.avatar && <img src={other.avatar} alt={other.displayName} style={{ width: 40, height: 40, borderRadius: '50%' }} />}
+                          <div style={{ minWidth: 0 }}>
+                            <div style={{ fontWeight: 600, fontSize: 14 }}>{other?.displayName ?? 'Pioneer'}</div>
+                            {inq.gig && <div style={{ fontSize: 12, color: 'var(--primary-light)' }}>{inq.gig.title}</div>}
+                            {inq.lastMessage && (
+                              <div style={{ fontSize: 13, color: 'var(--text-secondary)', marginTop: 2, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: 420 }}>
+                                {inq.lastMessage.body}
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                        <button type="button" className="btn btn-primary" style={{ padding: '7px 14px', fontSize: 13 }} onClick={() => setActiveInquiry(inq)}>
+                          <MessageSquare size={14} /> Open Chat
+                        </button>
+                      </div>
+                    )
+                  })}
+                </div>
+              )}
+            </div>
+          )}
+
+          {tab === 'portfolio' && (
+            <div style={{ display: 'grid', gap: 20 }}>
+              <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 'var(--radius-md)', padding: 20 }}>
+                <h2 style={{ fontSize: 18, marginBottom: 6 }}>Portfolio Gallery &amp; Verified Skills</h2>
+                <p style={{ fontSize: 13, color: 'var(--text-secondary)', marginBottom: 16 }}>
+                  Showcase past work and highlight verified skills on your public profile and gig cards.
+                </p>
+                <div style={{ marginBottom: 16 }}>
+                  <label style={{ display: 'block', fontSize: 13, fontWeight: 600, marginBottom: 6 }}>Verified Skills (comma-separated)</label>
+                  <input
+                    className="input"
+                    value={verifiedSkillsInput}
+                    onChange={(e) => setVerifiedSkillsInput(e.target.value)}
+                    placeholder="e.g. Pi SDK Auth, React & TypeScript, Smart Contract Audits"
+                    style={{ width: '100%' }}
+                  />
+                </div>
+
+                <div style={{ marginBottom: 16 }}>
+                  <h3 style={{ fontSize: 14, fontWeight: 600, marginBottom: 10 }}>Current Portfolio Items ({portfolioItems.length})</h3>
+                  {portfolioItems.length === 0 ? (
+                    <p style={{ fontSize: 13, color: 'var(--text-muted)' }}>No portfolio items added yet.</p>
+                  ) : (
+                    <div style={{ display: 'grid', gap: 10 }}>
+                      {portfolioItems.map((item, idx) => (
+                        <div key={item.id ?? idx} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, padding: 12, borderRadius: 10, background: 'var(--bg-surface)', border: '1px solid var(--border)' }}>
+                          <div>
+                            <div style={{ fontWeight: 600, fontSize: 14 }}>{item.title} {item.category ? <span className="badge badge-primary" style={{ marginLeft: 6, fontSize: 11 }}>{item.category}</span> : null}</div>
+                            {item.description && <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 2 }}>{item.description}</div>}
+                          </div>
+                          <button type="button" className="btn btn-ghost" style={{ color: 'var(--error)', padding: '6px 8px' }} onClick={() => setPortfolioItems((prev) => prev.filter((_, i) => i !== idx))}>
+                            <Trash2 size={14} />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                <div style={{ padding: 14, borderRadius: 10, background: 'var(--bg-surface)', border: '1px solid var(--border)', marginBottom: 16 }}>
+                  <h3 style={{ fontSize: 14, fontWeight: 600, marginBottom: 10 }}>Add Portfolio Project</h3>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 10, marginBottom: 10 }}>
+                    <input className="input" placeholder="Project title *" value={newItemTitle} onChange={(e) => setNewItemTitle(e.target.value)} />
+                    <input className="input" placeholder="Category (e.g. Development, Design)" value={newItemCat} onChange={(e) => setNewItemCat(e.target.value)} />
+                    <input className="input" placeholder="Cover image URL (https://...)" value={newItemImg} onChange={(e) => setNewItemImg(e.target.value)} />
+                    <input className="input" placeholder="Live demo or case study URL" value={newItemLink} onChange={(e) => setNewItemLink(e.target.value)} />
+                  </div>
+                  <input className="input" placeholder="Short description of impact & deliverables" value={newItemDesc} onChange={(e) => setNewItemDesc(e.target.value)} style={{ width: '100%', marginBottom: 10 }} />
+                  <button type="button" className="btn btn-outline" onClick={handleAddPortfolioItem} disabled={!newItemTitle.trim()}>
+                    <Plus size={14} /> Add to Gallery
+                  </button>
+                </div>
+
+                <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                  <button type="button" className="btn btn-primary" onClick={handleSavePortfolioProfile} disabled={savingProfile}>
+                    {savingProfile ? 'Saving...' : 'Save Portfolio & Skills'}
+                  </button>
+                  {profileSaved && (
+                    <span style={{ fontSize: 13, color: 'var(--success)', display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                      <CheckCircle size={14} /> Profile updated!
+                    </span>
+                  )}
+                </div>
+              </div>
             </div>
           )}
 
@@ -192,6 +367,18 @@ export default function Dashboard() {
             />
           )}
         </>
+      )}
+      {shareGig && <ShareGigModal gig={shareGig} onClose={() => setShareGig(null)} />}
+      {activeInquiry && (
+        <InquiryChatDrawer
+          sellerId={activeInquiry.sellerId}
+          sellerName={(activeInquiry.buyerId === user?.id ? activeInquiry.seller?.displayName : activeInquiry.buyer?.displayName) ?? 'Pioneer'}
+          sellerAvatar={activeInquiry.buyerId === user?.id ? activeInquiry.seller?.avatar : activeInquiry.buyer?.avatar}
+          gigId={activeInquiry.gigId ?? undefined}
+          gigTitle={activeInquiry.gig?.title}
+          existingInquiryId={activeInquiry.id}
+          onClose={() => setActiveInquiry(null)}
+        />
       )}
     </div>
   )
@@ -315,12 +502,14 @@ function TestimonialCard({ review }: { review: UserReview }) {
   )
 }
 
-function OrderTable({ title, orders, counterpartyLabel, counterpartyKey, emptyText }: {
+function OrderTable({ title, orders, counterpartyLabel, counterpartyKey, emptyText, onRebook, rebookingId }: {
   title: string
   orders: Order[]
   counterpartyLabel: string
   counterpartyKey: 'buyer' | 'seller'
   emptyText: string
+  onRebook?: (orderId: string) => void
+  rebookingId?: string | null
 }) {
   return (
     <div>
@@ -358,9 +547,22 @@ function OrderTable({ title, orders, counterpartyLabel, counterpartyKey, emptyTe
                     </td>
                     <td style={{ padding: '14px 16px', fontSize: 13, color: 'var(--text-muted)' }}>{formatDate(order.createdAt)}</td>
                     <td style={{ padding: '14px 16px' }}>
-                      <Link to={`/order/${order.id}`} className="btn btn-ghost" style={{ padding: '6px 12px', fontSize: 13 }}>
-                        Open
-                      </Link>
+                      <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                        <Link to={`/order/${order.id}`} className="btn btn-ghost" style={{ padding: '6px 12px', fontSize: 13 }}>
+                          Open
+                        </Link>
+                        {onRebook && order.status === 'completed' && (
+                          <button
+                            type="button"
+                            className="btn btn-accent"
+                            style={{ padding: '5px 10px', fontSize: 12 }}
+                            onClick={() => onRebook(order.id)}
+                            disabled={rebookingId === order.id}
+                          >
+                            <RotateCcw size={12} /> {rebookingId === order.id ? '...' : 'Rebook'}
+                          </button>
+                        )}
+                      </div>
                     </td>
                   </tr>
                 )

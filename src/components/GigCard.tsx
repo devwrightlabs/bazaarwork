@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom'
-import { Star, Clock, Bookmark } from 'lucide-react'
+import { Star, Clock, Bookmark, Award, ShieldCheck } from 'lucide-react'
 import type { Gig } from '../types'
 
 interface Props {
@@ -38,11 +38,16 @@ export default function GigCard({ gig, isSaved = false, onToggleSave }: Props) {
             onMouseEnter={(e) => (e.currentTarget.style.transform = 'scale(1.05)')}
             onMouseLeave={(e) => (e.currentTarget.style.transform = 'scale(1)')}
           />
-          {gig.featured && (
-            <span className="badge badge-gold" style={{ position: 'absolute', top: 10, left: 10 }}>
-              Featured
-            </span>
-          )}
+          <div style={{ position: 'absolute', top: 10, left: 10, display: 'flex', gap: 6, flexWrap: 'wrap', maxWidth: '75%' }}>
+            {gig.featured && (
+              <span className="badge badge-gold">Featured</span>
+            )}
+            {gig.seller.foundingFreelancer && (
+              <span className="badge" style={{ background: 'rgba(15,10,28,0.82)', color: 'var(--accent)', border: '1px solid rgba(245,166,35,0.45)', display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11 }}>
+                <Award size={11} /> Founding
+              </span>
+            )}
+          </div>
           {/* Bookmark button */}
           <button
             aria-label={isSaved ? 'Remove bookmark' : 'Bookmark this gig'}
@@ -102,6 +107,11 @@ export default function GigCard({ gig, isSaved = false, onToggleSave }: Props) {
               >
                 {gig.seller.level}
               </span>
+              {(gig.seller.verifiedSkills?.length ?? 0) > 0 && (
+                <span title={`Verified: ${gig.seller.verifiedSkills!.join(', ')}`} style={{ marginLeft: 5, display: 'inline-flex', verticalAlign: 'middle', color: 'var(--success)' }}>
+                  <ShieldCheck size={13} />
+                </span>
+              )}
             </div>
           </div>
         </div>

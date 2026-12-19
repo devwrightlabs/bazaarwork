@@ -5,7 +5,7 @@ import { useAuth } from '../context/AuthContext'
 import { api, ApiError } from '../lib/api'
 import type { Category } from '../types'
 
-type Tier = 'basic' | 'standard' | 'premium'
+type Tier = 'basic' | 'standard' | 'pro'
 type PackageForm = {
   name: string
   description: string
@@ -43,7 +43,7 @@ export default function PostGig() {
   const [packages, setPackages] = useState<Record<Tier, PackageForm>>({
     basic: emptyPackage('Basic'),
     standard: emptyPackage('Standard'),
-    premium: emptyPackage('Premium'),
+    pro: emptyPackage('Pro'),
   })
   const [activeTier, setActiveTier] = useState<Tier>('basic')
   const [featureInput, setFeatureInput] = useState('')
@@ -87,7 +87,7 @@ export default function PostGig() {
   }
 
   const step0Valid = title.trim().length >= 10 && category && image.trim()
-  const step1Valid = (['basic', 'standard', 'premium'] as Tier[]).every(
+  const step1Valid = (['basic', 'standard', 'pro'] as Tier[]).every(
     (t) => packages[t].name.trim() && +packages[t].price > 0 && +packages[t].deliveryDays > 0,
   )
   const step2Valid = description.trim().length >= 50
@@ -114,7 +114,7 @@ export default function PostGig() {
         packages: {
           basic: buildPkg(packages.basic),
           standard: buildPkg(packages.standard),
-          premium: buildPkg(packages.premium),
+          pro: buildPkg(packages.pro),
         },
       })
       navigate(`/gig/${res.gig.id}`)
@@ -193,7 +193,7 @@ export default function PostGig() {
         {step === 1 && (
           <div>
             <div style={{ display: 'flex', borderBottom: '1px solid var(--border)', marginBottom: 20 }}>
-              {(['basic', 'standard', 'premium'] as Tier[]).map((t) => (
+              {(['basic', 'standard', 'pro'] as Tier[]).map((t) => (
                 <button key={t} onClick={() => setActiveTier(t)} style={{ flex: 1, padding: '12px', fontSize: 13, fontWeight: 600, textTransform: 'capitalize', background: activeTier === t ? 'var(--primary-glow)' : 'none', color: activeTier === t ? 'var(--primary-light)' : 'var(--text-secondary)', borderBottom: activeTier === t ? '2px solid var(--primary)' : '2px solid transparent', cursor: 'pointer' }}>
                   {t}
                 </button>
@@ -260,7 +260,7 @@ export default function PostGig() {
             </div>
             <p style={{ color: 'var(--text-secondary)', fontSize: 14, lineHeight: 1.7, marginBottom: 20, whiteSpace: 'pre-wrap' }}>{description}</p>
             <div className="grid-price-3">
-              {(['basic', 'standard', 'premium'] as Tier[]).map((t) => (
+              {(['basic', 'standard', 'pro'] as Tier[]).map((t) => (
                 <div key={t} style={{ background: 'var(--bg-surface)', border: '1px solid var(--border)', borderRadius: 'var(--radius-sm)', padding: 16 }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 6 }}>
                     <span style={{ fontWeight: 600, fontSize: 14 }}>{packages[t].name}</span>

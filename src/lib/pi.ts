@@ -23,7 +23,7 @@ export function isPiBrowserEnvironment(): boolean {
 
 async function ensurePiInit(): Promise<NonNullable<Window['Pi']>> {
   if (typeof window === 'undefined' || !window.Pi) {
-    throw new Error('Pi SDK not found. Open BazaarWork inside the Pi Browser or PiNet to sign in with Pi.')
+    throw new Error('Please open BazaarWork in the Pi Browser to sign in with Pi.')
   }
   if (!piInitialized) {
     // Official Pi SDK v2.0 spec: do NOT pass sandbox (auto-detected by Pi SDK).
@@ -38,13 +38,26 @@ async function ensurePiInit(): Promise<NonNullable<Window['Pi']>> {
  * Browser-returned uid/username are intentionally ignored; identity comes strictly
  * from server-side Pi App Studio /pi/auth/v1/login exchange.
  */
-export async function authenticateWithPi(): Promise<{ accessToken: string }> {
+export const PI_AUTH_TIMEOUT_MS = 10_000
+export const PI_BROWSER_REQUIRED_MSG = 'Please open BazaarWork in the Pi Browser to sign in with Pi.'
+
+export async function authenticateWithPi(timeoutMs = PI_AUTH_TIMEOUT_MS): Promise<{ accessToken: string }> {
   const pi = await ensurePiInit()
-  const auth = await pi.authenticate(['username'], () => {})
-  if (!auth?.accessToken) {
-    throw new Error('Pi authentication did not return an accessToken.')
+  let timer: ReturnType<typeof setTimeout> | undefined
+  try {
+    const auth = await Promise.race([
+      pi.authenticate(['username'], () => {}),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error(PI_BROWSER_REQUIRED_MSG)), timeoutMs)
+      }),
+    ])
+    if (!auth?.accessToken) {
+      throw new Error('Pi authentication did not return an accessToken.')
+    }
+    return { accessToken: auth.accessToken }
+  } finally {
+    if (timer !== undefined) clearTimeout(timer)
   }
-  return { accessToken: auth.accessToken }
 }
 
 /**

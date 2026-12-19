@@ -1,4 +1,18 @@
-import type { Category, Gig, GigReview, GigSort, Order, PublicUser, SessionUser, UserReview } from '../types'
+import type {
+  Category,
+  Gig,
+  GigReview,
+  GigSort,
+  InquiryAttachment,
+  InquiryMessage,
+  InquiryThread,
+  Order,
+  OrderMilestone,
+  PortfolioItem,
+  PublicUser,
+  SessionUser,
+  UserReview,
+} from '../types'
 
 const BASE = '/api'
 
@@ -74,11 +88,22 @@ export const api = {
     setStoredSessionToken(null)
     return request<{ ok: true }>('/auth/logout', { method: 'POST' })
   },
-  updateProfile: (patch: Partial<Pick<SessionUser, 'displayName' | 'bio' | 'country' | 'avatar' | 'isClient'>>) =>
-    request<{ user: SessionUser }>('/me', { method: 'PATCH', body: JSON.stringify(patch) }),
+  updateProfile: (
+    patch: Partial<{
+      displayName: string
+      bio: string
+      country: string
+      avatar: string
+      shopName: string
+      skills: string[]
+      verifiedSkills: string[]
+      portfolio: PortfolioItem[]
+      isClient: boolean
+    }>,
+  ) => request<{ user: SessionUser }>('/me/profile', { method: 'PUT', body: JSON.stringify(patch) }),
 
   // freelancer onboarding
-  applyFreelancer: (data: { shopName: string; bio: string; skills: string[]; portfolio: { title: string; url: string }[] }) =>
+  applyFreelancer: (data: { shopName: string; bio: string; skills: string[]; portfolio: PortfolioItem[] }) =>
     request<{ user: SessionUser }>('/freelancer/apply', { method: 'POST', body: JSON.stringify(data) }),
   runVetting: () => request<{ user: SessionUser; vetting: { status: string } }>('/freelancer/vet', { method: 'POST' }),
 
@@ -106,21 +131,28 @@ export const api = {
   unsaveGig: (gigId: string) =>
     request<{ saved: false; gigId: string }>(`/me/saved/${encodeURIComponent(gigId)}`, { method: 'DELETE' }),
 
-  // users
-  user: (id: string) => request<{ user: PublicUser; gigs: Gig[]; reviews: UserReview[] }>(`/users/${id}`),
+  // users / sellers
+  user: (id: string) => request<{ user: PublicUser; gigs: Gig[]; reviews: UserReview[] }>(`/sellers/${id}`),
 
   // orders
   orders: () => request<{ asBuyer: Order[]; asSeller: Order[] }>('/orders'),
   order: (id: string) => request<{ order: Order }>(`/orders/${id}`),
-  createOrder: (data: { gigId: string; packageTier: string; requirements: string }) =>
-    request<{ order: Order; piMode: 'mock' | 'live' }>('/orders', { method: 'POST', body: JSON.stringify(data) }),
+  createOrder: (data: {
+    gigId: string
+    packageTier: string
+    requirements: string
+    milestones?: { title: string; description?: string; amountPi: number; dueDays: number }[]
+  }) => request<{ order: Order; piMode: 'mock' | 'live' }>('/orders', { method: 'POST', body: JSON.stringify(data) }),
   approvePayment: (id: string, paymentId: string) =>
     request<{ ok: true }>(`/orders/${id}/approve-payment`, { method: 'POST', body: JSON.stringify({ paymentId }) }),
   fundOrder: (id: string, body: { paymentId?: string; txid?: string } = {}) =>
     request<{ order: Order }>(`/orders/${id}/fund`, { method: 'POST', body: JSON.stringify(body) }),
   deliverOrder: (id: string, deliveryNote: string) =>
     request<{ order: Order }>(`/orders/${id}/deliver`, { method: 'POST', body: JSON.stringify({ deliveryNote }) }),
+  requestRevision: (id: string, note: string) =>
+    request<{ order: Order }>(`/orders/${id}/request-revision`, { method: 'POST', body: JSON.stringify({ note }) }),
   completeOrder: (id: string) => request<{ order: Order }>(`/orders/${id}/complete`, { method: 'POST' }),
+  rebookOrder: (id: string) => request<{ order: Order }>(`/orders/${id}/rebook`, { method: 'POST' }),
   cancelOrder: (id: string) => request<{ order: Order }>(`/orders/${id}/cancel`, { method: 'POST' }),
   disputeOrder: (id: string, reason: string) =>
     request<{ order: Order }>(`/orders/${id}/dispute`, { method: 'POST', body: JSON.stringify({ reason }) }),
@@ -131,4 +163,33 @@ export const api = {
     }),
   reviewOrder: (id: string, rating: number, comment: string) =>
     request<{ review: unknown }>(`/orders/${id}/review`, { method: 'POST', body: JSON.stringify({ rating, comment }) }),
+
+  // order milestones
+  milestones: (orderId: string) => request<{ milestones: OrderMilestone[] }>(`/orders/${orderId}/milestones`),
+  submitMilestone: (orderId: string, milestoneId: string, deliverableNote: string) =>
+    request<{ milestone: OrderMilestone }>(`/orders/${orderId}/milestones/${milestoneId}/submit`, {
+      method: 'POST',
+      body: JSON.stringify({ deliverableNote }),
+    }),
+  approveMilestone: (orderId: string, milestoneId: string) =>
+    request<{ milestone: OrderMilestone; orderCompleted: boolean; order: Order }>(
+      `/orders/${orderId}/milestones/${milestoneId}/approve`,
+      { method: 'POST' },
+    ),
+
+  // pre-booking inquiries
+  startInquiry: (data: {
+    gigId?: string
+    sellerId: string
+    message?: string
+    attachments?: InquiryAttachment[]
+  }) => request<{ inquiry: InquiryThread; message: InquiryMessage | null }>('/inquiries', { method: 'POST', body: JSON.stringify(data) }),
+  inquiries: () => request<{ inquiries: InquiryThread[] }>('/inquiries'),
+  inquiryMessages: (inquiryId: string) =>
+    request<{ inquiry: InquiryThread; messages: InquiryMessage[] }>(`/inquiries/${inquiryId}/messages`),
+  sendInquiryMessage: (inquiryId: string, body: string, attachments: InquiryAttachment[] = []) =>
+    request<{ message: InquiryMessage }>(`/inquiries/${inquiryId}/messages`, {
+      method: 'POST',
+      body: JSON.stringify({ body, attachments }),
+    }),
 }

@@ -52,7 +52,7 @@ export function getBuyerProtectionStatus(
   const deadlineAt = deadlineDate ? deadlineDate.toISOString() : null
 
   const isActiveUndelivered =
-    (order.status === 'funded' || order.status === 'in_progress') && deliveredDate === null
+    (order.status === 'funded' || order.status === 'in_progress' || order.status === 'revision_requested') && deliveredDate === null
   const isOverdue = isActiveUndelivered && deadlineDate !== null && now.getTime() >= deadlineDate.getTime()
 
   if (order.status === 'created') {

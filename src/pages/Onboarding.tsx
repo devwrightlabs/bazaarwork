@@ -11,7 +11,7 @@ export default function Onboarding() {
   const [bio, setBio] = useState(user?.bio ?? '')
   const [skills, setSkills] = useState<string[]>(user?.skills ?? [])
   const [skillInput, setSkillInput] = useState('')
-  const [portfolio, setPortfolio] = useState<{ title: string; url: string }[]>(user?.portfolio ?? [])
+  const [portfolio, setPortfolio] = useState<{ title: string; url: string }[]>((user?.portfolio ?? []).map((p) => ({ title: p.title, url: p.url ?? p.linkUrl ?? '' })))
   const [pfTitle, setPfTitle] = useState('')
   const [pfUrl, setPfUrl] = useState('')
   const [busy, setBusy] = useState(false)

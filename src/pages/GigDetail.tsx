@@ -1,11 +1,14 @@
 import { useEffect, useState } from 'react'
 import { useParams, Link, useNavigate, useSearchParams } from 'react-router-dom'
-import { Star, Clock, RefreshCw, Shield, ChevronRight, MessageCircle, Heart, Share2, CheckCircle, X } from 'lucide-react'
+import { Star, Clock, RefreshCw, Shield, ChevronRight, MessageCircle, Heart, Share2, CheckCircle, X, Award, ShieldCheck, Layers } from 'lucide-react'
+import ShareGigModal from '../components/ShareGigModal'
+import InquiryChatDrawer from '../components/InquiryChatDrawer'
 import { api, ApiError } from '../lib/api'
 import { useAuth } from '../context/AuthContext'
 import type { Gig, GigReview } from '../types'
 
-type Tier = 'basic' | 'standard' | 'premium'
+type Tier = 'basic' | 'standard' | 'pro'
+type MilestonePreset = 'single' | 'two' | 'three'
 
 export default function GigDetail() {
   const { id } = useParams()
@@ -14,7 +17,11 @@ export default function GigDetail() {
   const { user } = useAuth()
   const tierParam = searchParams.get('tier')
   const initialTier: Tier =
-    tierParam === 'basic' || tierParam === 'standard' || tierParam === 'premium' ? tierParam : 'standard'
+    tierParam === 'basic' || tierParam === 'standard' || tierParam === 'pro'
+      ? tierParam
+      : tierParam === 'premium'
+        ? 'pro'
+        : 'standard'
   const [gig, setGig] = useState<(Gig & { reviews: GigReview[] }) | null>(null)
   const [loading, setLoading] = useState(true)
   const [selectedPackage, setSelectedPackage] = useState<Tier>(initialTier)
@@ -24,12 +31,15 @@ export default function GigDetail() {
   const [error, setError] = useState('')
   const [saved, setSaved] = useState(false)
   const [saveBusy, setSaveBusy] = useState(false)
-  const [copied, setCopied] = useState(false)
-  const [showContactNotice, setShowContactNotice] = useState(false)
+  const [showShareModal, setShowShareModal] = useState(false)
+  const [showInquiryDrawer, setShowInquiryDrawer] = useState(false)
+  const [milestonePreset, setMilestonePreset] = useState<MilestonePreset>('single')
 
   useEffect(() => {
-    if (tierParam === 'basic' || tierParam === 'standard' || tierParam === 'premium') {
+    if (tierParam === 'basic' || tierParam === 'standard' || tierParam === 'pro') {
       setSelectedPackage(tierParam)
+    } else if (tierParam === 'premium') {
+      setSelectedPackage('pro')
     }
   }, [tierParam])
 
@@ -59,7 +69,7 @@ export default function GigDetail() {
     )
   }
 
-  const pkg = gig.packages[selectedPackage]
+  const pkg = gig.packages[selectedPackage] ?? gig.packages.premium ?? gig.packages.basic
   const isOwnGig = user?.id === gig.sellerId
 
   const selectTier = (tier: Tier) => {
@@ -94,21 +104,45 @@ export default function GigDetail() {
     }
   }
 
-  const handleShare = async () => {
-    try {
-      await navigator.clipboard.writeText(window.location.href)
-      setCopied(true)
-      setTimeout(() => setCopied(false), 2000)
-    } catch {
-      /* clipboard unavailable */
+  const buildMilestones = (price: number, days: number, preset: MilestonePreset) => {
+    if (preset === 'single') return undefined
+    if (preset === 'two') {
+      const first = Math.round(price * 0.5 * 100) / 100
+      const second = Math.round((price - first) * 100) / 100
+      return [
+        { title: 'Milestone 1: Architecture & Initial Draft', description: 'Kickoff plan and first reviewable deliverable', amountPi: first, dueDays: Math.max(1, Math.ceil(days / 2)) },
+        { title: 'Milestone 2: Final Delivery & Handoff', description: 'Polished final files, testing, and handoff', amountPi: second, dueDays: Math.max(1, days) },
+      ]
     }
+    const m1 = Math.round(price * 0.3 * 100) / 100
+    const m2 = Math.round(price * 0.4 * 100) / 100
+    const m3 = Math.round((price - m1 - m2) * 100) / 100
+    return [
+      { title: 'Milestone 1: Discovery & Spec', description: 'Scope alignment and initial blueprint', amountPi: m1, dueDays: Math.max(1, Math.ceil(days * 0.3)) },
+      { title: 'Milestone 2: Core Build', description: 'Main implementation and mid-point review', amountPi: m2, dueDays: Math.max(1, Math.ceil(days * 0.7)) },
+      { title: 'Milestone 3: Final Polish & Handoff', description: 'QA, revisions, and production delivery', amountPi: m3, dueDays: Math.max(1, days) },
+    ]
+  }
+
+  const openContactSeller = () => {
+    if (!user) {
+      navigate('/login', { state: { from: `/gig/${gig.id}?tier=${selectedPackage}` } })
+      return
+    }
+    setShowInquiryDrawer(true)
   }
 
   const placeOrder = async () => {
     setBusy(true)
     setError('')
     try {
-      const res = await api.createOrder({ gigId: gig.id, packageTier: selectedPackage, requirements: requirements.trim() })
+      const milestones = buildMilestones(pkg.price, pkg.deliveryDays, milestonePreset)
+      const res = await api.createOrder({
+        gigId: gig.id,
+        packageTier: selectedPackage,
+        requirements: requirements.trim(),
+        milestones,
+      })
       navigate(`/order/${res.order.id}`)
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Could not place order')
@@ -137,8 +171,18 @@ export default function GigDetail() {
             </Link>
             <div>
               <Link to={`/seller/${gig.seller.id}`} style={{ fontWeight: 600, fontSize: 15 }}>{gig.seller.displayName}</Link>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 2 }}>
+              <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 6, marginTop: 3 }}>
                 <span className="badge badge-gold" style={{ fontSize: 11 }}>{gig.seller.level}</span>
+                {gig.seller.foundingFreelancer && (
+                  <span className="badge" style={{ fontSize: 11, background: 'rgba(245,166,35,0.16)', color: 'var(--accent)', border: '1px solid rgba(245,166,35,0.38)', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                    <Award size={11} /> Founding Freelancer
+                  </span>
+                )}
+                {(gig.seller.verifiedSkills?.length ?? 0) > 0 && (
+                  <span className="badge" style={{ fontSize: 11, background: 'rgba(34,197,94,0.14)', color: 'var(--success)', border: '1px solid rgba(34,197,94,0.35)', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                    <ShieldCheck size={11} /> Verified Skills
+                  </span>
+                )}
                 <span style={{ fontSize: 13, color: 'var(--text-muted)' }}>{gig.seller.country}</span>
               </div>
             </div>
@@ -154,14 +198,13 @@ export default function GigDetail() {
                 <Heart size={16} fill={saved ? 'currentColor' : 'none'} />
               </button>
               <button
-                className="btn btn-ghost"
-                style={{ padding: '8px', fontSize: 12, gap: 4 }}
-                onClick={handleShare}
+                className="btn btn-outline"
+                style={{ padding: '7px 12px', fontSize: 12, gap: 6 }}
+                onClick={() => setShowShareModal(true)}
                 aria-label="Share gig"
-                title="Copy gig link"
+                title="Share to Pi Fireside, X, or copy link"
               >
-                <Share2 size={16} />
-                {copied && <span>Copied!</span>}
+                <Share2 size={14} /> Share Gig
               </button>
             </div>
           </div>
@@ -181,6 +224,14 @@ export default function GigDetail() {
             <div style={{ fontSize: 13, color: 'var(--text-secondary)' }}>
               {gig.seller.completedOrders} orders completed
             </div>
+            {gig.seller.onTimeDeliveryScore != null && (
+              <>
+                <div className="divider" style={{ width: 1, height: 16 }} />
+                <div style={{ fontSize: 13, color: 'var(--success)', fontWeight: 600 }}>
+                  {gig.seller.onTimeDeliveryScore}% On-Time Delivery
+                </div>
+              </>
+            )}
           </div>
 
           <div style={{ borderRadius: 'var(--radius-lg)', overflow: 'hidden', marginBottom: 32, height: 380 }}>
@@ -190,6 +241,48 @@ export default function GigDetail() {
           <div style={{ marginBottom: 32 }}>
             <h2 style={{ fontSize: 20, marginBottom: 16 }}>About This Gig</h2>
             <p style={{ color: 'var(--text-secondary)', lineHeight: 1.8, fontSize: 15, whiteSpace: 'pre-wrap' }}>{gig.description}</p>
+          </div>
+
+          {/* Side-by-side Package Comparison */}
+          <div style={{ marginBottom: 32 }}>
+            <h2 style={{ fontSize: 20, marginBottom: 14 }}>Compare Service Packages</h2>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: 12 }}>
+              {(['basic', 'standard', 'pro'] as const).map((tier) => {
+                const p = gig.packages[tier] ?? gig.packages.premium ?? gig.packages.basic
+                const active = selectedPackage === tier
+                return (
+                  <button
+                    key={tier}
+                    type="button"
+                    onClick={() => selectTier(tier)}
+                    style={{
+                      textAlign: 'left',
+                      padding: 16,
+                      borderRadius: 'var(--radius-md)',
+                      background: active ? 'rgba(124, 58, 237, 0.14)' : 'var(--bg-card)',
+                      border: active ? '1.5px solid var(--primary)' : '1px solid var(--border)',
+                      cursor: 'pointer',
+                      color: 'inherit',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: 8,
+                    }}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <span style={{ fontSize: 12, fontWeight: 700, textTransform: 'uppercase', color: active ? 'var(--primary-light)' : 'var(--text-muted)' }}>
+                        {tier}
+                      </span>
+                      <span style={{ fontSize: 18, fontWeight: 800, color: 'var(--accent)' }}>{p.price} π</span>
+                    </div>
+                    <div style={{ fontSize: 14, fontWeight: 600 }}>{p.name}</div>
+                    <div style={{ fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.5 }}>{p.description}</div>
+                    <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 'auto', paddingTop: 6, borderTop: '1px solid var(--border)' }}>
+                      {p.deliveryDays}d delivery · {p.revisions >= 999 ? 'Unlimited' : p.revisions} rev
+                    </div>
+                  </button>
+                )
+              })}
+            </div>
           </div>
 
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 32 }}>
@@ -229,18 +322,15 @@ export default function GigDetail() {
               </div>
             </div>
             <div style={{ marginTop: 20, display: 'flex', gap: 10 }}>
-              <button className="btn btn-outline" style={{ flex: 1 }} onClick={() => setShowContactNotice((v) => !v)}>
-                <MessageCircle size={15} /> Contact Seller
-              </button>
-              <Link to={`/seller/${gig.seller.id}`} className="btn btn-ghost" style={{ flex: 1 }}>
-                View Profile
+              {!isOwnGig && (
+                <button className="btn btn-outline" style={{ flex: 1, justifyContent: 'center' }} onClick={openContactSeller}>
+                  <MessageCircle size={15} /> Contact Seller
+                </button>
+              )}
+              <Link to={`/seller/${gig.seller.id}`} className="btn btn-ghost" style={{ flex: 1, justifyContent: 'center' }}>
+                View Profile &amp; Portfolio
               </Link>
             </div>
-            {showContactNotice && (
-              <div style={{ marginTop: 12, padding: '10px 12px', borderRadius: 'var(--radius-sm)', background: 'var(--bg-surface)', border: '1px solid var(--border)', fontSize: 13, color: 'var(--text-secondary)' }}>
-                Direct seller messaging opens automatically once you place an order so requirements and deliverables stay tied to escrow protection.
-              </div>
-            )}
           </div>
 
           <div>
@@ -284,7 +374,7 @@ export default function GigDetail() {
         <div>
           <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 'var(--radius-lg)', overflow: 'hidden' }} className="sticky-panel">
             <div style={{ display: 'flex', borderBottom: '1px solid var(--border)' }}>
-              {(['basic', 'standard', 'premium'] as const).map((p) => (
+              {(['basic', 'standard', 'pro'] as const).map((p) => (
                 <button key={p} onClick={() => selectTier(p)} style={{ flex: 1, padding: '14px 8px', fontSize: 13, fontWeight: 600, background: selectedPackage === p ? 'var(--primary-glow)' : 'none', color: selectedPackage === p ? 'var(--primary-light)' : 'var(--text-secondary)', borderBottom: selectedPackage === p ? '2px solid var(--primary)' : '2px solid transparent', transition: 'all 0.2s', cursor: 'pointer', textTransform: 'capitalize' }}>
                   {p}
                 </button>
@@ -354,6 +444,36 @@ export default function GigDetail() {
             {error && <p style={{ color: 'var(--error)', fontSize: 13, marginBottom: 14 }}>{error}</p>}
 
             <label style={{ display: 'block', fontSize: 13, fontWeight: 500, marginBottom: 8 }}>Requirements for the seller</label>
+            <div style={{ marginBottom: 14 }}>
+              <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, fontWeight: 500, marginBottom: 8 }}>
+                <Layers size={14} color="var(--primary-light)" /> Pi Escrow Release Structure
+              </label>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8 }}>
+                {([
+                  { key: 'single', label: 'Single Release', sub: '100% on completion' },
+                  { key: 'two', label: '2 Milestones', sub: '50% / 50% split' },
+                  { key: 'three', label: '3 Milestones', sub: '30% / 40% / 30%' },
+                ] as const).map((opt) => (
+                  <button
+                    key={opt.key}
+                    type="button"
+                    onClick={() => setMilestonePreset(opt.key)}
+                    style={{
+                      padding: '8px 10px',
+                      borderRadius: 'var(--radius-sm)',
+                      border: milestonePreset === opt.key ? '1.5px solid var(--primary)' : '1px solid var(--border)',
+                      background: milestonePreset === opt.key ? 'var(--primary-glow)' : 'var(--bg-surface)',
+                      color: 'inherit',
+                      cursor: 'pointer',
+                      textAlign: 'left',
+                    }}
+                  >
+                    <div style={{ fontSize: 12, fontWeight: 600 }}>{opt.label}</div>
+                    <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>{opt.sub}</div>
+                  </button>
+                ))}
+              </div>
+            </div>
             <textarea
               value={requirements}
               onChange={(e) => setRequirements(e.target.value)}
@@ -375,6 +495,17 @@ export default function GigDetail() {
             </div>
           </div>
         </div>
+      )}
+      {showShareModal && <ShareGigModal gig={gig} onClose={() => setShowShareModal(false)} />}
+      {showInquiryDrawer && (
+        <InquiryChatDrawer
+          sellerId={gig.seller.id}
+          sellerName={gig.seller.displayName}
+          sellerAvatar={gig.seller.avatar}
+          gigId={gig.id}
+          gigTitle={gig.title}
+          onClose={() => setShowInquiryDrawer(false)}
+        />
       )}
     </div>
   )
