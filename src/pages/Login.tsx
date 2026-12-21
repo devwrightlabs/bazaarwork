@@ -9,6 +9,7 @@ export default function Login() {
   const { signIn, user } = useAuth()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [status, setStatus] = useState('')
   const inPiEnv = isPiBrowserEnvironment()
 
   const from = (location.state as { from?: string } | null)?.from || '/dashboard'
@@ -20,6 +21,12 @@ export default function Login() {
   const handleSignIn = async () => {
     setBusy(true)
     setError('')
+    // Immediate visible feedback the instant the button is tapped (never a silent/dead button).
+    setStatus(
+      inPiEnv
+        ? 'Connecting to Pi Browser…'
+        : "Connecting to Pi Browser... If you're in a regular browser, open BazaarWork in the Pi Browser to continue.",
+    )
     try {
       await signIn()
       navigate(from, { replace: true })
@@ -27,6 +34,7 @@ export default function Login() {
       setError(err instanceof Error ? err.message : 'Pi sign-in failed. Please try again.')
     } finally {
       setBusy(false)
+      setStatus('')
     }
   }
 
@@ -79,8 +87,28 @@ export default function Login() {
           disabled={busy}
         >
           <span className="pi-symbol" style={{ fontSize: 18 }}>π</span>{' '}
-          {busy ? 'Signing in with Pi...' : 'Sign in with Pi'}
+          {busy ? 'Connecting to Pi Browser…' : 'Sign in with Pi'}
         </button>
+
+        {busy && status && (
+          <div
+            role="status"
+            aria-live="polite"
+            data-testid="pi-signin-status"
+            style={{
+              marginTop: 12,
+              background: 'var(--bg-surface)',
+              border: '1px solid rgba(108, 60, 225, 0.35)',
+              borderRadius: 'var(--radius-sm)',
+              padding: '10px 14px',
+              fontSize: 13,
+              color: 'var(--text-secondary)',
+              lineHeight: 1.6,
+            }}
+          >
+            {status}
+          </div>
+        )}
 
         <p style={{ textAlign: 'center', marginTop: 20, fontSize: 12, color: 'var(--text-muted)' }}>
           By signing in, you agree to our{' '}

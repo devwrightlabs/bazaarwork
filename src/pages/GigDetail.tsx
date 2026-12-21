@@ -179,7 +179,12 @@ export default function GigDetail() {
 
   return (
     <div className="container" style={{ paddingTop: 24, paddingBottom: 96 }}>
-      <Link to="/browse" style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: 'var(--text-secondary)', fontSize: 13, fontWeight: 500, marginBottom: 12 }}>
+      <Link
+        to="/browse"
+        aria-label="Back to Gigs"
+        className="btn btn-ghost"
+        style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 14, fontWeight: 600, padding: '9px 14px', marginBottom: 12, borderRadius: 10 }}
+      >
         ← Back to Gigs
       </Link>
       <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 6, marginBottom: 24, fontSize: 13, color: 'var(--text-muted)' }}>
@@ -190,59 +195,66 @@ export default function GigDetail() {
         <span style={{ color: 'var(--text-primary)' }}>{gig.title.slice(0, 40)}{gig.title.length > 40 ? '...' : ''}</span>
       </div>
 
-      <div className="layout-gig">
+      <h1 style={{ fontSize: 26, lineHeight: 1.3, marginBottom: 16 }}>{gig.title}</h1>
+
+      <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 20 }}>
+        <Link to={`/seller/${gig.seller.id}`}>
+          <img src={gig.seller.avatar} alt={gig.seller.displayName} style={{ width: 44, height: 44, borderRadius: '50%' }} />
+        </Link>
         <div>
-          <h1 style={{ fontSize: 26, lineHeight: 1.3, marginBottom: 16 }}>{gig.title}</h1>
-
-          <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 20 }}>
-            <Link to={`/seller/${gig.seller.id}`}>
-              <img src={gig.seller.avatar} alt={gig.seller.displayName} style={{ width: 44, height: 44, borderRadius: '50%' }} />
-            </Link>
-            <div>
-              <Link to={`/seller/${gig.seller.id}`} style={{ fontWeight: 600, fontSize: 15 }}>{gig.seller.displayName}</Link>
-              <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 6, marginTop: 3 }}>
-                <span className="badge badge-gold" style={{ fontSize: 11 }}>{gig.seller.level}</span>
-                {gig.seller.foundingFreelancer && (
-                  <span className="badge" style={{ fontSize: 11, background: 'rgba(245,166,35,0.16)', color: 'var(--accent)', border: '1px solid rgba(245,166,35,0.38)', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                    <Award size={11} /> Founding Freelancer
-                  </span>
-                )}
-                {(gig.seller.verifiedSkills?.length ?? 0) > 0 && (
-                  <span className="badge" style={{ fontSize: 11, background: 'rgba(34,197,94,0.14)', color: 'var(--success)', border: '1px solid rgba(34,197,94,0.35)', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                    <ShieldCheck size={11} /> Verified Skills
-                  </span>
-                )}
-                <span style={{ fontSize: 13, color: 'var(--text-muted)' }}>{gig.seller.country}</span>
-              </div>
-            </div>
-            <div style={{ marginLeft: 'auto', display: 'flex', gap: 8, alignItems: 'center' }}>
-              <button
-                className="btn btn-ghost"
-                style={{ padding: '8px', color: saved ? 'var(--error)' : undefined }}
-                onClick={toggleSave}
-                disabled={saveBusy}
-                aria-label={saved ? 'Remove from saved gigs' : 'Save gig'}
-                title={saved ? 'Saved' : 'Save gig'}
-              >
-                <Heart size={16} fill={saved ? 'currentColor' : 'none'} />
-              </button>
-              <button
-                className="btn btn-outline"
-                style={{ padding: '7px 12px', fontSize: 12, gap: 6 }}
-                onClick={() => setShowShareModal(true)}
-                aria-label="Share gig"
-                title="Share to Pi Fireside, X, or copy link"
-              >
-                <Share2 size={14} /> Share Gig
-              </button>
-            </div>
+          <Link to={`/seller/${gig.seller.id}`} style={{ fontWeight: 600, fontSize: 15 }}>{gig.seller.displayName}</Link>
+          <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 6, marginTop: 3 }}>
+            <span className="badge badge-gold" style={{ fontSize: 11 }}>{gig.seller.level}</span>
+            {gig.seller.foundingFreelancer && (
+              <span className="badge" style={{ fontSize: 11, background: 'rgba(245,166,35,0.16)', color: 'var(--accent)', border: '1px solid rgba(245,166,35,0.38)', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                <Award size={11} /> Founding Freelancer
+              </span>
+            )}
+            {(gig.seller.verifiedSkills?.length ?? 0) > 0 && (
+              <span className="badge" style={{ fontSize: 11, background: 'rgba(34,197,94,0.14)', color: 'var(--success)', border: '1px solid rgba(34,197,94,0.35)', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                <ShieldCheck size={11} /> Verified Skills
+              </span>
+            )}
+            <span style={{ fontSize: 13, color: 'var(--text-muted)' }}>{gig.seller.country}</span>
           </div>
+        </div>
+        <div style={{ marginLeft: 'auto', display: 'flex', gap: 8, alignItems: 'center' }}>
+          <button
+            className="btn btn-ghost"
+            style={{ padding: '8px', color: saved ? 'var(--error)' : undefined }}
+            onClick={toggleSave}
+            disabled={saveBusy}
+            aria-label={saved ? 'Remove from saved gigs' : 'Save gig'}
+            title={saved ? 'Saved' : 'Save gig'}
+          >
+            <Heart size={16} fill={saved ? 'currentColor' : 'none'} />
+          </button>
+          <button
+            className="btn btn-outline"
+            style={{ padding: '7px 12px', fontSize: 12, gap: 6 }}
+            onClick={() => setShowShareModal(true)}
+            aria-label="Share gig"
+            title="Share to Pi Fireside, X, or copy link"
+          >
+            <Share2 size={14} /> Share Gig
+          </button>
+        </div>
+      </div>
 
+
+      <div className="layout-gig">
+        <div className="gig-main-col">
           <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 16, padding: '12px 16px', background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 'var(--radius-sm)', marginBottom: 24 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
               <Star size={16} fill="var(--accent)" color="var(--accent)" />
-              <span style={{ fontWeight: 700, color: 'var(--accent)' }}>{gig.rating.toFixed(1)}</span>
-              <span style={{ color: 'var(--text-muted)', fontSize: 14 }}>({gig.reviewCount} reviews)</span>
+              {gig.reviewCount > 0 ? (
+                <>
+                  <span style={{ fontWeight: 700, color: 'var(--accent)' }}>{gig.rating.toFixed(1)}</span>
+                  <span style={{ color: 'var(--text-muted)', fontSize: 14 }}>({gig.reviewCount} {gig.reviewCount === 1 ? 'review' : 'reviews'})</span>
+                </>
+              ) : (
+                <span style={{ fontWeight: 600, color: 'var(--text-secondary)', fontSize: 14 }}>New · No reviews yet</span>
+              )}
             </div>
             <div className="divider" style={{ width: 1, height: 16 }} />
             <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
@@ -251,7 +263,7 @@ export default function GigDetail() {
             </div>
             <div className="divider" style={{ width: 1, height: 16 }} />
             <div style={{ fontSize: 13, color: 'var(--text-secondary)' }}>
-              {gig.seller.completedOrders} orders completed
+              {gig.seller.completedOrders} {gig.seller.completedOrders === 1 ? 'order' : 'orders'} completed
             </div>
             {gig.seller.onTimeDeliveryScore != null && (
               <>
@@ -334,7 +346,7 @@ export default function GigDetail() {
                   {[
                     { label: 'Orders Completed', value: gig.seller.completedOrders },
                     { label: 'Response Time', value: gig.seller.responseTime },
-                    { label: 'Rating', value: `${gig.seller.sellerRating.toFixed(1)} ★` },
+                    { label: 'Rating', value: gig.seller.sellerReviewCount > 0 ? `${gig.seller.sellerRating.toFixed(1)} ★` : 'New' },
                     { label: 'Country', value: gig.seller.country },
                   ].map((item) => (
                     <div key={item.label}>
@@ -369,9 +381,7 @@ export default function GigDetail() {
             </div>
             {gig.reviews.length === 0 ? (
               <p style={{ color: 'var(--text-muted)', fontSize: 14 }}>
-                {gig.reviewCount > 0
-                  ? `${gig.reviewCount} historical ratings on file · No written on-platform reviews yet.`
-                  : 'No reviews yet. Be the first to order and review.'}
+                No on-platform reviews yet. Be the first to order and review.
               </p>
             ) : (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
@@ -400,7 +410,7 @@ export default function GigDetail() {
         </div>
 
         {/* Order card */}
-        <div>
+        <div className="gig-order-col">
           <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 'var(--radius-lg)', overflow: 'hidden' }} className="sticky-panel">
             <div style={{ display: 'flex', borderBottom: '1px solid var(--border)' }}>
               {(['basic', 'standard', 'pro'] as const).map((p) => (
@@ -438,7 +448,7 @@ export default function GigDetail() {
               </div>
 
               <div style={{ marginBottom: 20 }}>
-                {pkg.features.map((item) => (
+                {pkg.features.filter((item) => !/^(\d+|unlimited)\s+revisions?$/i.test(item.trim())).map((item) => (
                   <div key={item} style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
                     <CheckCircle size={14} color="var(--success)" />
                     <span style={{ fontSize: 13, color: 'var(--text-secondary)' }}>{item}</span>

@@ -110,10 +110,10 @@ export default function Profile() {
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, textAlign: 'left' }}>
               {[
                 { label: 'Orders Done', value: user.completedOrders },
-                { label: 'On-Time Score', value: `${user.onTimeDeliveryScore ?? 98}%`, highlight: true },
-                { label: 'Seller Rating', value: `${user.sellerRating.toFixed(1)} ★` },
+                { label: 'On-Time Score', value: (user.totalDeliveredOrders ?? 0) > 0 ? `${user.onTimeDeliveryScore ?? 100}%` : '—', highlight: true },
+                { label: 'Seller Rating', value: user.sellerReviewCount > 0 ? `${user.sellerRating.toFixed(1)} ★` : 'New' },
                 { label: 'Response', value: user.responseTime },
-                { label: 'Client Rating', value: `${user.clientRating.toFixed(1)} ★` },
+                { label: 'Client Rating', value: user.clientReviewCount > 0 ? `${user.clientRating.toFixed(1)} ★` : 'No client reviews yet' },
                 { label: 'Delivered', value: user.totalDeliveredOrders ?? user.completedOrders },
               ].map((item) => (
                 <div key={item.label}>
@@ -236,13 +236,11 @@ export default function Profile() {
           {/* Reviews */}
           <section>
             <h2 style={{ fontSize: 22, marginBottom: 20 }}>
-              Reviews ({reviews.length > 0 ? reviews.length : gigs.reduce((sum, g) => sum + g.reviewCount, 0)})
+              Reviews ({reviews.length})
             </h2>
             {reviews.length === 0 ? (
               <p style={{ color: 'var(--text-muted)', fontSize: 14 }}>
-                {gigs.reduce((sum, g) => sum + g.reviewCount, 0) > 0
-                  ? `0 recent detailed reviews · ${gigs.reduce((sum, g) => sum + g.reviewCount, 0)} verified ratings across active gigs.`
-                  : 'No on-platform reviews yet.'}
+                No on-platform reviews yet.
               </p>
             ) : (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>

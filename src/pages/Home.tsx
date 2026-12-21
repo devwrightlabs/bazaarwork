@@ -12,6 +12,7 @@ import type { Category, Gig } from '../types'
 
 export default function Home() {
   const [featuredGigs, setFeaturedGigs] = useState<Gig[]>([])
+  const [liveGigCount, setLiveGigCount] = useState<number | null>(null)
   const [categories, setCategories] = useState<Category[]>([])
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState(false)
@@ -23,6 +24,7 @@ export default function Home() {
       api.gigs().then((gigs) => {
         const featured = gigs.filter((g) => g.featured || g.isSponsored)
         setFeaturedGigs((featured.length ? featured : gigs).slice(0, 8))
+        setLiveGigCount(gigs.length)
       }),
       api.categories().then(setCategories).catch(() => {}),
     ])
@@ -153,7 +155,7 @@ export default function Home() {
               >
                 <div style={{ fontSize: 28, marginBottom: 8 }}>{cat.icon}</div>
                 <p style={{ fontSize: 14, fontWeight: 600, marginBottom: 4 }}>{cat.name}</p>
-                <p style={{ fontSize: 12, color: 'var(--text-muted)' }}>{cat.gigCount.toLocaleString()} gigs</p>
+                <p style={{ fontSize: 12, color: 'var(--text-muted)' }}>{cat.gigCount.toLocaleString()} {cat.gigCount === 1 ? 'gig' : 'gigs'}</p>
               </Link>
             ))}
           </div>
@@ -261,7 +263,7 @@ export default function Home() {
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
                 {[
                   { label: 'Categories', value: categories.length ? String(categories.length) : '—' },
-                  { label: 'Live Gigs', value: featuredGigs.length ? `${featuredGigs.length}+` : '—' },
+                  { label: liveGigCount === 1 ? 'Live Gig' : 'Live Gigs', value: liveGigCount === null ? '—' : String(liveGigCount) },
                   { label: 'Currency', value: 'Pi only' },
                   { label: 'Escrow', value: 'Built-in' },
                 ].map((stat) => (

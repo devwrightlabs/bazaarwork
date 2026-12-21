@@ -38,10 +38,14 @@ async function ensurePiInit(): Promise<NonNullable<Window['Pi']>> {
  * Browser-returned uid/username are intentionally ignored; identity comes strictly
  * from server-side Pi App Studio /pi/auth/v1/login exchange.
  */
-export const PI_AUTH_TIMEOUT_MS = 10_000
+export const PI_AUTH_TIMEOUT_MS = 4_000
+/** Snappy timeout for visitors outside Pi Browser / PiNet (regular Chrome/Safari). */
+export const PI_AUTH_TIMEOUT_OUTSIDE_PI_BROWSER_MS = 4_000
 export const PI_BROWSER_REQUIRED_MSG = 'Please open BazaarWork in the Pi Browser to sign in with Pi.'
 
-export async function authenticateWithPi(timeoutMs = PI_AUTH_TIMEOUT_MS): Promise<{ accessToken: string }> {
+export async function authenticateWithPi(
+  timeoutMs = isPiBrowserEnvironment() ? PI_AUTH_TIMEOUT_MS : PI_AUTH_TIMEOUT_OUTSIDE_PI_BROWSER_MS,
+): Promise<{ accessToken: string }> {
   const pi = await ensurePiInit()
   let timer: ReturnType<typeof setTimeout> | undefined
   try {

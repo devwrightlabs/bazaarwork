@@ -35,11 +35,24 @@ export default function Footer() {
             <p style={{ color: 'var(--text-secondary)', fontSize: 14, lineHeight: 1.7, maxWidth: 280 }}>
               The first freelance marketplace built on Pi Network. Hire top talent and pay securely in Pi.
             </p>
-            <div style={{ display: 'flex', gap: 8, marginTop: 20 }}>
-              {[Twitter, Github, MessageCircle].map((Icon, i) => (
-                <button key={i} className="btn btn-ghost" style={{ padding: '8px', borderRadius: 8 }}>
-                  <Icon size={16} color="var(--text-secondary)" />
-                </button>
+            <div style={{ display: 'flex', gap: 8, marginTop: 20, flexWrap: 'wrap' }}>
+              {[
+                { Icon: Twitter, label: 'X (Twitter)', aria: 'BazaarWork on X (Twitter)', href: 'https://x.com/PiCoreTeam' },
+                { Icon: Github, label: 'GitHub', aria: 'Pi Network platform docs on GitHub', href: 'https://github.com/pi-apps/pi-platform-docs' },
+                { Icon: MessageCircle, label: 'Pi Community', aria: 'Pi Network community and Pi Browser', href: 'https://minepi.com/pi-browser' },
+              ].map(({ Icon, label, aria, href }) => (
+                <a
+                  key={label}
+                  href={href}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  aria-label={aria}
+                  className="btn btn-ghost"
+                  style={{ padding: '8px 10px', borderRadius: 8, display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, color: 'var(--text-secondary)' }}
+                >
+                  <Icon size={16} color="var(--text-secondary)" aria-hidden="true" />
+                  <span>{label}</span>
+                </a>
               ))}
             </div>
           </div>
@@ -84,6 +97,7 @@ export default function Footer() {
               { label: 'Buyer Protection', to: '/terms#buyer-protection' },
               { label: 'Terms of Service', to: '/terms' },
               { label: 'Privacy Policy', to: '/privacy' },
+              { label: 'Refund Policy', to: '/refund' },
             ].map((item) => (
               <p key={item.label} style={{ marginBottom: 10 }}>
                 <Link to={item.to} style={{ color: 'var(--text-secondary)', fontSize: 14, transition: 'color 0.15s' }}
@@ -104,6 +118,7 @@ export default function Footer() {
           <div style={{ display: 'flex', gap: 16 }}>
             <Link to="/terms" style={{ color: 'var(--text-muted)', fontSize: 13 }}>Terms of Service</Link>
             <Link to="/privacy" style={{ color: 'var(--text-muted)', fontSize: 13 }}>Privacy Policy</Link>
+            <Link to="/refund" style={{ color: 'var(--text-muted)', fontSize: 13 }}>Refund Policy</Link>
           </div>
         </div>
       </div>

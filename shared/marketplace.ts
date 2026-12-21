@@ -105,12 +105,12 @@ export function computeOnTimeScore(
     }
   }
   if (delivered === 0) {
-    // Seeded/established sellers with historical completed orders start with a 98% baseline; new sellers 100%.
-    const baseline = historicalCompletedOrders > 0 ? 98 : 100
+    // No on-platform deliveries yet: report zero delivered orders (never a fabricated historical baseline).
+    void historicalCompletedOrders
     return {
-      onTimeDeliveryScore: baseline,
-      onTimeOrders: historicalCompletedOrders,
-      totalDeliveredOrders: historicalCompletedOrders,
+      onTimeDeliveryScore: 100,
+      onTimeOrders: 0,
+      totalDeliveredOrders: 0,
     }
   }
   const score = Math.round((onTime / delivered) * 100)

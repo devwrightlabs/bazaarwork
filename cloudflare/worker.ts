@@ -18,6 +18,7 @@ import { generateWatermarkedPreview } from '../shared/watermark'
 import { redactContactInfo } from '../shared/redaction'
 import { createPiPegQuote, verifyPiPegSettlement } from '../shared/piPeg'
 import { normalizeGigPackages, getPackageForTier, normalizeTierKey, computeOnTimeScore, injectGigMetaTags, type OnTimeStats, type PortfolioItem, type InquiryAttachment } from '../shared/marketplace'
+import { buildReputationIndex, honestGigStats, honestUserStats, honestSellerLevel, type ReputationIndex } from '../shared/reputation'
 
 interface D1PreparedStatement {
   bind(...values: unknown[]): D1PreparedStatement
@@ -115,15 +116,28 @@ function mapUser(r: Record<string, unknown>) {
   }
 }
 
-function publicUser(u: ReturnType<typeof mapUser>, onTime?: OnTimeStats) {
-  const stats = onTime ?? computeOnTimeScore([], u.completedOrders)
+function publicUser(u: ReturnType<typeof mapUser>, onTime?: OnTimeStats, rep?: ReputationIndex) {
+  const stats = onTime ?? computeOnTimeScore([], 0)
   const { piUid: _piUid, isClient: _isClient, createdAt: _createdAt, ...pub } = u
+  const honest = rep ? honestUserStats(rep, u.id) : null
   return {
     ...pub,
+    ...(honest ? { ...honest, level: honestSellerLevel(u.level, honest) } : {}),
     onTimeDeliveryScore: stats.onTimeDeliveryScore,
     onTimeOrders: stats.onTimeOrders,
     totalDeliveredOrders: stats.totalDeliveredOrders,
   }
+}
+
+async function loadReputationD1(db: D1Database): Promise<ReputationIndex> {
+  const [revRows, ordRows] = await Promise.all([
+    db.prepare('SELECT gig_id, target_id, role, rating FROM reviews').all(),
+    db.prepare("SELECT seller_id FROM orders WHERE status = 'completed'").all(),
+  ])
+  return buildReputationIndex(
+    revRows.results.map((r) => ({ gigId: r.gig_id ? String(r.gig_id) : null, targetId: String(r.target_id), role: String(r.role), rating: Number(r.rating) })),
+    ordRows.results.map((o) => ({ sellerId: String(o.seller_id) })),
+  )
 }
 
 async function getSellerOnTime(db: D1Database, sellerId: string, completedOrders: number): Promise<OnTimeStats> {
@@ -169,7 +183,7 @@ function mapMilestone(r: Record<string, unknown>) {
   }
 }
 
-function mapGig(r: Record<string, unknown>, seller?: ReturnType<typeof mapUser>, sellerOnTime?: OnTimeStats) {
+function mapGig(r: Record<string, unknown>, seller?: ReturnType<typeof mapUser>, sellerOnTime?: OnTimeStats, rep?: ReputationIndex) {
   return {
     id: String(r.id),
     sellerId: String(r.seller_id),
@@ -183,10 +197,9 @@ function mapGig(r: Record<string, unknown>, seller?: ReturnType<typeof mapUser>,
     deliveryDays: Number(r.delivery_days ?? 3),
     active: Boolean(r.active),
     featured: Boolean(r.featured),
-    rating: Number(r.rating ?? 0),
-    reviewCount: Number(r.review_count ?? 0),
+    ...(rep ? honestGigStats(rep, String(r.id)) : { rating: Number(r.rating ?? 0), reviewCount: Number(r.review_count ?? 0) }),
     createdAt: String(r.created_at),
-    ...(seller ? { seller: publicUser(seller, sellerOnTime) } : {}),
+    ...(seller ? { seller: publicUser(seller, sellerOnTime, rep) } : {}),
   }
 }
 
@@ -275,6 +288,7 @@ function json(data: unknown, status = 200, extraHeaders: Record<string, string> 
 }
 
 async function enrichOrder(db: D1Database, row: Record<string, unknown>) {
+  const rep = await loadReputationD1(db)
   const o = mapOrder(row)
   const [gigRow, buyerRow, sellerRow, escrowRow, msRows] = await Promise.all([
     db.prepare('SELECT * FROM gigs WHERE id = ?').bind(o.gigId).first(),
@@ -285,9 +299,9 @@ async function enrichOrder(db: D1Database, row: Record<string, unknown>) {
   ])
   return {
     ...o,
-    gig: gigRow ? mapGig(gigRow) : undefined,
-    buyer: buyerRow ? publicUser(mapUser(buyerRow)) : undefined,
-    seller: sellerRow ? publicUser(mapUser(sellerRow)) : undefined,
+    gig: gigRow ? mapGig(gigRow, undefined, undefined, rep) : undefined,
+    buyer: buyerRow ? publicUser(mapUser(buyerRow), undefined, rep) : undefined,
+    seller: sellerRow ? publicUser(mapUser(sellerRow), undefined, rep) : undefined,
     escrow: mapEscrow(escrowRow),
     milestones: msRows.results.map(mapMilestone),
     buyerProtection: getBuyerProtectionStatus(o),
@@ -388,7 +402,10 @@ export default {
 
       // ---------- Auth ----------
       if (path === '/api/auth/me' && method === 'GET') {
-        return json({ user: currentUser, piMode: 'live' })
+        if (!currentUser) return json({ user: null, piMode: 'live' })
+        const rep = await loadReputationD1(env.DB)
+        const honest = honestUserStats(rep, currentUser.id)
+        return json({ user: { ...currentUser, ...honest, level: honestSellerLevel(currentUser.level, honest) }, piMode: 'live' })
       }
 
       if ((path === '/api/auth/pi' || path === '/api/auth/login') && method === 'POST') {
@@ -476,11 +493,12 @@ export default {
           return json({ error: 'Invalid sort parameter.' }, 400)
         }
 
+        const rep = await loadReputationD1(env.DB)
         const gigRows = (await env.DB.prepare('SELECT * FROM gigs WHERE active = 1 ORDER BY created_at DESC').all()).results
         const userRows = (await env.DB.prepare('SELECT * FROM users').all()).results
         const userMap = new Map(userRows.map((u) => [String(u.id), mapUser(u)]))
 
-        let list = gigRows.map((g) => mapGig(g, userMap.get(String(g.seller_id))))
+        let list = gigRows.map((g) => mapGig(g, userMap.get(String(g.seller_id)), undefined, rep))
         if (category && category !== 'all') list = list.filter((g) => g.category === category)
         if (q) {
           list = list.filter(
@@ -506,6 +524,7 @@ export default {
 
       const gigMatch = path.match(/^\/api\/gigs\/([^/]+)$/)
       if (gigMatch && method === 'GET') {
+        const rep = await loadReputationD1(env.DB)
         const gRow = await env.DB.prepare('SELECT * FROM gigs WHERE id = ?').bind(gigMatch[1]).first()
         if (!gRow) return json({ error: 'Gig not found.' }, 404)
         const sRow = await env.DB.prepare('SELECT * FROM users WHERE id = ?').bind(String(gRow.seller_id)).first()
@@ -518,20 +537,21 @@ export default {
           authorName: String(r.display_name ?? 'Pioneer'),
           authorAvatar: String(r.avatar ?? ''),
         }))
-        return json({ ...mapGig(gRow, sRow ? mapUser(sRow) : undefined), reviews })
+        return json({ ...mapGig(gRow, sRow ? mapUser(sRow) : undefined, undefined, rep), reviews })
       }
 
       // ---------- Users ----------
       const userMatch = path.match(/^\/api\/(?:users|sellers)\/([^/]+)$/)
       if (userMatch && method === 'GET') {
+        const rep = await loadReputationD1(env.DB)
         const uRow = await env.DB.prepare('SELECT * FROM users WHERE id = ?').bind(userMatch[1]).first()
         if (!uRow) return json({ error: 'User not found.' }, 404)
         const u = mapUser(uRow)
         const gRows = (await env.DB.prepare('SELECT * FROM gigs WHERE seller_id = ? AND active = 1').bind(u.id).all()).results
         const rRows = (await env.DB.prepare('SELECT r.*, a.display_name, a.avatar FROM reviews r LEFT JOIN users a ON r.author_id = a.id WHERE r.target_id = ? ORDER BY r.created_at DESC').bind(u.id).all()).results
         return json({
-          user: publicUser(u),
-          gigs: gRows.map((g) => mapGig(g, u)),
+          user: publicUser(u, undefined, rep),
+          gigs: gRows.map((g) => mapGig(g, u, undefined, rep)),
           reviews: rRows.map((r) => ({
             id: String(r.id),
             rating: Number(r.rating),
@@ -582,8 +602,9 @@ export default {
 
       // My gigs (seller dashboard)
       if (path === '/api/me/gigs' && method === 'GET') {
+        const rep = await loadReputationD1(env.DB)
         const rows = (await env.DB.prepare('SELECT * FROM gigs WHERE seller_id = ? ORDER BY created_at DESC').bind(currentUser.id).all()).results
-        return json(rows.map((g) => mapGig(g, currentUser)))
+        return json(rows.map((g) => mapGig(g, currentUser, undefined, rep)))
       }
 
       // Profile patch / PUT /api/me/profile
@@ -651,15 +672,17 @@ export default {
           now,
         ).run()
         const created = await env.DB.prepare('SELECT * FROM gigs WHERE id = ?').bind(id).first()
-        return json({ gig: mapGig(created!, currentUser) }, 201)
+        const rep = await loadReputationD1(env.DB)
+        return json({ gig: mapGig(created!, currentUser, undefined, rep) }, 201)
       }
 
       // Saved gigs
       if (path === '/api/me/saved' && method === 'GET') {
+        const rep = await loadReputationD1(env.DB)
         const rows = (await env.DB.prepare('SELECT g.* FROM saved_gigs s JOIN gigs g ON s.gig_id = g.id WHERE s.user_id = ? ORDER BY s.saved_at DESC').bind(currentUser.id).all()).results
         const userRows = (await env.DB.prepare('SELECT * FROM users').all()).results
         const userMap = new Map(userRows.map((u) => [String(u.id), mapUser(u)]))
-        return json(rows.map((g) => mapGig(g, userMap.get(String(g.seller_id)))))
+        return json(rows.map((g) => mapGig(g, userMap.get(String(g.seller_id)), undefined, rep)))
       }
       if (path === '/api/me/saved/ids' && method === 'GET') {
         const rows = (await env.DB.prepare('SELECT gig_id FROM saved_gigs WHERE user_id = ?').bind(currentUser.id).all()).results

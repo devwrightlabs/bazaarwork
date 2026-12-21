@@ -74,8 +74,10 @@ function publicUser(
     completedOrders: number
   },
   onTime?: OnTimeStats,
+  rep?: ReputationIndex,
 ) {
-  const stats = onTime ?? computeOnTimeScore([], u.completedOrders)
+  const stats = onTime ?? computeOnTimeScore([], 0)
+  const honest = rep ? honestUserStats(rep, u.id) : null
   return {
     id: u.id,
     username: u.username,
@@ -90,17 +92,24 @@ function publicUser(
     skills: u.skills,
     verifiedSkills: u.verifiedSkills ?? [],
     portfolio: u.portfolio ?? [],
-    level: u.level,
+    level: honest ? honestSellerLevel(u.level, honest) : u.level,
     responseTime: u.responseTime,
-    sellerRating: u.sellerRating,
-    sellerReviewCount: u.sellerReviewCount,
-    clientRating: u.clientRating,
-    clientReviewCount: u.clientReviewCount,
-    completedOrders: u.completedOrders,
+    sellerRating: honest ? honest.sellerRating : u.sellerRating,
+    sellerReviewCount: honest ? honest.sellerReviewCount : u.sellerReviewCount,
+    clientRating: honest ? honest.clientRating : u.clientRating,
+    clientReviewCount: honest ? honest.clientReviewCount : u.clientReviewCount,
+    completedOrders: honest ? honest.completedOrders : u.completedOrders,
     onTimeDeliveryScore: stats.onTimeDeliveryScore,
     onTimeOrders: stats.onTimeOrders,
     totalDeliveredOrders: stats.totalDeliveredOrders,
   }
+}
+
+import { buildReputationIndex, honestGigStats, honestUserStats, honestSellerLevel, type ReputationIndex } from '../shared/reputation'
+
+async function loadReputation(): Promise<ReputationIndex> {
+  const { reviewRows, completed } = await storage.reputationRows()
+  return buildReputationIndex(reviewRows, completed)
 }
 
 export function createApiRouter(): Router {
@@ -146,7 +155,10 @@ export function createApiRouter(): Router {
   router.get(
     '/auth/me',
     h(async (req, res) => {
-      res.json({ user: req.currentUser ?? null, piMode: 'live' })
+      if (!req.currentUser) return res.json({ user: null, piMode: 'live' })
+      const rep = await loadReputation()
+      const honest = honestUserStats(rep, req.currentUser.id)
+      res.json({ user: { ...req.currentUser, ...honest, level: honestSellerLevel(req.currentUser.level, honest) }, piMode: 'live' })
     }),
   )
 
@@ -261,19 +273,21 @@ export function createApiRouter(): Router {
         }
       }
       const sellerOnTimeMap = new Map<string, OnTimeStats>()
+      const rep = await loadReputation()
       const uniqueSellers = new Map(gigs.map((g) => [g.seller.id, g.seller]))
       await Promise.all(
         Array.from(uniqueSellers.values()).map(async (s) => {
           const ord = await storage.listSellerDeliveredOrders(s.id)
-          sellerOnTimeMap.set(s.id, computeOnTimeScore(ord, s.completedOrders))
+          sellerOnTimeMap.set(s.id, computeOnTimeScore(ord, 0))
         }),
       )
       const mapped = gigs.map((g) => {
         const boost = boostByGig.get(g.id)
         return {
           ...g,
+          ...honestGigStats(rep, g.id),
           packages: normalizeGigPackages(g.packages as Record<string, any>),
-          seller: publicUser(g.seller, sellerOnTimeMap.get(g.seller.id)),
+          seller: publicUser(g.seller, sellerOnTimeMap.get(g.seller.id), rep),
           isSponsored: Boolean(boost),
           sponsoredPlacement: boost?.placement ?? null,
           boostId: boost?.id ?? null,
@@ -290,15 +304,17 @@ export function createApiRouter(): Router {
   router.get(
     '/gigs/:id',
     h(async (req, res) => {
+      const rep = await loadReputation()
       const gig = await storage.getGig(String(req.params.id))
       if (!gig) return res.status(404).json({ error: 'Gig not found.' })
       const reviews = await storage.listReviewsForGig(gig.id)
       const sellerOrders = await storage.listSellerDeliveredOrders(gig.seller.id)
-      const onTime = computeOnTimeScore(sellerOrders, gig.seller.completedOrders)
+      const onTime = computeOnTimeScore(sellerOrders, 0)
       res.json({
         ...gig,
+        ...honestGigStats(rep, gig.id),
         packages: normalizeGigPackages(gig.packages as Record<string, any>),
-        seller: publicUser(gig.seller, onTime),
+        seller: publicUser(gig.seller, onTime, rep),
         reviews,
       })
     }),
@@ -328,8 +344,9 @@ export function createApiRouter(): Router {
     '/me/gigs',
     requireAuth,
     h(async (req, res) => {
+      const rep = await loadReputation()
       const gigs = await storage.listGigs({ sellerId: req.currentUser!.id, activeOnly: false })
-      res.json(gigs.map((g) => ({ ...g, packages: normalizeGigPackages(g.packages as Record<string, any>), seller: publicUser(g.seller) })))
+      res.json(gigs.map((g) => ({ ...g, ...honestGigStats(rep, g.id), packages: normalizeGigPackages(g.packages as Record<string, any>), seller: publicUser(g.seller, undefined, rep) })))
     }),
   )
 
@@ -338,8 +355,9 @@ export function createApiRouter(): Router {
     '/me/saved',
     requireAuth,
     h(async (req, res) => {
+      const rep = await loadReputation()
       const gigs = await storage.listSavedGigs(req.currentUser!.id)
-      res.json(gigs.map((g) => ({ ...g, seller: publicUser(g.seller) })))
+      res.json(gigs.map((g) => ({ ...g, ...honestGigStats(rep, g.id), seller: publicUser(g.seller, undefined, rep) })))
     }),
   )
 
@@ -376,6 +394,7 @@ export function createApiRouter(): Router {
 
   // ---------- Users (public profiles) ----------
   const handlePublicProfile = h(async (req, res) => {
+      const rep = await loadReputation()
     const user = await storage.getUser(String(req.params.id))
     if (!user) return res.status(404).json({ error: 'User not found.' })
     const [userGigs, reviews, sellerOrders] = await Promise.all([
@@ -383,13 +402,14 @@ export function createApiRouter(): Router {
       storage.listReviewsForUser(user.id),
       storage.listSellerDeliveredOrders(user.id),
     ])
-    const onTime = computeOnTimeScore(sellerOrders, user.completedOrders)
+    const onTime = computeOnTimeScore(sellerOrders, 0)
     res.json({
-      user: publicUser(user, onTime),
+      user: publicUser(user, onTime, rep),
       gigs: userGigs.map((g) => ({
         ...g,
+        ...honestGigStats(rep, g.id),
         packages: normalizeGigPackages(g.packages as Record<string, any>),
-        seller: publicUser(g.seller, onTime),
+        seller: publicUser(g.seller, onTime, rep),
       })),
       reviews,
     })
@@ -979,6 +999,7 @@ export function createApiRouter(): Router {
     requireAuth,
     h(async (req, res) => {
       const list = await storage.listInquiriesForUser(req.currentUser!.id)
+      const rep = await loadReputation()
       const enriched = await Promise.all(
         list.map(async (inq) => {
           const [buyer, seller, gig, msgs] = await Promise.all([
@@ -989,8 +1010,8 @@ export function createApiRouter(): Router {
           ])
           return {
             ...inq,
-            buyer: buyer ? publicUser(buyer) : undefined,
-            seller: seller ? publicUser(seller) : undefined,
+            buyer: buyer ? publicUser(buyer, undefined, rep) : undefined,
+            seller: seller ? publicUser(seller, undefined, rep) : undefined,
             gig: gig ? { id: gig.id, title: gig.title, image: gig.image } : undefined,
             lastMessage: msgs[msgs.length - 1] ?? null,
             messageCount: msgs.length,
@@ -1327,6 +1348,7 @@ export function createApiRouter(): Router {
     '/briefs',
     h(async (_req, res) => {
       const briefs = await storage.listJobBriefs()
+      const rep = await loadReputation()
       const enriched = await Promise.all(
         briefs.map(async (b) => {
           const [buyer, proposals] = await Promise.all([
@@ -1335,7 +1357,7 @@ export function createApiRouter(): Router {
           ])
           return {
             ...b,
-            buyer: buyer ? publicUser(buyer) : undefined,
+            buyer: buyer ? publicUser(buyer, undefined, rep) : undefined,
             proposalCount: proposals.length,
           }
         }),
@@ -1373,17 +1395,19 @@ export function createApiRouter(): Router {
     h(async (req, res) => {
       const brief = await storage.getJobBrief(String(req.params.id))
       if (!brief) return res.status(404).json({ error: 'Job brief not found.' })
+      const rep = await loadReputation()
       const [buyer, proposals] = await Promise.all([
         storage.getUser(brief.buyerId),
         storage.listBriefProposals(brief.id),
       ])
       const enrichedProposals = await Promise.all(
         proposals.map(async (p) => {
+      const rep = await loadReputation()
           const fl = await storage.getUser(p.freelancerId)
-          return { ...p, freelancer: fl ? publicUser(fl) : undefined }
+          return { ...p, freelancer: fl ? publicUser(fl, undefined, rep) : undefined }
         }),
       )
-      res.json({ brief: { ...brief, buyer: buyer ? publicUser(buyer) : undefined }, proposals: enrichedProposals })
+      res.json({ brief: { ...brief, buyer: buyer ? publicUser(buyer, undefined, rep) : undefined }, proposals: enrichedProposals })
     }),
   )
 

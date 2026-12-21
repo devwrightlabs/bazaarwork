@@ -112,7 +112,7 @@ export default function Browse() {
           <h1 style={{ fontSize: 24, marginBottom: 6 }}>All Gigs</h1>
         )}
         <p style={{ color: 'var(--text-secondary)', fontSize: 14 }}>
-          {loading ? 'Loading…' : `${filtered.length} services available`}
+          {loading ? 'Loading…' : `${filtered.length} ${filtered.length === 1 ? 'service' : 'services'} available`}
         </p>
       </div>
 

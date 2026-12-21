@@ -14,6 +14,7 @@ import OrderDetail from './pages/OrderDetail'
 import Saved from './pages/Saved'
 import Terms from './pages/Terms'
 import Privacy from './pages/Privacy'
+import Refund from './pages/Refund'
 import { useAuth } from './context/AuthContext'
 import { DetailPageSkeleton, EmptyState } from './components/ScreenStates'
 
@@ -54,8 +55,10 @@ export default function App() {
             <Route path="/gig/:id" element={<GigDetail />} />
             <Route path="/seller/:id" element={<Profile />} />
             <Route path="/login" element={<Login />} />
+            <Route path="/auth" element={<Login />} />
             <Route path="/terms" element={<Terms />} />
             <Route path="/privacy" element={<Privacy />} />
+            <Route path="/refund" element={<Refund />} />
             <Route path="/dashboard" element={<Protected><Dashboard /></Protected>} />
             <Route path="/onboarding" element={<Protected><Onboarding /></Protected>} />
             <Route path="/post-gig" element={<Protected><PostGig /></Protected>} />

@@ -190,7 +190,7 @@ export default function Dashboard() {
         {[
           { label: 'Total Earned', value: `π ${totalEarned}`, icon: <TrendingUp size={20} color="var(--success)" /> },
           { label: 'Active Orders', value: activeOrders, icon: <ShoppingBag size={20} color="var(--primary-light)" /> },
-          { label: 'Seller Rating', value: user ? `${user.sellerRating.toFixed(1)} ★` : '—', icon: <Star size={20} color="var(--accent)" fill="var(--accent)" /> },
+          { label: 'Seller Rating', value: user ? (user.sellerReviewCount > 0 ? `${user.sellerRating.toFixed(1)} ★` : 'New') : '—', icon: <Star size={20} color="var(--accent)" fill="var(--accent)" /> },
           { label: 'Reviews', value: user?.sellerReviewCount ?? 0, icon: <MessageSquare size={20} color="var(--warning)" /> },
         ].map((stat) => (
           <div key={stat.label} style={{ background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 'var(--radius-md)', padding: '20px' }}>
@@ -267,8 +267,8 @@ export default function Dashboard() {
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                           <div style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 13, color: 'var(--accent)' }}>
                             <Star size={12} fill="var(--accent)" />
-                            {gig.rating.toFixed(1)}
-                            <span style={{ color: 'var(--text-muted)' }}>({gig.reviewCount})</span>
+                            {gig.reviewCount > 0 ? gig.rating.toFixed(1) : 'New'}
+                            {gig.reviewCount > 0 && <span style={{ color: 'var(--text-muted)' }}>({gig.reviewCount})</span>}
                           </div>
                           <span style={{ fontSize: 15, fontWeight: 700, color: 'var(--primary-light)' }}>
                             <span className="pi-symbol">π</span> {gig.packages.basic.price}
@@ -578,7 +578,7 @@ export default function Dashboard() {
                       <span style={{ fontWeight: 700, color: 'var(--accent)' }}>{b.budgetPi} π</span>
                     </div>
                     <p style={{ fontSize: 13, color: 'var(--text-secondary)', marginBottom: 8 }}>{b.description}</p>
-                    <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>{b.proposalCount ?? 0} proposals · Featured Bid Boost available (15 π)</span>
+                    <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>{b.proposalCount ?? 0} {(b.proposalCount ?? 0) === 1 ? 'proposal' : 'proposals'} · Featured Bid Boost available (15 π)</span>
                   </div>
                 ))}
               </div>

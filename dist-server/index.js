@@ -578,10 +578,10 @@ var init_seed = __esm({
         username: "alexrivera",
         displayName: "Alex Rivera",
         avatar: "https://api.dicebear.com/7.x/avataaars/svg?seed=Alex",
-        level: "Top Rated",
+        level: "New",
         country: "Philippines",
         bio: "Full-stack developer with 5+ years building Web3 and blockchain apps. Pi Network enthusiast since Day 1.",
-        completedOrders: 342,
+        completedOrders: 0,
         responseTime: "1 hour",
         skills: ["React", "Node.js", "Solidity", "TypeScript"],
         foundingFreelancer: true,
@@ -590,17 +590,17 @@ var init_seed = __esm({
           { id: "pf_alex_1", title: "PiSwap Decentralized Exchange", description: "Non-custodial Pi token swap with instant Pi Browser authentication and live pool analytics.", category: "Development", imageUrl: "https://images.unsplash.com/photo-1639762681485-074b7f938ba0?w=800&q=80", linkUrl: "https://bazaarwork-app.pages.dev" },
           { id: "pf_alex_2", title: "Pioneer Escrow Checkout SDK", description: "Drop-in milestone escrow widget used by 14 Pi ecosystem storefronts.", category: "Development", imageUrl: "https://images.unsplash.com/photo-1551288049-bebda4e38f71?w=800&q=80", linkUrl: "https://bazaarwork-app.pages.dev" }
         ],
-        rating: 4.9,
+        rating: 0,
         shopName: "Rivera Web3 Studio"
       },
       {
         username: "priyasharma",
         displayName: "Priya Sharma",
         avatar: "https://api.dicebear.com/7.x/avataaars/svg?seed=Priya",
-        level: "Pro",
+        level: "New",
         country: "India",
         bio: "UI/UX designer crafting clean, modern interfaces for crypto and fintech products.",
-        completedOrders: 218,
+        completedOrders: 0,
         responseTime: "2 hours",
         skills: ["Figma", "Webflow", "Branding", "UI/UX"],
         foundingFreelancer: true,
@@ -609,17 +609,17 @@ var init_seed = __esm({
           { id: "pf_priya_1", title: "Lumina Pi Mobile Wallet Redesign", description: "End-to-end mobile UX refresh increasing checkout conversion by 34%.", category: "Design", imageUrl: "https://images.unsplash.com/photo-1611974789855-9c2a0a7236a3?w=800&q=80", linkUrl: "https://bazaarwork-app.pages.dev" },
           { id: "pf_priya_2", title: "Pi Bazaar Brand System", description: "Logo, color tokens, typography scale, and component library for Web3 commerce.", category: "Design", imageUrl: "https://images.unsplash.com/photo-1561070791-2526d30994b5?w=800&q=80", linkUrl: "https://bazaarwork-app.pages.dev" }
         ],
-        rating: 4.8,
+        rating: 0,
         shopName: "Pixel & Pi Design"
       },
       {
         username: "marcochen",
         displayName: "Marco Chen",
         avatar: "https://api.dicebear.com/7.x/avataaars/svg?seed=Marco",
-        level: "Rising",
+        level: "New",
         country: "Taiwan",
         bio: "Smart contract auditor and DeFi developer. Building secure blockchain apps.",
-        completedOrders: 87,
+        completedOrders: 0,
         responseTime: "3 hours",
         skills: ["Solidity", "Rust", "Audit", "DeFi"],
         foundingFreelancer: false,
@@ -627,17 +627,17 @@ var init_seed = __esm({
         portfolio: [
           { id: "pf_marco_1", title: "VaultPi Escrow Audit Report", description: "Comprehensive formal review uncovering 3 critical reentrancy edge cases before mainnet launch.", category: "Security", imageUrl: "https://images.unsplash.com/photo-1558494949-ef010cbdcc31?w=800&q=80", linkUrl: "https://bazaarwork-app.pages.dev" }
         ],
-        rating: 4.7,
+        rating: 0,
         shopName: "ChainGuard Audits"
       },
       {
         username: "fatimaalrashid",
         displayName: "Fatima Al-Rashid",
         avatar: "https://api.dicebear.com/7.x/avataaars/svg?seed=Fatima",
-        level: "Top Rated",
+        level: "New",
         country: "UAE",
         bio: "Content strategist and crypto copywriter. I make complex ideas simple and compelling.",
-        completedOrders: 456,
+        completedOrders: 0,
         responseTime: "30 min",
         skills: ["Copywriting", "SEO", "Content Strategy", "Web3"],
         foundingFreelancer: true,
@@ -646,17 +646,17 @@ var init_seed = __esm({
           { id: "pf_fatima_1", title: "Pi Merchant Onboarding Playbook", description: "Conversion-focused landing copy and 12-part Fireside launch series.", category: "Writing", imageUrl: "https://images.unsplash.com/photo-1471107340929-a87cd0f5b5f3?w=800&q=80", linkUrl: "https://bazaarwork-app.pages.dev" },
           { id: "pf_fatima_2", title: "DeFi Protocol Launch Campaign", description: "Grew Pioneer community from 400 to 12,000 active members in 6 weeks.", category: "Marketing", imageUrl: "https://images.unsplash.com/photo-1460925895917-afdab827c52f?w=800&q=80", linkUrl: "https://bazaarwork-app.pages.dev" }
         ],
-        rating: 5,
+        rating: 0,
         shopName: "Clarity Crypto Content"
       },
       {
         username: "jamesokonkwo",
         displayName: "James Okonkwo",
         avatar: "https://api.dicebear.com/7.x/avataaars/svg?seed=James",
-        level: "Rising",
+        level: "New",
         country: "Nigeria",
         bio: "Mobile developer specializing in Pi apps and cross-platform solutions with Flutter.",
-        completedOrders: 134,
+        completedOrders: 0,
         responseTime: "2 hours",
         skills: ["Flutter", "Dart", "React Native", "iOS", "Android"],
         foundingFreelancer: false,
@@ -664,19 +664,19 @@ var init_seed = __esm({
         portfolio: [
           { id: "pf_james_1", title: "PiPay Local Merchant App", description: "Cross-platform Flutter point-of-sale app supporting instant QR Pi payments.", category: "Mobile", imageUrl: "https://images.unsplash.com/photo-1512941937669-90a1b58e7e9c?w=800&q=80", linkUrl: "https://bazaarwork-app.pages.dev" }
         ],
-        rating: 4.6,
+        rating: 0,
         shopName: "Okonkwo Mobile Labs"
       }
     ];
     gigSeeds = [
-      { sellerIdx: 0, title: "Build a Full-Stack Pi Network dApp with React & Node.js", description: "I will develop a complete decentralized application on Pi Network, including wallet integration, Pi SDK authentication, and custom smart contract interactions.", category: "development", price: 50, rating: 4.9, reviewCount: 128, deliveryDays: 7, tags: ["Pi Network", "React", "Node.js", "Web3"], image: "https://images.unsplash.com/photo-1639762681485-074b7f938ba0?w=600&q=80", featured: true },
-      { sellerIdx: 1, title: "Design a Modern Crypto Wallet UI/UX in Figma", description: "Professional UI/UX design for your Pi wallet or crypto app. Includes wireframes, full hi-fi mockups, and developer handoff.", category: "design", price: 30, rating: 4.8, reviewCount: 94, deliveryDays: 4, tags: ["UI Design", "Figma", "Crypto", "Wallet"], image: "https://images.unsplash.com/photo-1611974789855-9c2a0a7236a3?w=600&q=80", featured: true },
-      { sellerIdx: 2, title: "Smart Contract Audit & Security Review", description: "Thorough security audit of your Solidity or Rust smart contracts. I will identify vulnerabilities, gas optimizations, and provide a detailed report.", category: "development", price: 80, rating: 4.7, reviewCount: 41, deliveryDays: 5, tags: ["Smart Contract", "Security", "Solidity", "Audit"], image: "https://images.unsplash.com/photo-1558494949-ef010cbdcc31?w=600&q=80", featured: false },
-      { sellerIdx: 3, title: "Write Compelling Web3 & Crypto Content", description: "SEO-optimized blog posts, whitepapers, and landing page copy for your blockchain project. 100% original, no AI fluff.", category: "writing", price: 15, rating: 5, reviewCount: 203, deliveryDays: 2, tags: ["Content Writing", "Web3", "SEO", "Crypto"], image: "https://images.unsplash.com/photo-1471107340929-a87cd0f5b5f3?w=600&q=80", featured: true },
-      { sellerIdx: 4, title: "Build a Cross-Platform Pi App with Flutter", description: "Native-feel mobile app for Pi Network using Flutter. iOS, Android, and web from a single codebase with Pi SDK integration.", category: "development", price: 60, rating: 4.6, reviewCount: 67, deliveryDays: 10, tags: ["Flutter", "Mobile", "Pi Network", "Cross-Platform"], image: "https://images.unsplash.com/photo-1512941937669-90a1b58e7e9c?w=600&q=80", featured: false },
-      { sellerIdx: 1, title: "Brand Identity Design for Your Pi Project", description: "Complete branding package: logo, color palette, typography, and brand guidelines. Built for the Web3 era.", category: "design", price: 45, rating: 4.9, reviewCount: 112, deliveryDays: 5, tags: ["Branding", "Logo", "Identity", "Design"], image: "https://images.unsplash.com/photo-1561070791-2526d30994b5?w=600&q=80", featured: false },
-      { sellerIdx: 3, title: "Pi Network Marketing Strategy & Community Growth", description: "Full marketing playbook for your Pi project: social media strategy, community management, and growth hacking tactics.", category: "marketing", price: 25, rating: 4.8, reviewCount: 88, deliveryDays: 3, tags: ["Marketing", "Social Media", "Community", "Growth"], image: "https://images.unsplash.com/photo-1460925895917-afdab827c52f?w=600&q=80", featured: false },
-      { sellerIdx: 2, title: "DeFi Protocol Architecture & Technical Consulting", description: "Expert consulting for your DeFi project on Pi Network. Architecture review, tokenomics, and implementation roadmap.", category: "development", price: 120, rating: 4.7, reviewCount: 29, deliveryDays: 3, tags: ["DeFi", "Consulting", "Architecture", "Tokenomics"], image: "https://images.unsplash.com/photo-1551288049-bebda4e38f71?w=600&q=80", featured: false }
+      { sellerIdx: 0, title: "Build a Full-Stack Pi Network dApp with React & Node.js", description: "I will develop a complete decentralized application on Pi Network, including wallet integration, Pi SDK authentication, and custom smart contract interactions.", category: "development", price: 50, rating: 0, reviewCount: 0, deliveryDays: 7, tags: ["Pi Network", "React", "Node.js", "Web3"], image: "https://images.unsplash.com/photo-1639762681485-074b7f938ba0?w=600&q=80", featured: true },
+      { sellerIdx: 1, title: "Design a Modern Crypto Wallet UI/UX in Figma", description: "Professional UI/UX design for your Pi wallet or crypto app. Includes wireframes, full hi-fi mockups, and developer handoff.", category: "design", price: 30, rating: 0, reviewCount: 0, deliveryDays: 4, tags: ["UI Design", "Figma", "Crypto", "Wallet"], image: "https://images.unsplash.com/photo-1611974789855-9c2a0a7236a3?w=600&q=80", featured: true },
+      { sellerIdx: 2, title: "Smart Contract Audit & Security Review", description: "Thorough security audit of your Solidity or Rust smart contracts. I will identify vulnerabilities, gas optimizations, and provide a detailed report.", category: "development", price: 80, rating: 0, reviewCount: 0, deliveryDays: 5, tags: ["Smart Contract", "Security", "Solidity", "Audit"], image: "https://images.unsplash.com/photo-1558494949-ef010cbdcc31?w=600&q=80", featured: false },
+      { sellerIdx: 3, title: "Write Compelling Web3 & Crypto Content", description: "SEO-optimized blog posts, whitepapers, and landing page copy for your blockchain project. 100% original, no AI fluff.", category: "writing", price: 15, rating: 0, reviewCount: 0, deliveryDays: 2, tags: ["Content Writing", "Web3", "SEO", "Crypto"], image: "https://images.unsplash.com/photo-1471107340929-a87cd0f5b5f3?w=600&q=80", featured: true },
+      { sellerIdx: 4, title: "Build a Cross-Platform Pi App with Flutter", description: "Native-feel mobile app for Pi Network using Flutter. iOS, Android, and web from a single codebase with Pi SDK integration.", category: "development", price: 60, rating: 0, reviewCount: 0, deliveryDays: 10, tags: ["Flutter", "Mobile", "Pi Network", "Cross-Platform"], image: "https://images.unsplash.com/photo-1512941937669-90a1b58e7e9c?w=600&q=80", featured: false },
+      { sellerIdx: 1, title: "Brand Identity Design for Your Pi Project", description: "Complete branding package: logo, color palette, typography, and brand guidelines. Built for the Web3 era.", category: "design", price: 45, rating: 0, reviewCount: 0, deliveryDays: 5, tags: ["Branding", "Logo", "Identity", "Design"], image: "https://images.unsplash.com/photo-1561070791-2526d30994b5?w=600&q=80", featured: false },
+      { sellerIdx: 3, title: "Pi Network Marketing Strategy & Community Growth", description: "Full marketing playbook for your Pi project: social media strategy, community management, and growth hacking tactics.", category: "marketing", price: 25, rating: 0, reviewCount: 0, deliveryDays: 3, tags: ["Marketing", "Social Media", "Community", "Growth"], image: "https://images.unsplash.com/photo-1460925895917-afdab827c52f?w=600&q=80", featured: false },
+      { sellerIdx: 2, title: "DeFi Protocol Architecture & Technical Consulting", description: "Expert consulting for your DeFi project on Pi Network. Architecture review, tokenomics, and implementation roadmap.", category: "development", price: 120, rating: 0, reviewCount: 0, deliveryDays: 3, tags: ["DeFi", "Consulting", "Architecture", "Tokenomics"], image: "https://images.unsplash.com/photo-1551288049-bebda4e38f71?w=600&q=80", featured: false }
     ];
     if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
       initDb().then(runSeed).then(async () => {
@@ -849,6 +849,14 @@ var storage = {
     return db.query.reviews.findFirst({
       where: and(eq(reviews.orderId, orderId), eq(reviews.authorId, authorId))
     });
+  },
+  /** Raw rows used to compute honest on-platform reputation stats. */
+  async reputationRows() {
+    const [reviewRows, completed] = await Promise.all([
+      db.select({ gigId: reviews.gigId, targetId: reviews.targetId, role: reviews.role, rating: reviews.rating }).from(reviews),
+      db.select({ sellerId: orders.sellerId }).from(orders).where(eq(orders.status, "completed"))
+    ]);
+    return { reviewRows, completed };
   },
   async listReviewsForUser(targetId) {
     return db.select({
@@ -1768,11 +1776,11 @@ function computeOnTimeScore(sellerOrders, historicalCompletedOrders = 0) {
     }
   }
   if (delivered === 0) {
-    const baseline = historicalCompletedOrders > 0 ? 98 : 100;
+    void historicalCompletedOrders;
     return {
-      onTimeDeliveryScore: baseline,
-      onTimeOrders: historicalCompletedOrders,
-      totalDeliveredOrders: historicalCompletedOrders
+      onTimeDeliveryScore: 100,
+      onTimeOrders: 0,
+      totalDeliveredOrders: 0
     };
   }
   const score = Math.round(onTime / delivered * 100);
@@ -1810,6 +1818,61 @@ function injectGigMetaTags(html, gig, origin) {
 
 // server/routes.ts
 init_schema();
+
+// shared/reputation.ts
+function addRating(map, key, rating) {
+  const cur = map.get(key) ?? { rating: 0, count: 0 };
+  map.set(key, { rating: cur.rating + rating, count: cur.count + 1 });
+}
+function finalize(map) {
+  for (const [k, v] of map) {
+    map.set(k, { rating: v.count ? Math.round(v.rating / v.count * 10) / 10 : 0, count: v.count });
+  }
+}
+function buildReputationIndex(reviewRows, completedOrders) {
+  const idx = {
+    gigReviews: /* @__PURE__ */ new Map(),
+    sellerReviews: /* @__PURE__ */ new Map(),
+    clientReviews: /* @__PURE__ */ new Map(),
+    sellerCompleted: /* @__PURE__ */ new Map()
+  };
+  for (const r of reviewRows) {
+    if (r.role === "freelancer") {
+      if (r.gigId) addRating(idx.gigReviews, r.gigId, r.rating);
+      addRating(idx.sellerReviews, r.targetId, r.rating);
+    } else if (r.role === "client") {
+      addRating(idx.clientReviews, r.targetId, r.rating);
+    }
+  }
+  finalize(idx.gigReviews);
+  finalize(idx.sellerReviews);
+  finalize(idx.clientReviews);
+  for (const o of completedOrders) {
+    idx.sellerCompleted.set(o.sellerId, (idx.sellerCompleted.get(o.sellerId) ?? 0) + 1);
+  }
+  return idx;
+}
+function honestGigStats(idx, gigId) {
+  const agg = idx.gigReviews.get(gigId);
+  return { rating: agg?.rating ?? 0, reviewCount: agg?.count ?? 0 };
+}
+function honestUserStats(idx, userId) {
+  const s = idx.sellerReviews.get(userId);
+  const c = idx.clientReviews.get(userId);
+  return {
+    sellerRating: s?.rating ?? 0,
+    sellerReviewCount: s?.count ?? 0,
+    clientRating: c?.rating ?? 0,
+    clientReviewCount: c?.count ?? 0,
+    completedOrders: idx.sellerCompleted.get(userId) ?? 0
+  };
+}
+function honestSellerLevel(level, stats) {
+  if (stats.sellerReviewCount === 0 && stats.completedOrders === 0) return "New";
+  return level;
+}
+
+// server/routes.ts
 var CATEGORIES = [
   { id: "1", name: "Development", icon: "\u{1F4BB}", slug: "development" },
   { id: "2", name: "Design", icon: "\u{1F3A8}", slug: "design" },
@@ -1823,8 +1886,9 @@ var CATEGORIES = [
 function h(fn) {
   return (req, res, next) => fn(req, res).catch(next);
 }
-function publicUser(u, onTime) {
-  const stats = onTime ?? computeOnTimeScore([], u.completedOrders);
+function publicUser(u, onTime, rep) {
+  const stats = onTime ?? computeOnTimeScore([], 0);
+  const honest = rep ? honestUserStats(rep, u.id) : null;
   return {
     id: u.id,
     username: u.username,
@@ -1839,17 +1903,21 @@ function publicUser(u, onTime) {
     skills: u.skills,
     verifiedSkills: u.verifiedSkills ?? [],
     portfolio: u.portfolio ?? [],
-    level: u.level,
+    level: honest ? honestSellerLevel(u.level, honest) : u.level,
     responseTime: u.responseTime,
-    sellerRating: u.sellerRating,
-    sellerReviewCount: u.sellerReviewCount,
-    clientRating: u.clientRating,
-    clientReviewCount: u.clientReviewCount,
-    completedOrders: u.completedOrders,
+    sellerRating: honest ? honest.sellerRating : u.sellerRating,
+    sellerReviewCount: honest ? honest.sellerReviewCount : u.sellerReviewCount,
+    clientRating: honest ? honest.clientRating : u.clientRating,
+    clientReviewCount: honest ? honest.clientReviewCount : u.clientReviewCount,
+    completedOrders: honest ? honest.completedOrders : u.completedOrders,
     onTimeDeliveryScore: stats.onTimeDeliveryScore,
     onTimeOrders: stats.onTimeOrders,
     totalDeliveredOrders: stats.totalDeliveredOrders
   };
+}
+async function loadReputation() {
+  const { reviewRows, completed } = await storage.reputationRows();
+  return buildReputationIndex(reviewRows, completed);
 }
 function createApiRouter() {
   const router = Router();
@@ -1882,7 +1950,10 @@ function createApiRouter() {
   router.get(
     "/auth/me",
     h(async (req, res) => {
-      res.json({ user: req.currentUser ?? null, piMode: "live" });
+      if (!req.currentUser) return res.json({ user: null, piMode: "live" });
+      const rep = await loadReputation();
+      const honest = honestUserStats(rep, req.currentUser.id);
+      res.json({ user: { ...req.currentUser, ...honest, level: honestSellerLevel(req.currentUser.level, honest) }, piMode: "live" });
     })
   );
   router.post(
@@ -1982,19 +2053,21 @@ function createApiRouter() {
         }
       }
       const sellerOnTimeMap = /* @__PURE__ */ new Map();
+      const rep = await loadReputation();
       const uniqueSellers = new Map(gigs2.map((g) => [g.seller.id, g.seller]));
       await Promise.all(
         Array.from(uniqueSellers.values()).map(async (s) => {
           const ord = await storage.listSellerDeliveredOrders(s.id);
-          sellerOnTimeMap.set(s.id, computeOnTimeScore(ord, s.completedOrders));
+          sellerOnTimeMap.set(s.id, computeOnTimeScore(ord, 0));
         })
       );
       const mapped = gigs2.map((g) => {
         const boost = boostByGig.get(g.id);
         return {
           ...g,
+          ...honestGigStats(rep, g.id),
           packages: normalizeGigPackages(g.packages),
-          seller: publicUser(g.seller, sellerOnTimeMap.get(g.seller.id)),
+          seller: publicUser(g.seller, sellerOnTimeMap.get(g.seller.id), rep),
           isSponsored: Boolean(boost),
           sponsoredPlacement: boost?.placement ?? null,
           boostId: boost?.id ?? null,
@@ -2010,15 +2083,17 @@ function createApiRouter() {
   router.get(
     "/gigs/:id",
     h(async (req, res) => {
+      const rep = await loadReputation();
       const gig = await storage.getGig(String(req.params.id));
       if (!gig) return res.status(404).json({ error: "Gig not found." });
       const reviews2 = await storage.listReviewsForGig(gig.id);
       const sellerOrders = await storage.listSellerDeliveredOrders(gig.seller.id);
-      const onTime = computeOnTimeScore(sellerOrders, gig.seller.completedOrders);
+      const onTime = computeOnTimeScore(sellerOrders, 0);
       res.json({
         ...gig,
+        ...honestGigStats(rep, gig.id),
         packages: normalizeGigPackages(gig.packages),
-        seller: publicUser(gig.seller, onTime),
+        seller: publicUser(gig.seller, onTime, rep),
         reviews: reviews2
       });
     })
@@ -2046,16 +2121,18 @@ function createApiRouter() {
     "/me/gigs",
     requireAuth,
     h(async (req, res) => {
+      const rep = await loadReputation();
       const gigs2 = await storage.listGigs({ sellerId: req.currentUser.id, activeOnly: false });
-      res.json(gigs2.map((g) => ({ ...g, packages: normalizeGigPackages(g.packages), seller: publicUser(g.seller) })));
+      res.json(gigs2.map((g) => ({ ...g, ...honestGigStats(rep, g.id), packages: normalizeGigPackages(g.packages), seller: publicUser(g.seller, void 0, rep) })));
     })
   );
   router.get(
     "/me/saved",
     requireAuth,
     h(async (req, res) => {
+      const rep = await loadReputation();
       const gigs2 = await storage.listSavedGigs(req.currentUser.id);
-      res.json(gigs2.map((g) => ({ ...g, seller: publicUser(g.seller) })));
+      res.json(gigs2.map((g) => ({ ...g, ...honestGigStats(rep, g.id), seller: publicUser(g.seller, void 0, rep) })));
     })
   );
   router.get(
@@ -2087,6 +2164,7 @@ function createApiRouter() {
     })
   );
   const handlePublicProfile = h(async (req, res) => {
+    const rep = await loadReputation();
     const user = await storage.getUser(String(req.params.id));
     if (!user) return res.status(404).json({ error: "User not found." });
     const [userGigs, reviews2, sellerOrders] = await Promise.all([
@@ -2094,13 +2172,14 @@ function createApiRouter() {
       storage.listReviewsForUser(user.id),
       storage.listSellerDeliveredOrders(user.id)
     ]);
-    const onTime = computeOnTimeScore(sellerOrders, user.completedOrders);
+    const onTime = computeOnTimeScore(sellerOrders, 0);
     res.json({
-      user: publicUser(user, onTime),
+      user: publicUser(user, onTime, rep),
       gigs: userGigs.map((g) => ({
         ...g,
+        ...honestGigStats(rep, g.id),
         packages: normalizeGigPackages(g.packages),
-        seller: publicUser(g.seller, onTime)
+        seller: publicUser(g.seller, onTime, rep)
       })),
       reviews: reviews2
     });
@@ -2640,6 +2719,7 @@ function createApiRouter() {
     requireAuth,
     h(async (req, res) => {
       const list = await storage.listInquiriesForUser(req.currentUser.id);
+      const rep = await loadReputation();
       const enriched = await Promise.all(
         list.map(async (inq) => {
           const [buyer, seller, gig, msgs] = await Promise.all([
@@ -2650,8 +2730,8 @@ function createApiRouter() {
           ]);
           return {
             ...inq,
-            buyer: buyer ? publicUser(buyer) : void 0,
-            seller: seller ? publicUser(seller) : void 0,
+            buyer: buyer ? publicUser(buyer, void 0, rep) : void 0,
+            seller: seller ? publicUser(seller, void 0, rep) : void 0,
             gig: gig ? { id: gig.id, title: gig.title, image: gig.image } : void 0,
             lastMessage: msgs[msgs.length - 1] ?? null,
             messageCount: msgs.length
@@ -2967,6 +3047,7 @@ function createApiRouter() {
     "/briefs",
     h(async (_req, res) => {
       const briefs = await storage.listJobBriefs();
+      const rep = await loadReputation();
       const enriched = await Promise.all(
         briefs.map(async (b) => {
           const [buyer, proposals] = await Promise.all([
@@ -2975,7 +3056,7 @@ function createApiRouter() {
           ]);
           return {
             ...b,
-            buyer: buyer ? publicUser(buyer) : void 0,
+            buyer: buyer ? publicUser(buyer, void 0, rep) : void 0,
             proposalCount: proposals.length
           };
         })
@@ -3011,17 +3092,19 @@ function createApiRouter() {
     h(async (req, res) => {
       const brief = await storage.getJobBrief(String(req.params.id));
       if (!brief) return res.status(404).json({ error: "Job brief not found." });
+      const rep = await loadReputation();
       const [buyer, proposals] = await Promise.all([
         storage.getUser(brief.buyerId),
         storage.listBriefProposals(brief.id)
       ]);
       const enrichedProposals = await Promise.all(
         proposals.map(async (p) => {
+          const rep2 = await loadReputation();
           const fl = await storage.getUser(p.freelancerId);
-          return { ...p, freelancer: fl ? publicUser(fl) : void 0 };
+          return { ...p, freelancer: fl ? publicUser(fl, void 0, rep2) : void 0 };
         })
       );
-      res.json({ brief: { ...brief, buyer: buyer ? publicUser(buyer) : void 0 }, proposals: enrichedProposals });
+      res.json({ brief: { ...brief, buyer: buyer ? publicUser(buyer, void 0, rep) : void 0 }, proposals: enrichedProposals });
     })
   );
   router.post(

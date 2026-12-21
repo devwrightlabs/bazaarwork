@@ -389,3 +389,14 @@ img {
     gap: 12px;
   }
 }
+
+/* Mobile gig detail: package tier selector + itemized price summary appear right under the title,
+   above description, seller card, and reviews. */
+@media (max-width: 960px) {
+  .layout-gig {
+    display: flex;
+    flex-direction: column;
+    gap: 24px;
+  }
+  .layout-gig > .gig-order-col { order: -1; }
+}

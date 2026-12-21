@@ -142,8 +142,14 @@ export default function GigCard({ gig, isSaved = false, onToggleSave }: Props) {
         {/* Rating */}
         <div style={{ padding: '0 14px', display: 'flex', alignItems: 'center', gap: 4 }}>
           <Star size={13} fill="var(--accent)" color="var(--accent)" />
-          <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--accent)' }}>{gig.rating.toFixed(1)}</span>
-          <span style={{ fontSize: 13, color: 'var(--text-muted)' }}>({gig.reviewCount})</span>
+          {gig.reviewCount > 0 ? (
+            <>
+              <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--accent)' }}>{gig.rating.toFixed(1)}</span>
+              <span style={{ fontSize: 13, color: 'var(--text-muted)' }}>({gig.reviewCount})</span>
+            </>
+          ) : (
+            <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)' }}>New</span>
+          )}
         </div>
 
         {/* Price & delivery */}

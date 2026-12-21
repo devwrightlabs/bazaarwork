@@ -223,6 +223,15 @@ export const storage = {
     })
   },
 
+  /** Raw rows used to compute honest on-platform reputation stats. */
+  async reputationRows() {
+    const [reviewRows, completed] = await Promise.all([
+      db.select({ gigId: reviews.gigId, targetId: reviews.targetId, role: reviews.role, rating: reviews.rating }).from(reviews),
+      db.select({ sellerId: orders.sellerId }).from(orders).where(eq(orders.status, 'completed')),
+    ])
+    return { reviewRows, completed }
+  },
+
   async listReviewsForUser(targetId: string) {
     return db
       .select({
