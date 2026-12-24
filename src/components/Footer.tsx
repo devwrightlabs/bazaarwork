@@ -1,5 +1,5 @@
 import { Link, useLocation } from 'react-router-dom'
-import { Github, Twitter, MessageCircle } from 'lucide-react'
+import { Github, Mail, MessageCircle } from 'lucide-react'
 import BrandMark from './BrandMark'
 
 export default function Footer() {
@@ -27,7 +27,7 @@ export default function Footer() {
             </p>
             <div style={{ display: 'flex', gap: 8, marginTop: 20, flexWrap: 'wrap' }}>
               {[
-                { Icon: Twitter, label: 'X (Twitter)', aria: 'BazaarWork on X (Twitter)', href: 'https://x.com/PiCoreTeam' },
+                { Icon: Mail, label: 'Support Email', aria: 'Email DevWright Labs support', href: 'mailto:devwrightlabs@gmail.com' },
                 { Icon: Github, label: 'GitHub', aria: 'Pi Network platform docs on GitHub', href: 'https://github.com/pi-apps/pi-platform-docs' },
                 { Icon: MessageCircle, label: 'Pi Community', aria: 'Pi Network community and Pi Browser', href: 'https://minepi.com/pi-browser' },
               ].map(({ Icon, label, aria, href }) => (
