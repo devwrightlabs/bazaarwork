@@ -192,7 +192,7 @@ export default function GigDetail() {
         <ChevronRight size={12} />
         <Link to="/browse" style={{ color: 'var(--text-muted)' }}>Browse</Link>
         <ChevronRight size={12} />
-        <span style={{ color: 'var(--text-primary)' }}>{gig.title.slice(0, 40)}{gig.title.length > 40 ? '...' : ''}</span>
+        <span className="gig-breadcrumb-title" style={{ color: 'var(--text-primary)', minWidth: 0, overflowWrap: 'anywhere' }}>{gig.title}</span>
       </div>
 
       <h1 style={{ fontSize: 26, lineHeight: 1.3, marginBottom: 16 }}>{gig.title}</h1>
@@ -313,7 +313,7 @@ export default function GigDetail() {
                       <span style={{ fontSize: 12, fontWeight: 700, textTransform: 'uppercase', color: active ? 'var(--primary-light)' : 'var(--text-muted)' }}>
                         {tier}
                       </span>
-                      <span style={{ fontSize: 18, fontWeight: 800, color: 'var(--accent)' }}>{p.price} π</span>
+                      <span style={{ fontSize: 18, fontWeight: 800, color: 'var(--accent)' }}>{p.price} Pi</span>
                     </div>
                     <div style={{ fontSize: 14, fontWeight: 600 }}>{p.name}</div>
                     <div style={{ fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.5 }}>{p.description}</div>
@@ -425,7 +425,7 @@ export default function GigDetail() {
                 <h3 style={{ fontSize: 17 }}>{pkg.name}</h3>
                 <div style={{ textAlign: 'right' }}>
                   <span style={{ fontSize: 22, fontWeight: 700, color: 'var(--primary-light)' }}>
-                    <span className="pi-symbol">π</span> {feeBreakdown.subtotalPi}
+                    {feeBreakdown.subtotalPi} Pi
                   </span>
                   {isUsdPegged && pkg.priceUsd && (
                     <div style={{ fontSize: 11, color: 'var(--accent)', marginTop: 2 }}>
@@ -459,27 +459,27 @@ export default function GigDetail() {
               {isOwnGig ? (
                 <p style={{ textAlign: 'center', fontSize: 13, color: 'var(--text-muted)', padding: '12px' }}>This is your gig</p>
               ) : (
-                <button className="btn btn-primary" style={{ width: '100%', justifyContent: 'center', padding: '14px', fontSize: 15 }} onClick={startOrder}>
-                  <span className="pi-symbol">π</span> Order Now — {feeBreakdown.totalPi} Pi (incl. 5% fee)
+                <button className="btn btn-primary desktop-inline-order-cta" style={{ width: '100%', justifyContent: 'center', padding: '14px', fontSize: 15 }} onClick={startOrder}>
+                  Order Now — {feeBreakdown.totalPi} Pi (incl. 5% fee)
                 </button>
               )}
 
               <div style={{ marginTop: 14, padding: '10px 12px', borderRadius: 'var(--radius-sm)', background: 'var(--bg-surface)', border: '1px solid var(--border)', fontSize: 12, display: 'grid', gap: 4 }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', color: 'var(--text-secondary)' }}>
-                  <span>Gig Subtotal</span><span>{feeBreakdown.subtotalPi} π</span>
+                  <span>Gig Subtotal</span><span>{feeBreakdown.subtotalPi} Pi</span>
                 </div>
                 <div style={{ display: 'flex', justifyContent: 'space-between', color: 'var(--text-secondary)' }}>
-                  <span>Platform Service Fee (5%{feeBreakdown.feeFloorApplied ? ` · min ${feeBreakdown.minFeePi} π floor applied` : ''})</span><span>+{feeBreakdown.feePi} π</span>
+                  <span>Platform Service Fee (5%{feeBreakdown.feeFloorApplied ? ` · min ${feeBreakdown.minFeePi} Pi floor applied` : ''})</span><span>+{feeBreakdown.feePi} Pi</span>
                 </div>
                 <div style={{ display: 'flex', justifyContent: 'space-between', color: 'var(--success)' }}>
-                  <span>Freelancer Receives (0% commission)</span><span>{feeBreakdown.freelancerPayoutPi} π</span>
+                  <span>Freelancer Receives (0% commission)</span><span>{feeBreakdown.freelancerPayoutPi} Pi</span>
                 </div>
                 <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 700, borderTop: '1px solid var(--border)', paddingTop: 4, marginTop: 2 }}>
-                  <span>Total Due</span><span style={{ color: 'var(--accent)' }}>{feeBreakdown.totalPi} π</span>
+                  <span>Total Due</span><span style={{ color: 'var(--accent)' }}>{feeBreakdown.totalPi} Pi</span>
                 </div>
               </div>
               <p style={{ fontSize: 12, color: 'var(--text-secondary)', textAlign: 'center', lineHeight: 1.5, marginTop: 12 }}>
-                You're sending <strong>{feeBreakdown.totalPi} π</strong> to <strong>@{gig.seller.username}</strong> via BazaarWork escrow. You'll confirm it in your Pi Wallet.
+                You're sending <strong>{feeBreakdown.totalPi} Pi</strong> to <strong>@{gig.seller.username}</strong> via BazaarWork escrow. You'll confirm it in your Pi Wallet.
               </p>
               {gig.pricingMode === 'usd_pegged' && (
                 <div style={{ marginTop: 10, padding: '8px 10px', borderRadius: 8, background: 'rgba(16, 185, 129, 0.08)', border: '1px solid rgba(16, 185, 129, 0.2)', fontSize: 12, color: 'var(--success)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
@@ -520,7 +520,7 @@ export default function GigDetail() {
                     }
                   }}
                 >
-                  {retainerLoading ? 'Starting Monthly Retainer…' : `Start Monthly Retainer (${feeBreakdown.totalPi} π/mo)`}
+                  {retainerLoading ? 'Starting Monthly Retainer…' : `Start Monthly Retainer (${feeBreakdown.totalPi} Pi/mo)`}
                 </button>
               )}
               {!isOwnGig && (
@@ -552,7 +552,7 @@ export default function GigDetail() {
               <button onClick={() => setShowOrder(false)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-muted)' }}><X size={20} /></button>
             </div>
             <p style={{ color: 'var(--text-secondary)', fontSize: 13, marginBottom: 20 }}>
-              {pkg.name} · <span className="pi-symbol">π</span> {pkg.price} · {pkg.deliveryDays} day delivery
+              {pkg.name} · {pkg.price} Pi · {pkg.deliveryDays} day delivery
             </p>
 
             {error && <p style={{ color: 'var(--error)', fontSize: 13, marginBottom: 14 }}>{error}</p>}
@@ -614,10 +614,10 @@ export default function GigDetail() {
         <div className="mobile-thumb-cta">
           <div style={{ minWidth: 0 }}>
             <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>Total incl. 5% fee</div>
-            <div style={{ fontSize: 18, fontWeight: 800, color: 'var(--accent)' }}>{feeBreakdown.totalPi} π</div>
+            <div style={{ fontSize: 18, fontWeight: 800, color: 'var(--accent)' }}>{feeBreakdown.totalPi} Pi</div>
           </div>
           <button type="button" className="btn btn-primary" style={{ padding: '12px 20px', fontSize: 14, fontWeight: 700, flexShrink: 0 }} onClick={startOrder}>
-            Order for {feeBreakdown.totalPi} π
+            Order for {feeBreakdown.totalPi} Pi
           </button>
         </div>
       )}

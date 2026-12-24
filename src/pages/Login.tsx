@@ -86,8 +86,7 @@ export default function Login() {
           onClick={handleSignIn}
           disabled={busy}
         >
-          <span className="pi-symbol" style={{ fontSize: 18 }}>π</span>{' '}
-          {busy ? 'Connecting to Pi Browser…' : 'Sign in with Pi'}
+                    {busy ? 'Connecting to Pi Browser…' : 'Sign in with Pi'}
         </button>
 
         {busy && status && (

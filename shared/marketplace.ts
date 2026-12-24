@@ -134,7 +134,7 @@ export function injectGigMetaTags(
   gig: { id: string; title: string; description: string; image: string; pricePi: number; sellerName: string },
   origin: string,
 ): string {
-  const safeTitle = escapeHtmlAttr(`${gig.title} — ${gig.pricePi} π on BazaarWork`)
+  const safeTitle = escapeHtmlAttr(`${gig.title} — ${gig.pricePi} Pi on BazaarWork`)
   const safeDesc = escapeHtmlAttr(
     `Hire ${gig.sellerName} on BazaarWork (Pi Network): ${gig.description.slice(0, 150)}`,
   )

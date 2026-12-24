@@ -207,7 +207,7 @@ export default function PostGig() {
                   className={pricingMode === m ? 'btn btn-primary' : 'btn btn-outline'}
                   style={{ padding: '6px 12px', fontSize: 12 }}
                 >
-                  {m === 'pi_fixed' ? 'Fixed Pi (π)' : 'USD-Pegged (Live Pi Lock)'}
+                  {m === 'pi_fixed' ? 'Fixed Pi' : 'USD-Pegged (Live Pi Lock)'}
                 </button>
               ))}
             </div>
@@ -230,7 +230,7 @@ export default function PostGig() {
               </div>
               <div className="grid-price-3">
                 <div>
-                  <label style={labelStyle}>Price (π) <span style={{ color: 'var(--error)' }}>*</span></label>
+                  <label style={labelStyle}>Price (Pi) <span style={{ color: 'var(--error)' }}>*</span></label>
                   <input type="number" min="1" value={packages[activeTier].price} onChange={(e) => updatePkg(activeTier, { price: e.target.value })} placeholder="50" style={inputStyle} />
                 </div>
                 <div>
@@ -283,7 +283,7 @@ export default function PostGig() {
                 <div key={t} style={{ background: 'var(--bg-surface)', border: '1px solid var(--border)', borderRadius: 'var(--radius-sm)', padding: 16 }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 6 }}>
                     <span style={{ fontWeight: 600, fontSize: 14 }}>{packages[t].name}</span>
-                    <span style={{ color: 'var(--primary-light)', fontWeight: 700 }}><span className="pi-symbol">π</span> {packages[t].price}</span>
+                    <span style={{ color: 'var(--primary-light)', fontWeight: 700 }}>{packages[t].price} Pi</span>
                   </div>
                   <p style={{ fontSize: 12, color: 'var(--text-muted)' }}>{packages[t].deliveryDays} day delivery · {packages[t].revisions || 0} revisions</p>
                 </div>

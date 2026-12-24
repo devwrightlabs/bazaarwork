@@ -318,7 +318,7 @@ export default function OrderDetail() {
               <h2 style={{ fontSize: 17 }}>Milestone Pi Escrow Tracker</h2>
             </div>
             <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--success)' }}>
-              {releasedPi} / {order.amountPi} π released
+              {releasedPi} / {order.amountPi} Pi released
             </span>
           </div>
           {/* Progress bar */}
@@ -342,7 +342,7 @@ export default function OrderDetail() {
                     <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 4 }}>Due in {m.dueDays} day{m.dueDays !== 1 ? 's' : ''}</div>
                   </div>
                   <div style={{ textAlign: 'right' }}>
-                    <div style={{ fontSize: 16, fontWeight: 700, color: 'var(--accent)' }}>{m.amountPi} π</div>
+                    <div style={{ fontSize: 16, fontWeight: 700, color: 'var(--accent)' }}>{m.amountPi} Pi</div>
                     <span className="badge" style={{ fontSize: 11, textTransform: 'capitalize', background: m.status === 'released' ? 'rgba(34,197,94,0.16)' : 'rgba(124,58,237,0.18)', color: m.status === 'released' ? 'var(--success)' : 'var(--primary-light)' }}>
                       {m.status}
                     </span>
@@ -370,7 +370,7 @@ export default function OrderDetail() {
                 {isBuyer && m.status === 'submitted' && (
                   <div style={{ marginTop: 10 }}>
                     <button className="btn btn-accent" style={{ padding: '8px 16px', fontSize: 13 }} onClick={() => handleApproveMilestone(m.id)} disabled={busy}>
-                      <CheckCircle size={14} /> Approve &amp; Release {m.amountPi} π
+                      <CheckCircle size={14} /> Approve &amp; Release {m.amountPi} Pi
                     </button>
                   </div>
                 )}
@@ -474,23 +474,23 @@ export default function OrderDetail() {
             <div style={{ display: 'grid', gap: 6, marginBottom: 12, fontSize: 13 }}>
               <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                 <span style={{ color: 'var(--text-muted)' }}>Gig Subtotal</span>
-                <span>{order.subtotalPi ?? order.amountPi} π</span>
+                <span>{order.subtotalPi ?? order.amountPi} Pi</span>
               </div>
               <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                 <span style={{ color: 'var(--text-muted)' }}>Platform Service Fee ({((order.feeBps ?? 500) / 100).toFixed(1)}%)</span>
-                <span>+{order.platformFeePi ?? 0} π</span>
+                <span>+{order.platformFeePi ?? 0} Pi</span>
               </div>
               <div style={{ display: 'flex', justifyContent: 'space-between', color: 'var(--success)' }}>
                 <span>Freelancer Payout (0% fee)</span>
-                <span>{order.subtotalPi ?? order.amountPi} π</span>
+                <span>{order.subtotalPi ?? order.amountPi} Pi</span>
               </div>
               <div style={{ display: 'flex', justifyContent: 'space-between', paddingTop: 6, borderTop: '1px solid var(--border)', fontWeight: 700 }}>
                 <span>Total Escrow Due{Boolean(order.lockedPiUsdRate) ? ' · PiPeg USD-Locked Settlement' : ''}</span>
-                <span style={{ fontSize: 17, color: 'var(--primary-light)' }}><span className="pi-symbol">π</span> {order.totalPi ?? order.amountPi}</span>
+                <span style={{ fontSize: 17, color: 'var(--primary-light)' }}>{order.totalPi ?? order.amountPi} Pi</span>
               </div>
               {order.subtotalUsd && order.lockedPiUsdRate && (
                 <div style={{ fontSize: 11, color: 'var(--accent)', marginTop: 2 }}>
-                  USD-Pegged: ${order.subtotalUsd.toFixed(2)} USD locked at ${order.lockedPiUsdRate.toFixed(4)}/π
+                  USD-Pegged: ${order.subtotalUsd.toFixed(2)} USD locked at ${order.lockedPiUsdRate.toFixed(4)}/Pi
                 </div>
               )}
             </div>
@@ -520,7 +520,7 @@ export default function OrderDetail() {
           {isBuyer && order.status === 'created' && (
             <ActionCard title="Confirm & Pay in Pi" desc={`You're sending ${order.totalPi ?? order.amountPi} Pi to @${order.seller?.username ?? 'freelancer'} via BazaarWork escrow. You'll confirm it in your Pi Wallet.`}>
               <button className="btn btn-primary" style={{ width: '100%', justifyContent: 'center', padding: '13px', fontSize: 15, fontWeight: 700 }} onClick={handleFund} disabled={busy}>
-                <span className="pi-symbol">π</span> {busy ? 'Opening Pi Wallet...' : `Pay ${order.totalPi ?? order.amountPi} Pi`}
+                {busy ? 'Opening Pi Wallet...' : `Pay ${order.totalPi ?? order.amountPi} Pi`}
               </button>
               <button
                 type="button"

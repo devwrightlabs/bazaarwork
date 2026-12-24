@@ -364,6 +364,11 @@ img {
   display: none;
 }
 
+/* Inline desktop order CTA: visible on desktop, hidden on mobile where the sticky thumb-zone CTA is shown. */
+.desktop-inline-order-cta {
+  display: flex;
+}
+
 @media (max-width: 640px) {
   .container {
     max-width: 430px;
@@ -387,6 +392,9 @@ img {
     align-items: center;
     justify-content: space-between;
     gap: 12px;
+  }
+  .desktop-inline-order-cta {
+    display: none !important;
   }
 }
 

@@ -2012,7 +2012,7 @@ function escapeHtmlAttr(val) {
   return val.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
 function injectGigMetaTags(html, gig, origin) {
-  const safeTitle = escapeHtmlAttr(`${gig.title} \u2014 ${gig.pricePi} \u03C0 on BazaarWork`);
+  const safeTitle = escapeHtmlAttr(`${gig.title} \u2014 ${gig.pricePi} Pi on BazaarWork`);
   const safeDesc = escapeHtmlAttr(
     `Hire ${gig.sellerName} on BazaarWork (Pi Network): ${gig.description.slice(0, 150)}`
   );

@@ -177,7 +177,7 @@ export default function Browse() {
               <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 6 }}>
                 <span style={{ fontSize: 13, color: 'var(--text-muted)' }}>Min</span>
                 <span style={{ fontSize: 13, fontWeight: 600, color: '#F0C040' }}>
-                  <span className="pi-symbol">π</span> {minBudget}
+                  {minBudget} Pi
                 </span>
               </div>
               <input
@@ -192,7 +192,7 @@ export default function Browse() {
               <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 6 }}>
                 <span style={{ fontSize: 13, color: 'var(--text-muted)' }}>Max</span>
                 <span style={{ fontSize: 13, fontWeight: 600, color: '#F0C040' }}>
-                  <span className="pi-symbol">π</span> {maxBudget === 500 ? '∞' : maxBudget}
+                  {maxBudget === 500 ? '∞' : maxBudget} Pi
                 </span>
               </div>
               <input

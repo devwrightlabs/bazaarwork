@@ -171,7 +171,7 @@ export default function GigCard({ gig, isSaved = false, onToggleSave }: Props) {
             <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>From </span>
             <span style={{ fontSize: 16, fontWeight: 700, color: 'var(--primary-light)' }}>
               {fromPriceUsd ? <span style={{ fontSize: 12, color: 'var(--text-secondary)', marginRight: 5 }}>${fromPriceUsd.toFixed(0)} ·</span> : null}
-              <span className="pi-symbol">π</span> {fromPrice}
+              {fromPrice} Pi
             </span>
           </div>
         </div>

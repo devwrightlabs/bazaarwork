@@ -219,7 +219,7 @@ export default function Dashboard() {
       {/* Stats */}
       <div className="grid-stats-4" style={{ marginBottom: 32 }}>
         {[
-          { label: 'Total Earned', value: `π ${totalEarned}`, icon: <TrendingUp size={20} color="var(--success)" /> },
+          { label: 'Total Earned', value: `${totalEarned} Pi`, icon: <TrendingUp size={20} color="var(--success)" /> },
           { label: 'Active Orders', value: activeOrders, icon: <ShoppingBag size={20} color="var(--primary-light)" /> },
           { label: 'Seller Rating', value: user ? (user.sellerReviewCount > 0 ? `${user.sellerRating.toFixed(1)} ★` : 'New') : '—', icon: <Star size={20} color="var(--accent)" fill="var(--accent)" /> },
           { label: 'Reviews', value: user?.sellerReviewCount ?? 0, icon: <MessageSquare size={20} color="var(--warning)" /> },
@@ -302,7 +302,7 @@ export default function Dashboard() {
                             {gig.reviewCount > 0 && <span style={{ color: 'var(--text-muted)' }}>({gig.reviewCount})</span>}
                           </div>
                           <span style={{ fontSize: 15, fontWeight: 700, color: 'var(--primary-light)' }}>
-                            <span className="pi-symbol">π</span> {gig.packages.basic.price}
+                            {gig.packages.basic.price} Pi
                           </span>
                         </div>
                         <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
@@ -449,7 +449,7 @@ export default function Dashboard() {
                         <span className="badge badge-primary" style={{ textTransform: 'capitalize' }}>{r.status}</span>
                       </div>
                       <p style={{ fontSize: 13, color: 'var(--text-secondary)' }}>
-                        {r.monthlySubtotalPi} π/mo + {r.platformFeePi} π buyer fee = <strong>{r.totalMonthlyPi} π</strong> · Cycle #{r.cyclesCompleted} · Next billing {formatDate(r.nextBillingAt)}
+                        {r.monthlySubtotalPi} Pi/mo + {r.platformFeePi} Pi buyer fee = <strong>{r.totalMonthlyPi} Pi</strong> · Cycle #{r.cyclesCompleted} · Next billing {formatDate(r.nextBillingAt)}
                       </p>
                     </div>
                     <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
@@ -518,7 +518,7 @@ export default function Dashboard() {
               <div style={{ background: 'var(--bg-card)', border: '1px solid rgba(155,89,182,0.35)', borderRadius: 'var(--radius-md)', padding: 20 }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
                   <div>
-                    <h2 style={{ fontSize: 18, marginBottom: 4 }}>Verified Pioneer Pro (190 π / month)</h2>
+                    <h2 style={{ fontSize: 18, marginBottom: 4 }}>Verified Pioneer Pro (190 Pi / month)</h2>
                     <p style={{ fontSize: 13, color: 'var(--text-secondary)' }}>
                       0% freelancer commission always · Includes Verified Pro badge, priority search visibility, unlimited gigs, and 2 included Boost credits/month.
                     </p>
@@ -538,7 +538,7 @@ export default function Dashboard() {
                         api.platformRevenue().then(setRevenue).catch(() => {})
                       }}
                     >
-                      Upgrade to Pro — 190 π
+                      Upgrade to Pro — 190 Pi
                     </button>
                   )}
                 </div>
@@ -548,7 +548,7 @@ export default function Dashboard() {
               <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 'var(--radius-md)', padding: 20 }}>
                 <h3 style={{ fontSize: 16, marginBottom: 12 }}>Boost Your Gigs (7-Day Sponsored Placement)</h3>
                 {myGigs.length === 0 ? (
-                  <p style={{ fontSize: 13, color: 'var(--text-muted)' }}>Create an active gig first to purchase a 38 π Category Top Pin or 95 π Homepage Spotlight.</p>
+                  <p style={{ fontSize: 13, color: 'var(--text-muted)' }}>Create an active gig first to purchase a 38 Pi Category Top Pin or 95 Pi Homepage Spotlight.</p>
                 ) : (
                   <div style={{ display: 'grid', gap: 10 }}>
                     {myGigs.map((g) => (
@@ -558,13 +558,13 @@ export default function Dashboard() {
                           <button type="button" className="btn btn-outline" style={{ fontSize: 12, padding: '6px 10px' }} onClick={async () => {
                             const r = await api.boostGig({ gigId: g.id, placement: 'category_pin' })
                             setMyBoosts((prev) => [r.boost, ...prev])
-                            setPromoMsg(`Boosted "${g.title}" with 7-day Category Top Pin (38 π)!`); setToast('Boost activated')
-                          }}>Category Pin (38 π)</button>
+                            setPromoMsg(`Boosted "${g.title}" with 7-day Category Top Pin (38 Pi)!`); setToast('Boost activated')
+                          }}>Category Pin (38 Pi)</button>
                           <button type="button" className="btn btn-primary" style={{ fontSize: 12, padding: '6px 10px' }} onClick={async () => {
                             const r = await api.boostGig({ gigId: g.id, placement: 'homepage_spotlight' })
                             setMyBoosts((prev) => [r.boost, ...prev])
-                            setPromoMsg(`Boosted "${g.title}" with 7-day Homepage Spotlight (95 π)!`); setToast('Boost activated')
-                          }}>Homepage Spotlight (95 π)</button>
+                            setPromoMsg(`Boosted "${g.title}" with 7-day Homepage Spotlight (95 Pi)!`); setToast('Boost activated')
+                          }}>Homepage Spotlight (95 Pi)</button>
                         </div>
                       </div>
                     ))}
@@ -576,7 +576,7 @@ export default function Dashboard() {
                     <div style={{ display: 'grid', gap: 8 }}>
                       {myBoosts.map((b) => (
                         <div key={b.id} style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13, padding: '8px 12px', borderRadius: 8, background: 'var(--bg-surface)' }}>
-                          <span>{b.placement.replace('_', ' ')} · {b.pricePi} π</span>
+                          <span>{b.placement.replace('_', ' ')} · {b.pricePi} Pi</span>
                           <span style={{ color: 'var(--text-secondary)' }}>{b.impressions} impressions · {b.clicks} clicks</span>
                         </div>
                       ))}
@@ -595,7 +595,7 @@ export default function Dashboard() {
                   <input className="input" placeholder="Brief title (e.g. Build Pi Wallet Dashboard)" value={briefTitle} onChange={(e) => setBriefTitle(e.target.value)} />
                   <textarea className="input" rows={3} placeholder="Describe scope, deliverables, and timeline..." value={briefDesc} onChange={(e) => setBriefDesc(e.target.value)} />
                   <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
-                    <input className="input" type="number" style={{ maxWidth: 160 }} value={briefBudgetPi} onChange={(e) => setBriefBudgetPi(e.target.value)} placeholder="Budget (π)" />
+                    <input className="input" type="number" style={{ maxWidth: 160 }} value={briefBudgetPi} onChange={(e) => setBriefBudgetPi(e.target.value)} placeholder="Budget (Pi)" />
                     <button type="button" className="btn btn-primary" disabled={briefTitle.trim().length < 5 || briefDesc.trim().length < 10} onClick={async () => {
                       const res = await api.createBrief({ title: briefTitle.trim(), description: briefDesc.trim(), category: 'development', budgetPi: Number(briefBudgetPi) || 50 })
                       setBriefs((prev) => [res.brief, ...prev])
@@ -611,10 +611,10 @@ export default function Dashboard() {
                   <div key={b.id} style={{ background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 'var(--radius-md)', padding: 16 }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
                       <h3 style={{ fontSize: 16 }}>{b.title}</h3>
-                      <span style={{ fontWeight: 700, color: 'var(--accent)' }}>{b.budgetPi} π</span>
+                      <span style={{ fontWeight: 700, color: 'var(--accent)' }}>{b.budgetPi} Pi</span>
                     </div>
                     <p style={{ fontSize: 13, color: 'var(--text-secondary)', marginBottom: 8 }}>{b.description}</p>
-                    <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>{b.proposalCount ?? 0} {(b.proposalCount ?? 0) === 1 ? 'proposal' : 'proposals'} · Featured Bid Boost available (15 π)</span>
+                    <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>{b.proposalCount ?? 0} {(b.proposalCount ?? 0) === 1 ? 'proposal' : 'proposals'} · Featured Bid Boost available (15 Pi)</span>
                   </div>
                 ))}
               </div>
@@ -625,9 +625,9 @@ export default function Dashboard() {
             <div style={{ display: 'grid', gap: 20 }}>
               <div className="grid-stats-4">
                 {[
-                  { label: 'Collected Platform Revenue', value: `${revenue.totalPlatformRevenuePi} π` },
-                  { label: 'Pending Escrow Fees', value: `${revenue.pendingRevenuePi} π` },
-                  { label: 'Total GMV', value: `${revenue.totalGmvPi} π` },
+                  { label: 'Collected Platform Revenue', value: `${revenue.totalPlatformRevenuePi} Pi` },
+                  { label: 'Pending Escrow Fees', value: `${revenue.pendingRevenuePi} Pi` },
+                  { label: 'Total GMV', value: `${revenue.totalGmvPi} Pi` },
                   { label: 'Freelancer Commission', value: '0%' },
                 ].map((c) => (
                   <div key={c.label} style={{ background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 'var(--radius-md)', padding: 18 }}>
@@ -642,7 +642,7 @@ export default function Dashboard() {
                   {Object.entries(revenue.bySource).map(([src, s]) => (
                     <div key={src} style={{ padding: 12, borderRadius: 10, background: 'var(--bg-surface)', border: '1px solid var(--border)' }}>
                       <div style={{ fontSize: 12, color: 'var(--text-muted)', textTransform: 'capitalize' }}>{src.replace(/_/g, ' ')}</div>
-                      <div style={{ fontSize: 18, fontWeight: 700, color: 'var(--primary-light)', marginTop: 4 }}>{s.revenuePi} π</div>
+                      <div style={{ fontSize: 18, fontWeight: 700, color: 'var(--primary-light)', marginTop: 4 }}>{s.revenuePi} Pi</div>
                       <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>{s.count} collected tx</div>
                     </div>
                   ))}
@@ -839,7 +839,7 @@ function OrderTable({ title, orders, counterpartyLabel, counterpartyKey, emptyTe
                       </span>
                     </td>
                     <td style={{ padding: '14px 16px', fontSize: 14, fontWeight: 600, color: 'var(--primary-light)' }}>
-                      <span className="pi-symbol">π</span> {order.amountPi}
+                      {order.amountPi} Pi
                     </td>
                     <td style={{ padding: '14px 16px', fontSize: 13, color: 'var(--text-muted)' }}>{formatDate(order.createdAt)}</td>
                     <td style={{ padding: '14px 16px' }}>

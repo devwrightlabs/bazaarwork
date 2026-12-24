@@ -14,13 +14,13 @@ export default function ShareGigModal({ gig, onClose }: Props) {
   const sellerName = gig.seller?.displayName ?? 'Pi Freelancer'
   const onTime = gig.seller?.onTimeDeliveryScore ?? 98
 
-  const xText = `Hire ${sellerName} on BazaarWork: "${gig.title}" starting at ${basicPrice} π with milestone Pi escrow! 🚀 #PiNetwork #BazaarWork`
+  const xText = `Hire ${sellerName} on BazaarWork: "${gig.title}" starting at ${basicPrice} Pi with milestone Pi escrow! 🚀 #PiNetwork #BazaarWork`
   const xIntentUrl = `https://twitter.com/intent/tweet?text=${encodeURIComponent(xText)}&url=${encodeURIComponent(shareUrl)}`
 
   const firesidePost = [
     `🔥 ${gig.title}`,
     `👤 ${sellerName}${gig.seller?.foundingFreelancer ? ' • Founding Freelancer' : ''} (${onTime}% On-Time)`,
-    `π Starting at ${basicPrice} Pi — Protected by BazaarWork Escrow`,
+    `Starting at ${basicPrice} Pi — Protected by BazaarWork Escrow`,
     `👉 ${shareUrl}`,
     `#PiNetwork #BazaarWork #PiFreelancers`,
   ].join('\n')
@@ -119,7 +119,7 @@ export default function ShareGigModal({ gig, onClose }: Props) {
             </div>
             <div style={{ textAlign: 'right' }}>
               <div style={{ fontSize: 10, color: 'var(--text-muted)', textTransform: 'uppercase' }}>From</div>
-              <div style={{ fontSize: 18, fontWeight: 800, color: 'var(--accent)' }}>{basicPrice} π</div>
+              <div style={{ fontSize: 18, fontWeight: 800, color: 'var(--accent)' }}>{basicPrice} Pi</div>
             </div>
           </div>
         </div>

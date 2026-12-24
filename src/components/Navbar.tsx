@@ -7,8 +7,8 @@ import BrandMark from './BrandMark'
 /** Masks a Pi UID like a credit card: first 4 + ••••• + last 4. */
 function maskPiUid(piUid: string): string {
   const clean = piUid.startsWith('mock_') ? piUid.slice(5) : piUid
-  if (clean.length <= 8) return `π${clean}`
-  return `π${clean.slice(0, 4)}•••••${clean.slice(-4)}`
+  if (clean.length <= 8) return clean
+  return `${clean.slice(0, 4)}•••••${clean.slice(-4)}`
 }
 
 export default function Navbar() {
@@ -196,7 +196,7 @@ export default function Navbar() {
                         fontFamily: 'Georgia, serif',
                         fontStyle: 'italic',
                         color: 'white',
-                      }}>π</div>
+                      }}><User size={15} /></div>
                     </div>
                   </div>
 
@@ -255,7 +255,7 @@ export default function Navbar() {
             </div>
           ) : (
             <Link to="/login" className="btn btn-primary" style={{ fontSize: 14 }}>
-              <span className="pi-symbol">π</span> Sign In
+              Sign In
             </Link>
           )}
         </div>
@@ -336,7 +336,7 @@ export default function Navbar() {
             </>
           ) : (
             <Link to="/login" className="btn btn-primary" style={{ justifyContent: 'center', fontSize: 14 }} onClick={() => setMenuOpen(false)}>
-              <span className="pi-symbol">π</span> Sign In with Pi
+              Sign In with Pi
             </Link>
           )}
         </div>

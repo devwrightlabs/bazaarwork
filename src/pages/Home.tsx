@@ -242,7 +242,7 @@ export default function Home() {
 
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 24 }}>
             {[
-              { step: '01', title: 'Sign in with Pi', desc: 'Use your Pi identity to access the marketplace as both a buyer and a seller.', icon: <span className="pi-symbol" style={{ fontSize: 28, color: 'var(--primary-light)' }}>π</span> },
+              { step: '01', title: 'Sign in with Pi', desc: 'Use your Pi identity to access the marketplace as both a buyer and a seller.', icon: <BrandMark size={28} /> },
               { step: '02', title: 'Find & Hire', desc: 'Browse vetted gigs, message sellers, and place your order with escrow protection.', icon: <Globe size={28} color="var(--primary-light)" /> },
               { step: '03', title: 'Pay in Pi', desc: 'Funds held in escrow, released on delivery approval. Safe for both sides.', icon: <Shield size={28} color="var(--primary-light)" /> },
             ].map((step) => (
