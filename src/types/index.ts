@@ -393,3 +393,25 @@ export interface PiPegQuote {
   expiresAt: string
   signature: string
 }
+
+export interface SupportItem {
+  id: string
+  kind: 'bug' | 'feature' | 'ticket'
+  visibility: 'public' | 'private'
+  title: string
+  description: string
+  category: string
+  status: 'open' | 'triaged' | 'in_progress' | 'resolved' | 'closed'
+  authorId: string | null
+  authorUsername: string
+  contactEmail: string | null
+  upvoteCount: number
+  adminNote: string | null
+  createdAt: string
+  updatedAt: string
+}
+
+export interface BillingStatus {
+  paidUpgradesAvailable: boolean
+  mode: 'live' | 'simulated' | 'unconfigured'
+}

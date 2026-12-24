@@ -51,6 +51,11 @@ __export(schema_exports, {
   reviews: () => reviews,
   savedGigs: () => savedGigs,
   savedGigsRelations: () => savedGigsRelations,
+  supportItems: () => supportItems,
+  supportKindEnum: () => supportKindEnum,
+  supportStatusEnum: () => supportStatusEnum,
+  supportUpvotes: () => supportUpvotes,
+  supportVisibilityEnum: () => supportVisibilityEnum,
   users: () => users,
   usersRelations: () => usersRelations
 });
@@ -59,7 +64,7 @@ import { relations } from "drizzle-orm";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 import { nanoid } from "nanoid";
-var id, freelancerStatusEnum, orderStatusEnum, escrowStatusEnum, milestoneStatusEnum, reviewerRoleEnum, reviewRoleEnum, gigSortEnum, users, gigs, savedGigs, orders, escrow, reviews, orderMilestones, inquiries, inquiryMessages, freelancerApplications, platformFeeLedger, orderDeliverables, gigBoosts, proSubscriptions, jobBriefs, briefProposals, retainers, disputeEvents, orderMessages, usersRelations, gigsRelations, savedGigsRelations, ordersRelations, gigPackageSchema, insertGigSchema, applicationSchema, orderMilestoneInputSchema, createOrderSchema, reviewSchema, gigsQuerySchema;
+var id, freelancerStatusEnum, orderStatusEnum, escrowStatusEnum, milestoneStatusEnum, reviewerRoleEnum, reviewRoleEnum, gigSortEnum, users, gigs, savedGigs, orders, escrow, reviews, orderMilestones, inquiries, inquiryMessages, freelancerApplications, platformFeeLedger, orderDeliverables, gigBoosts, proSubscriptions, jobBriefs, briefProposals, retainers, disputeEvents, orderMessages, usersRelations, gigsRelations, savedGigsRelations, ordersRelations, gigPackageSchema, insertGigSchema, applicationSchema, orderMilestoneInputSchema, createOrderSchema, reviewSchema, gigsQuerySchema, supportKindEnum, supportVisibilityEnum, supportStatusEnum, supportItems, supportUpvotes;
 var init_schema = __esm({
   "shared/schema.ts"() {
     id = () => text("id").primaryKey().$defaultFn(() => nanoid());
@@ -405,6 +410,33 @@ var init_schema = __esm({
       maxBudget: z.coerce.number().positive().optional(),
       sort: z.enum(gigSortEnum).optional()
     });
+    supportKindEnum = ["bug", "feature", "ticket"];
+    supportVisibilityEnum = ["public", "private"];
+    supportStatusEnum = ["open", "triaged", "in_progress", "resolved", "closed"];
+    supportItems = pgTable("support_items", {
+      id: id(),
+      kind: text("kind", { enum: supportKindEnum }).notNull(),
+      visibility: text("visibility", { enum: supportVisibilityEnum }).notNull().default("public"),
+      title: text("title").notNull(),
+      description: text("description").notNull(),
+      category: text("category").notNull().default("general"),
+      status: text("status", { enum: supportStatusEnum }).notNull().default("open"),
+      authorId: text("author_id").references(() => users.id, { onDelete: "set null" }),
+      authorUsername: text("author_username").notNull().default("Anonymous Pioneer"),
+      contactEmail: text("contact_email"),
+      upvoteCount: integer("upvote_count").notNull().default(0),
+      adminNote: text("admin_note"),
+      createdAt: timestamp("created_at").notNull().defaultNow(),
+      updatedAt: timestamp("updated_at").notNull().defaultNow()
+    });
+    supportUpvotes = pgTable("support_upvotes", {
+      id: id(),
+      itemId: text("item_id").notNull().references(() => supportItems.id, { onDelete: "cascade" }),
+      voterKey: text("voter_key").notNull(),
+      createdAt: timestamp("created_at").notNull().defaultNow()
+    }, (t) => ({
+      itemVoterUnique: uniqueIndex("support_upvotes_item_voter_idx").on(t.itemId, t.voterKey)
+    }));
   }
 });
 
@@ -1070,6 +1102,37 @@ var storage = {
       where: eq(freelancerApplications.userId, userId),
       orderBy: [desc(freelancerApplications.submittedAt)]
     });
+  },
+  // ---------- Portable Support & Feedback Hub ----------
+  async listSupportItems(opts = {}) {
+    if (opts.includeAllPrivate) {
+      return db.select().from(supportItems).orderBy(desc(supportItems.createdAt));
+    }
+    const cond = opts.viewerId ? or(eq(supportItems.visibility, "public"), eq(supportItems.authorId, opts.viewerId)) : eq(supportItems.visibility, "public");
+    return db.select().from(supportItems).where(cond).orderBy(desc(supportItems.upvoteCount), desc(supportItems.createdAt));
+  },
+  async getSupportItem(id2) {
+    return db.query.supportItems.findFirst({ where: eq(supportItems.id, id2) });
+  },
+  async createSupportItem(data) {
+    const [row] = await db.insert(supportItems).values(data).returning();
+    return row;
+  },
+  async upvoteSupportItem(itemId, voterKey) {
+    const existing = await db.query.supportUpvotes.findFirst({
+      where: and(eq(supportUpvotes.itemId, itemId), eq(supportUpvotes.voterKey, voterKey))
+    });
+    if (existing) {
+      const item = await db.query.supportItems.findFirst({ where: eq(supportItems.id, itemId) });
+      return { item: item ?? null, alreadyVoted: true };
+    }
+    await db.insert(supportUpvotes).values({ itemId, voterKey });
+    const [updated] = await db.update(supportItems).set({ upvoteCount: sql2`${supportItems.upvoteCount} + 1`, updatedAt: /* @__PURE__ */ new Date() }).where(eq(supportItems.id, itemId)).returning();
+    return { item: updated ?? null, alreadyVoted: false };
+  },
+  async updateSupportItemAdmin(id2, patch) {
+    const [row] = await db.update(supportItems).set({ ...patch, updatedAt: /* @__PURE__ */ new Date() }).where(eq(supportItems.id, id2)).returning();
+    return row ?? null;
   }
 };
 
@@ -1716,6 +1779,17 @@ async function verifyPiPegSettlement(input, cfg) {
     } catch {
     }
   }
+  if (cfg?.allowSimulated === false) {
+    return {
+      quoteId: input.quoteId,
+      provider: "pipeg",
+      mode: "simulated",
+      verified: false,
+      unconfigured: true,
+      settledPi: 0,
+      verifiedAt
+    };
+  }
   const validFormat = input.quoteId.startsWith("pipeg_") && input.totalPi > 0;
   return {
     quoteId: input.quoteId,
@@ -1725,6 +1799,90 @@ async function verifyPiPegSettlement(input, cfg) {
     settledPi: input.totalPi,
     verifiedAt
   };
+}
+
+// shared/paymentRail.ts
+var PAYMENT_RAIL_UNCONFIGURED_ERROR = "Live Pi payment rail is not configured. Paid upgrades are unavailable until live billing is enabled.";
+function isPaidRailConfigured(env) {
+  return Boolean(env.PI_API_KEY?.trim()) || env.ALLOW_SIMULATED_PAYMENTS === "true";
+}
+async function assertPaidRailReady(env, opts) {
+  if (opts.usingCredit) {
+    return { ok: true, mode: "credit" };
+  }
+  if (env.ALLOW_SIMULATED_PAYMENTS === "true" && !opts.piPaymentId?.trim()) {
+    return { ok: true, mode: "simulated" };
+  }
+  const apiKey = env.PI_API_KEY?.trim();
+  if (apiKey) {
+    const pid = opts.piPaymentId?.trim();
+    if (!pid) {
+      return {
+        ok: false,
+        status: 400,
+        error: "A verified Pi payment ID (piPaymentId) is required for live paid upgrades.",
+        code: "PI_PAYMENT_REQUIRED"
+      };
+    }
+    try {
+      const res = await fetch(`https://api.minepi.com/v2/payments/${encodeURIComponent(pid)}`, {
+        headers: { Authorization: `Key ${apiKey}` }
+      });
+      if (!res.ok) {
+        return {
+          ok: false,
+          status: 402,
+          error: "Could not verify Pi payment with Pi Network.",
+          code: "PI_PAYMENT_VERIFICATION_FAILED"
+        };
+      }
+      const data = await res.json();
+      if (data.status?.cancelled) {
+        return { ok: false, status: 402, error: "Pi payment was cancelled.", code: "PI_PAYMENT_CANCELLED" };
+      }
+      if (typeof data.amount === "number" && data.amount + 1e-6 < opts.expectedAmountPi) {
+        return { ok: false, status: 402, error: "Pi payment amount is less than required upgrade price.", code: "PI_PAYMENT_UNDERPAID" };
+      }
+      return { ok: true, mode: "live" };
+    } catch {
+      return {
+        ok: false,
+        status: 502,
+        error: "Pi payment verification service unreachable.",
+        code: "PI_PAYMENT_UPSTREAM_ERROR"
+      };
+    }
+  }
+  if (env.ALLOW_SIMULATED_PAYMENTS === "true") {
+    return { ok: true, mode: "simulated" };
+  }
+  return {
+    ok: false,
+    status: 503,
+    error: PAYMENT_RAIL_UNCONFIGURED_ERROR,
+    code: "PAYMENT_RAIL_UNCONFIGURED"
+  };
+}
+function constantTimeEqual(a, b) {
+  const enc = new TextEncoder();
+  const ba = enc.encode(a);
+  const bb = enc.encode(b);
+  const len = Math.max(ba.length, bb.length);
+  let diff = ba.length ^ bb.length;
+  for (let i = 0; i < len; i++) {
+    diff |= (ba[i] ?? 0) ^ (bb[i] ?? 0);
+  }
+  return diff === 0;
+}
+function checkSupportAdminToken(envToken, headerToken, authHeader) {
+  const expected = envToken?.trim();
+  if (!expected) return "unconfigured";
+  let provided = headerToken?.trim() ?? "";
+  if (!provided && authHeader?.toLowerCase().startsWith("bearer ")) {
+    provided = authHeader.slice(7).trim();
+  }
+  if (!provided) return "invalid";
+  return constantTimeEqual(provided, expected) ? "valid" : "invalid";
 }
 
 // shared/marketplace.ts
@@ -2922,7 +3080,8 @@ function createApiRouter() {
         gigId: z2.string().min(1),
         placement: z2.enum(["category_pin", "homepage_spotlight"]),
         useProCredit: z2.boolean().optional().default(false),
-        durationDays: z2.number().int().min(1).max(30).optional()
+        durationDays: z2.number().int().min(1).max(30).optional(),
+        piPaymentId: z2.string().optional()
       });
       const data = schema.parse(req.body);
       const gig = await storage.getGig(data.gigId);
@@ -2944,6 +3103,14 @@ function createApiRouter() {
       }
       const startsAt = /* @__PURE__ */ new Date();
       const expiresAt = new Date(startsAt.getTime() + days * 24 * 60 * 60 * 1e3);
+      const rail = await assertPaidRailReady(process.env, {
+        piPaymentId: data.piPaymentId,
+        expectedAmountPi: pricePi,
+        usingCredit: usedCredit
+      });
+      if (!rail.ok) {
+        return res.status(rail.status ?? 503).json({ error: rail.error, code: rail.code });
+      }
       const boost = await storage.createGigBoost({
         gigId: gig.id,
         sellerId: req.currentUser.id,
@@ -3013,6 +3180,13 @@ function createApiRouter() {
     "/subscriptions/pro",
     requireAuth,
     h(async (req, res) => {
+      const rail = await assertPaidRailReady(process.env, {
+        piPaymentId: typeof req.body?.piPaymentId === "string" ? req.body.piPaymentId : void 0,
+        expectedAmountPi: PRO_SUBSCRIPTION_PRICE_PI
+      });
+      if (!rail.ok) {
+        return res.status(rail.status ?? 503).json({ error: rail.error, code: rail.code });
+      }
       const startsAt = /* @__PURE__ */ new Date();
       const expiresAt = new Date(startsAt.getTime() + PRO_SUBSCRIPTION_DURATION_DAYS * 24 * 60 * 60 * 1e3);
       const subscription = await storage.createProSubscription({
@@ -3154,6 +3328,15 @@ function createApiRouter() {
         await storage.decrementProBoostCredit(sub.id);
         pricePi = 0;
         usedCredit = true;
+      } else {
+        const rail = await assertPaidRailReady(process.env, {
+          piPaymentId: typeof req.body?.piPaymentId === "string" ? req.body.piPaymentId : void 0,
+          expectedAmountPi: pricePi,
+          usingCredit: false
+        });
+        if (!rail.ok) {
+          return res.status(rail.status || 503).json({ error: rail.error, code: rail.code });
+        }
       }
       const updated = await storage.markProposalFeatured(proposal.id);
       const micro = toMicroPi(pricePi);
@@ -3402,9 +3585,139 @@ function createApiRouter() {
       const data = schema.parse(req.body);
       const verification = await verifyPiPegSettlement(data, {
         apiUrl: process.env.PIPEG_API_URL,
-        apiKey: process.env.PIPEG_API_KEY
+        apiKey: process.env.PIPEG_API_KEY,
+        allowSimulated: process.env.ALLOW_SIMULATED_PAYMENTS === "true"
       });
+      if (verification.unconfigured) {
+        return res.status(503).json({
+          error: "Live PiPeg settlement rail is not configured.",
+          code: "PAYMENT_RAIL_UNCONFIGURED",
+          verification
+        });
+      }
       res.json({ verification });
+    })
+  );
+  router.get("/billing/status", (_req, res) => {
+    res.json({
+      paidUpgradesAvailable: isPaidRailConfigured(process.env),
+      mode: process.env.PI_API_KEY?.trim() ? "live" : process.env.ALLOW_SIMULATED_PAYMENTS === "true" ? "simulated" : "unconfigured"
+    });
+  });
+  router.get(
+    "/support/items",
+    h(async (req, res) => {
+      const items = await storage.listSupportItems({ viewerId: req.currentUser?.id ?? null });
+      res.json({ items });
+    })
+  );
+  router.get(
+    "/support/items/:id",
+    h(async (req, res) => {
+      const item = await storage.getSupportItem(String(req.params.id));
+      if (!item) return res.status(404).json({ error: "Support item not found." });
+      if (item.visibility === "private") {
+        const adminCheck = checkSupportAdminToken(
+          process.env.SUPPORT_ADMIN_TOKEN,
+          req.header("x-support-admin-token"),
+          req.header("authorization")
+        );
+        if (adminCheck !== "valid") {
+          if (!req.currentUser) {
+            return res.status(401).json({ error: "Sign in with Pi to view your private support ticket." });
+          }
+          if (item.authorId !== req.currentUser.id) {
+            return res.status(403).json({ error: "You do not have permission to view this private ticket." });
+          }
+        }
+      }
+      res.json({ item });
+    })
+  );
+  router.post(
+    "/support/items",
+    h(async (req, res) => {
+      const schema = z2.object({
+        kind: z2.enum(["bug", "feature", "ticket"]),
+        visibility: z2.enum(["public", "private"]).optional(),
+        title: z2.string().min(4).max(160),
+        description: z2.string().min(8).max(3e3),
+        category: z2.string().max(60).optional().default("general"),
+        contactEmail: z2.string().email().max(160).optional().or(z2.literal(""))
+      });
+      const data = schema.parse(req.body);
+      const visibility = data.kind === "ticket" ? "private" : data.visibility ?? "public";
+      if (visibility === "private" && !req.currentUser) {
+        return res.status(401).json({ error: "Sign in with Pi to submit a private support ticket." });
+      }
+      const item = await storage.createSupportItem({
+        kind: data.kind,
+        visibility,
+        title: data.title.trim(),
+        description: data.description.trim(),
+        category: data.category.trim() || "general",
+        status: "open",
+        authorId: req.currentUser?.id ?? null,
+        authorUsername: req.currentUser ? "@" + req.currentUser.username : "Anonymous Pioneer",
+        contactEmail: data.contactEmail?.trim() || null,
+        upvoteCount: 0
+      });
+      res.status(201).json({ item });
+    })
+  );
+  router.post(
+    "/support/items/:id/upvote",
+    h(async (req, res) => {
+      const item = await storage.getSupportItem(String(req.params.id));
+      if (!item) return res.status(404).json({ error: "Support item not found." });
+      if (item.visibility === "private" && (!req.currentUser || item.authorId !== req.currentUser.id)) {
+        return res.status(403).json({ error: "Cannot upvote another user\u2019s private ticket." });
+      }
+      const voterKey = req.currentUser ? "u:" + req.currentUser.id : "anon:" + (req.header("x-voter-id") || req.ip || "guest");
+      const result = await storage.upvoteSupportItem(item.id, voterKey);
+      res.json(result);
+    })
+  );
+  router.get(
+    "/support/admin/items",
+    h(async (req, res) => {
+      const adminCheck = checkSupportAdminToken(
+        process.env.SUPPORT_ADMIN_TOKEN,
+        req.header("x-support-admin-token"),
+        req.header("authorization")
+      );
+      if (adminCheck === "unconfigured") {
+        return res.status(503).json({ error: "Support admin triage is not configured." });
+      }
+      if (adminCheck === "invalid") {
+        return res.status(403).json({ error: "Invalid support admin token." });
+      }
+      const items = await storage.listSupportItems({ includeAllPrivate: true });
+      res.json({ items });
+    })
+  );
+  router.patch(
+    "/support/admin/items/:id",
+    h(async (req, res) => {
+      const adminCheck = checkSupportAdminToken(
+        process.env.SUPPORT_ADMIN_TOKEN,
+        req.header("x-support-admin-token"),
+        req.header("authorization")
+      );
+      if (adminCheck === "unconfigured") {
+        return res.status(503).json({ error: "Support admin triage is not configured." });
+      }
+      if (adminCheck === "invalid") {
+        return res.status(403).json({ error: "Invalid support admin token." });
+      }
+      const schema = z2.object({
+        status: z2.enum(["open", "triaged", "in_progress", "resolved", "closed"]).optional(),
+        adminNote: z2.string().max(1500).nullable().optional()
+      });
+      const data = schema.parse(req.body);
+      const updated = await storage.updateSupportItemAdmin(String(req.params.id), data);
+      if (!updated) return res.status(404).json({ error: "Support item not found." });
+      res.json({ item: updated });
     })
   );
   router.use((req, res) => {
@@ -3515,7 +3828,7 @@ function buildApp() {
     next();
   });
   app.use(sessionMiddleware());
-  app.use("/api/health", (_req, res) => res.json({ ok: true, piMode: PI_MODE }));
+  app.use("/api/health", (_req, res) => res.json({ ok: true, piMode: PI_MODE, paidUpgradesAvailable: isPaidRailConfigured(process.env) }));
   app.use("/api", createApiRouter());
   app.use("/api", (err, _req, res, _next) => {
     if (err instanceof ZodError) {

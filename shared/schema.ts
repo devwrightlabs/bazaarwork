@@ -433,3 +433,40 @@ export const gigsQuerySchema = z.object({
   maxBudget: z.coerce.number().positive().optional(),
   sort: z.enum(gigSortEnum).optional(),
 })
+
+// ============================================================================
+// Portable Support & Feedback Hub (/support)
+// ============================================================================
+
+export const supportKindEnum = ['bug', 'feature', 'ticket'] as const
+export const supportVisibilityEnum = ['public', 'private'] as const
+export const supportStatusEnum = ['open', 'triaged', 'in_progress', 'resolved', 'closed'] as const
+
+export const supportItems = pgTable('support_items', {
+  id: id(),
+  kind: text('kind', { enum: supportKindEnum }).notNull(),
+  visibility: text('visibility', { enum: supportVisibilityEnum }).notNull().default('public'),
+  title: text('title').notNull(),
+  description: text('description').notNull(),
+  category: text('category').notNull().default('general'),
+  status: text('status', { enum: supportStatusEnum }).notNull().default('open'),
+  authorId: text('author_id').references(() => users.id, { onDelete: 'set null' }),
+  authorUsername: text('author_username').notNull().default('Anonymous Pioneer'),
+  contactEmail: text('contact_email'),
+  upvoteCount: integer('upvote_count').notNull().default(0),
+  adminNote: text('admin_note'),
+  createdAt: timestamp('created_at').notNull().defaultNow(),
+  updatedAt: timestamp('updated_at').notNull().defaultNow(),
+})
+
+export const supportUpvotes = pgTable('support_upvotes', {
+  id: id(),
+  itemId: text('item_id').notNull().references(() => supportItems.id, { onDelete: 'cascade' }),
+  voterKey: text('voter_key').notNull(),
+  createdAt: timestamp('created_at').notNull().defaultNow(),
+}, (t) => ({
+  itemVoterUnique: uniqueIndex('support_upvotes_item_voter_idx').on(t.itemId, t.voterKey),
+}))
+
+export type SupportItem = typeof supportItems.$inferSelect
+export type SupportUpvote = typeof supportUpvotes.$inferSelect

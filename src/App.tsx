@@ -15,6 +15,7 @@ import Saved from './pages/Saved'
 import Terms from './pages/Terms'
 import Privacy from './pages/Privacy'
 import Refund from './pages/Refund'
+import Support from './pages/Support'
 import { useAuth } from './context/AuthContext'
 import { DetailPageSkeleton, EmptyState } from './components/ScreenStates'
 
@@ -59,6 +60,7 @@ export default function App() {
             <Route path="/terms" element={<Terms />} />
             <Route path="/privacy" element={<Privacy />} />
             <Route path="/refund" element={<Refund />} />
+            <Route path="/support" element={<Support />} />
             <Route path="/dashboard" element={<Protected><Dashboard /></Protected>} />
             <Route path="/onboarding" element={<Protected><Onboarding /></Protected>} />
             <Route path="/post-gig" element={<Protected><PostGig /></Protected>} />

@@ -25,6 +25,8 @@ import {
   type Order,
   type GigPackages,
   type gigSortEnum,
+  supportItems,
+  supportUpvotes,
 } from '../shared/schema'
 
 const AVATAR_BASE = 'https://api.dicebear.com/7.x/bottts-neutral/svg?seed='
@@ -592,4 +594,54 @@ export const storage = {
       orderBy: [desc(freelancerApplications.submittedAt)],
     })
   },
+  // ---------- Portable Support & Feedback Hub ----------
+  async listSupportItems(opts: { viewerId?: string | null; includeAllPrivate?: boolean } = {}) {
+    if (opts.includeAllPrivate) {
+      return db.select().from(supportItems).orderBy(desc(supportItems.createdAt))
+    }
+    const cond = opts.viewerId
+      ? or(eq(supportItems.visibility, 'public'), eq(supportItems.authorId, opts.viewerId))
+      : eq(supportItems.visibility, 'public')
+    return db
+      .select()
+      .from(supportItems)
+      .where(cond)
+      .orderBy(desc(supportItems.upvoteCount), desc(supportItems.createdAt))
+  },
+
+  async getSupportItem(id: string) {
+    return db.query.supportItems.findFirst({ where: eq(supportItems.id, id) })
+  },
+
+  async createSupportItem(data: typeof supportItems.$inferInsert) {
+    const [row] = await db.insert(supportItems).values(data).returning()
+    return row
+  },
+
+  async upvoteSupportItem(itemId: string, voterKey: string): Promise<{ item: typeof supportItems.$inferSelect | null; alreadyVoted: boolean }> {
+    const existing = await db.query.supportUpvotes.findFirst({
+      where: and(eq(supportUpvotes.itemId, itemId), eq(supportUpvotes.voterKey, voterKey)),
+    })
+    if (existing) {
+      const item = await db.query.supportItems.findFirst({ where: eq(supportItems.id, itemId) })
+      return { item: item ?? null, alreadyVoted: true }
+    }
+    await db.insert(supportUpvotes).values({ itemId, voterKey })
+    const [updated] = await db
+      .update(supportItems)
+      .set({ upvoteCount: sql`${supportItems.upvoteCount} + 1`, updatedAt: new Date() })
+      .where(eq(supportItems.id, itemId))
+      .returning()
+    return { item: updated ?? null, alreadyVoted: false }
+  },
+
+  async updateSupportItemAdmin(id: string, patch: { status?: 'open' | 'triaged' | 'in_progress' | 'resolved' | 'closed'; adminNote?: string | null }) {
+    const [row] = await db
+      .update(supportItems)
+      .set({ ...patch, updatedAt: new Date() })
+      .where(eq(supportItems.id, id))
+      .returning()
+    return row ?? null
+  },
+
 }

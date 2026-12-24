@@ -703,6 +703,7 @@ console.log('\n[p] Eight Marketplace Features & Pi Auth Timeout')
 
 
 // ── q) Monetization & Anti-Leakage Suite (4 BUILD NOW Features) ─────────────
+process.env.ALLOW_SIMULATED_PAYMENTS = 'true'
 console.log('\n[q] Monetization & Anti-Leakage Suite (4 BUILD NOW Features)')
 {
   const { setTestPiUsdRate } = await import('../shared/piPrice')
@@ -1013,6 +1014,102 @@ console.log('\n[r] 5 Remaining Gaps (Retainers, Dispute Timeline, Fee Floor, Red
     totalPi: pegQ.body.quote.totalPi,
   })
   assert('PiPeg verify endpoint confirms settlement', pegV.status === 200 && pegV.body.verification.verified === true)
+}
+
+
+// ── [s] Support Hub & Fail-Closed Paid Upgrades Hardening ────────────────────
+console.log('\n[s] Support Hub & Fail-Closed Billing (403 / 503 Guards)')
+{
+  // 1. Fail-Closed Paid Upgrades when PI_API_KEY & ALLOW_SIMULATED_PAYMENTS are unset
+  delete process.env.ALLOW_SIMULATED_PAYMENTS
+  delete process.env.PI_API_KEY
+
+  const bsRes = await request(app).get('/api/billing/status')
+  assert('GET /api/billing/status reports paidUpgradesAvailable=false when unconfigured', bsRes.status === 200 && bsRes.body.paidUpgradesAvailable === false)
+
+  const hRes = await request(app).get('/api/health')
+  assert('GET /api/health reports paidUpgradesAvailable=false when unconfigured', hRes.status === 200 && hRes.body.paidUpgradesAvailable === false)
+
+  const gigsAll = await request(app).get('/api/gigs')
+  const samGig = (Array.isArray(gigsAll.body) ? gigsAll.body : []).find((g: any) => g.title?.includes('USD-Pegged')) ?? gigsAll.body[0]
+
+  const fcBoost = await agentSam.post('/api/boosts/gigs').send({ gigId: samGig.id, placement: 'category_pin' })
+  assert('POST /api/boosts/gigs fails closed with HTTP 503 when rail unconfigured', fcBoost.status === 503 && fcBoost.body.code === 'PAYMENT_RAIL_UNCONFIGURED')
+
+  const fcPro = await agentSam.post('/api/subscriptions/pro').send({})
+  assert('POST /api/subscriptions/pro fails closed with HTTP 503 when rail unconfigured', fcPro.status === 503 && fcPro.body.code === 'PAYMENT_RAIL_UNCONFIGURED')
+
+  const briefsList = await request(app).get('/api/briefs')
+  const briefId = briefsList.body.briefs[0]?.id
+  const briefDetail = await request(app).get(`/api/briefs/${briefId}`)
+  const samProp = briefDetail.body.proposals.find((p: any) => p.freelancerId === samGig.sellerId) ?? briefDetail.body.proposals[0]
+  const fcBid = await agentSam.post(`/api/briefs/${briefId}/proposals/${samProp.id}/boost`).send({})
+  assert('POST /api/briefs/:id/proposals/:id/boost fails closed with HTTP 503 when rail unconfigured', fcBid.status === 503 && fcBid.body.code === 'PAYMENT_RAIL_UNCONFIGURED')
+
+  const fcPeg = await agent.post('/api/payments/pipeg/verify').send({ quoteId: 'pipeg_test_503', totalPi: 50 })
+  assert('POST /api/payments/pipeg/verify fails closed with HTTP 503 when rail unconfigured', fcPeg.status === 503 && fcPeg.body.code === 'PAYMENT_RAIL_UNCONFIGURED')
+
+  // 2. Portable Support & Feedback Hub (/support)
+  const pubBug = await request(app).post('/api/support/items').send({
+    kind: 'feature',
+    title: 'Add dark/warm theme switcher',
+    description: 'Would love an optional warm daylight theme for Pi Browser.',
+    category: 'mobile',
+  })
+  assertStatus('Anonymous POST /api/support/items (public feature) → 201', pubBug, 201)
+  const pubId = pubBug.body.item.id
+
+  const anonPriv = await request(app).post('/api/support/items').send({
+    kind: 'ticket',
+    title: 'Need help with order escrow',
+    description: 'Testing unauthenticated private ticket rejection.',
+  })
+  assertStatus('Anonymous POST /api/support/items (private ticket) rejected → 401', anonPriv, 401)
+
+  const privTicket = await agent.post('/api/support/items').send({
+    kind: 'ticket',
+    title: 'Private escrow question for Alex',
+    description: 'Only Alex and support admins should ever see this ticket.',
+    category: 'escrow',
+  })
+  assertStatus('Authenticated POST /api/support/items (private ticket) → 201', privTicket, 201)
+  const privId = privTicket.body.item.id
+
+  const anonList = await request(app).get('/api/support/items')
+  assert(
+    'Anonymous GET /api/support/items returns public items and NEVER leaks private tickets',
+    anonList.status === 200 &&
+      anonList.body.items.some((i: any) => i.id === pubId) &&
+      !anonList.body.items.some((i: any) => i.id === privId),
+  )
+
+  const ownerGet = await agent.get(`/api/support/items/${privId}`)
+  assertStatus('Owner GET /api/support/items/:id (private) → 200', ownerGet, 200)
+
+  const anonGetPriv = await request(app).get(`/api/support/items/${privId}`)
+  assertStatus('Anonymous GET /api/support/items/:id (private) → 401', anonGetPriv, 401)
+
+  const otherUserGetPriv = await agentSam.get(`/api/support/items/${privId}`)
+  assertStatus('Other signed-in user GET /api/support/items/:id (private) → 403', otherUserGetPriv, 403)
+
+  // Public upvote + dedupe
+  const up1 = await request(app).post(`/api/support/items/${pubId}/upvote`).set('x-voter-id', 'pioneer-v1')
+  assert('Public upvote increments upvoteCount to 1', up1.status === 200 && up1.body.item.upvoteCount === 1 && up1.body.alreadyVoted === false)
+  const up2 = await request(app).post(`/api/support/items/${pubId}/upvote`).set('x-voter-id', 'pioneer-v1')
+  assert('Duplicate upvote is idempotent (upvoteCount stays 1)', up2.status === 200 && up2.body.item.upvoteCount === 1 && up2.body.alreadyVoted === true)
+
+  // Strictly fail-closed admin triage (503 unset -> 403 wrong -> 200 valid)
+  delete process.env.SUPPORT_ADMIN_TOKEN
+  const adm503 = await request(app).patch(`/api/support/admin/items/${pubId}`).send({ status: 'triaged' })
+  assertStatus('PATCH /api/support/admin/items/:id returns 503 when SUPPORT_ADMIN_TOKEN unset', adm503, 503)
+
+  process.env.SUPPORT_ADMIN_TOKEN = 'bw-admin-secret-test-999'
+  const adm403 = await request(app).patch(`/api/support/admin/items/${pubId}`).set('x-support-admin-token', 'wrong-token').send({ status: 'triaged' })
+  assertStatus('PATCH /api/support/admin/items/:id returns 403 on wrong token', adm403, 403)
+
+  const adm200 = await request(app).patch(`/api/support/admin/items/${pubId}`).set('x-support-admin-token', 'bw-admin-secret-test-999').send({ status: 'in_progress', adminNote: 'Scheduled for next release!' })
+  assert('PATCH /api/support/admin/items/:id succeeds (200) with valid token', adm200.status === 200 && adm200.body.item.status === 'in_progress' && adm200.body.item.adminNote === 'Scheduled for next release!')
+  delete process.env.SUPPORT_ADMIN_TOKEN
 }
 
 // ── Summary ──────────────────────────────────────────────────────────────────

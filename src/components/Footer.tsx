@@ -1,12 +1,15 @@
-import { Link } from 'react-router-dom'
+import { Link, useLocation } from 'react-router-dom'
 import { Github, Twitter, MessageCircle } from 'lucide-react'
+import BrandMark from './BrandMark'
 
 export default function Footer() {
+  const { pathname } = useLocation()
+  const hasStickyBar = pathname.startsWith('/gig/') || pathname.startsWith('/orders/')
   return (
     <footer style={{
       background: 'var(--bg-surface)',
       borderTop: '1px solid var(--border)',
-      padding: '48px 0 24px',
+      padding: hasStickyBar ? '48px 0 calc(116px + env(safe-area-inset-bottom))' : '48px 0 24px',
       marginTop: 80,
     }}>
       <div className="container">
@@ -14,20 +17,7 @@ export default function Footer() {
           {/* Brand */}
           <div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12 }}>
-              <div style={{
-                width: 32,
-                height: 32,
-                background: 'linear-gradient(135deg, #6C3CE1, #8B5CF6)',
-                borderRadius: 8,
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                fontSize: 16,
-                fontFamily: 'Georgia, serif',
-                fontStyle: 'italic',
-                color: 'white',
-                fontWeight: 'bold',
-              }}>π</div>
+              <BrandMark size={32} />
               <span style={{ fontFamily: 'Space Grotesk', fontWeight: 700, fontSize: 16 }}>
                 Bazaar<span style={{ color: 'var(--primary-light)' }}>Work</span>
               </span>
@@ -93,6 +83,7 @@ export default function Footer() {
           <div>
             <p style={{ fontWeight: 600, marginBottom: 16, fontSize: 14 }}>Support &amp; Legal</p>
             {[
+              { label: 'Support & Feedback', to: '/support' },
               { label: 'My Dashboard', to: '/dashboard' },
               { label: 'Buyer Protection', to: '/terms#buyer-protection' },
               { label: 'Terms of Service', to: '/terms' },

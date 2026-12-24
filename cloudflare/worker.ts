@@ -17,6 +17,7 @@ import { getPiUsdRate, usdToLockedPi, RATE_LOCK_WINDOW_MS } from '../shared/piPr
 import { generateWatermarkedPreview } from '../shared/watermark'
 import { redactContactInfo } from '../shared/redaction'
 import { createPiPegQuote, verifyPiPegSettlement } from '../shared/piPeg'
+import { assertPaidRailReady, checkSupportAdminToken, isPaidRailConfigured } from '../shared/paymentRail'
 import { normalizeGigPackages, getPackageForTier, normalizeTierKey, computeOnTimeScore, injectGigMetaTags, type OnTimeStats, type PortfolioItem, type InquiryAttachment } from '../shared/marketplace'
 import { buildReputationIndex, honestGigStats, honestUserStats, honestSellerLevel, type ReputationIndex } from '../shared/reputation'
 
@@ -47,6 +48,9 @@ interface Env {
   PLATFORM_FEE_MIN_PI?: string
   PIPEG_API_URL?: string
   PIPEG_API_KEY?: string
+  PI_API_KEY?: string
+  ALLOW_SIMULATED_PAYMENTS?: string
+  SUPPORT_ADMIN_TOKEN?: string
 }
 
 const DEFAULT_APP_STUDIO_AUTH_URL =
@@ -382,7 +386,7 @@ export default {
 
     try {
       if (path === '/api/health' && method === 'GET') {
-        return json({ ok: true, piMode, runtime: 'cloudflare-workers-d1' })
+        return json({ ok: true, piMode, runtime: 'cloudflare-workers-d1', paidUpgradesAvailable: isPaidRailConfigured(env) })
       }
 
       // Resolve authenticated user from Authorization: Bearer <token> or signed bw_sid cookie
@@ -596,6 +600,116 @@ export default {
       }
 
       // ---------- Authenticated routes below ----------
+
+      if (path === '/api/billing/status' && method === 'GET') {
+        return json({
+          paidUpgradesAvailable: isPaidRailConfigured(env),
+          mode: env.PI_API_KEY?.trim() ? 'live' : env.ALLOW_SIMULATED_PAYMENTS === 'true' ? 'simulated' : 'unconfigured',
+        })
+      }
+
+      // ---------- Portable Support & Feedback Hub (Public + Private + Fail-Closed Admin) ----------
+      const mapSupport = (r: Record<string, unknown>) => ({
+        id: String(r.id),
+        kind: String(r.kind),
+        visibility: String(r.visibility ?? 'public'),
+        title: String(r.title),
+        description: String(r.description),
+        category: String(r.category ?? 'general'),
+        status: String(r.status ?? 'open'),
+        authorId: r.author_id ? String(r.author_id) : null,
+        authorUsername: String(r.author_username ?? 'Anonymous Pioneer'),
+        contactEmail: r.contact_email ? String(r.contact_email) : null,
+        upvoteCount: Number(r.upvote_count ?? 0),
+        adminNote: r.admin_note ? String(r.admin_note) : null,
+        createdAt: String(r.created_at),
+        updatedAt: String(r.updated_at),
+      })
+
+      if (path === '/api/support/items' && method === 'GET') {
+        const rows = currentUser
+          ? (await env.DB.prepare("SELECT * FROM support_items WHERE visibility = 'public' OR author_id = ? ORDER BY upvote_count DESC, created_at DESC").bind(currentUser.id).all()).results
+          : (await env.DB.prepare("SELECT * FROM support_items WHERE visibility = 'public' ORDER BY upvote_count DESC, created_at DESC").all()).results
+        return json({ items: rows.map(mapSupport) })
+      }
+
+      if (path === '/api/support/items' && method === 'POST') {
+        const kind = String(body.kind ?? '')
+        if (!['bug', 'feature', 'ticket'].includes(kind)) return json({ error: 'Invalid kind.' }, 400)
+        const title = String(body.title ?? '').trim()
+        const description = String(body.description ?? '').trim()
+        if (title.length < 4 || description.length < 8) return json({ error: 'Title and description are required.' }, 400)
+        const visibility = kind === 'ticket' ? 'private' : (body.visibility === 'private' ? 'private' : 'public')
+        if (visibility === 'private' && !currentUser) {
+          return json({ error: 'Sign in with Pi to submit a private support ticket.' }, 401)
+        }
+        const id = uid('sup_')
+        const now = new Date().toISOString()
+        const category = String(body.category ?? 'general').slice(0, 60)
+        const contactEmail = body.contactEmail ? String(body.contactEmail).trim().slice(0, 160) : null
+        const authorUsername = currentUser ? '@' + currentUser.username : 'Anonymous Pioneer'
+        await env.DB.prepare(
+          'INSERT INTO support_items (id, kind, visibility, title, description, category, status, author_id, author_username, contact_email, upvote_count, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)'
+        ).bind(id, kind, visibility, title.slice(0, 160), description.slice(0, 3000), category, 'open', currentUser?.id ?? null, authorUsername, contactEmail, now, now).run()
+        const created = await env.DB.prepare('SELECT * FROM support_items WHERE id = ?').bind(id).first()
+        return json({ item: mapSupport(created!) }, 201)
+      }
+
+      const supUpvoteMatch = path.match(/^\/api\/support\/items\/([^/]+)\/upvote$/)
+      if (supUpvoteMatch && method === 'POST') {
+        const itemId = supUpvoteMatch[1]
+        const row = await env.DB.prepare('SELECT * FROM support_items WHERE id = ?').bind(itemId).first()
+        if (!row) return json({ error: 'Support item not found.' }, 404)
+        if (String(row.visibility) === 'private' && (!currentUser || String(row.author_id) !== currentUser.id)) {
+          return json({ error: 'Cannot upvote another user’s private ticket.' }, 403)
+        }
+        const voterKey = currentUser ? 'u:' + currentUser.id : 'anon:' + (request.headers.get('x-voter-id') || request.headers.get('cf-connecting-ip') || 'guest')
+        const existing = await env.DB.prepare('SELECT id FROM support_upvotes WHERE item_id = ? AND voter_key = ?').bind(itemId, voterKey).first()
+        if (existing) return json({ item: mapSupport(row), alreadyVoted: true })
+        const now = new Date().toISOString()
+        await env.DB.prepare('INSERT INTO support_upvotes (id, item_id, voter_key, created_at) VALUES (?, ?, ?, ?)').bind(uid('upv_'), itemId, voterKey, now).run()
+        await env.DB.prepare('UPDATE support_items SET upvote_count = upvote_count + 1, updated_at = ? WHERE id = ?').bind(now, itemId).run()
+        const updated = await env.DB.prepare('SELECT * FROM support_items WHERE id = ?').bind(itemId).first()
+        return json({ item: mapSupport(updated!), alreadyVoted: false })
+      }
+
+      const supItemMatch = path.match(/^\/api\/support\/items\/([^/]+)$/)
+      if (supItemMatch && method === 'GET') {
+        const row = await env.DB.prepare('SELECT * FROM support_items WHERE id = ?').bind(supItemMatch[1]).first()
+        if (!row) return json({ error: 'Support item not found.' }, 404)
+        if (String(row.visibility) === 'private') {
+          const adminCheck = checkSupportAdminToken(env.SUPPORT_ADMIN_TOKEN, request.headers.get('x-support-admin-token') ?? undefined, authHeader)
+          if (adminCheck !== 'valid') {
+            if (!currentUser) return json({ error: 'Sign in with Pi to view your private support ticket.' }, 401)
+            if (String(row.author_id) !== currentUser.id) return json({ error: 'You do not have permission to view this private ticket.' }, 403)
+          }
+        }
+        return json({ item: mapSupport(row) })
+      }
+
+      if (path === '/api/support/admin/items' && method === 'GET') {
+        const adminCheck = checkSupportAdminToken(env.SUPPORT_ADMIN_TOKEN, request.headers.get('x-support-admin-token') ?? undefined, authHeader)
+        if (adminCheck === 'unconfigured') return json({ error: 'Support admin triage is not configured.' }, 503)
+        if (adminCheck === 'invalid') return json({ error: 'Invalid support admin token.' }, 403)
+        const rows = (await env.DB.prepare('SELECT * FROM support_items ORDER BY created_at DESC').all()).results
+        return json({ items: rows.map(mapSupport) })
+      }
+
+      const supAdminMatch = path.match(/^\/api\/support\/admin\/items\/([^/]+)$/)
+      if (supAdminMatch && method === 'PATCH') {
+        const adminCheck = checkSupportAdminToken(env.SUPPORT_ADMIN_TOKEN, request.headers.get('x-support-admin-token') ?? undefined, authHeader)
+        if (adminCheck === 'unconfigured') return json({ error: 'Support admin triage is not configured.' }, 503)
+        if (adminCheck === 'invalid') return json({ error: 'Invalid support admin token.' }, 403)
+        const existing = await env.DB.prepare('SELECT * FROM support_items WHERE id = ?').bind(supAdminMatch[1]).first()
+        if (!existing) return json({ error: 'Support item not found.' }, 404)
+        const status = body.status && ['open', 'triaged', 'in_progress', 'resolved', 'closed'].includes(String(body.status)) ? String(body.status) : String(existing.status)
+        const adminNote = body.adminNote !== undefined ? (body.adminNote === null ? null : String(body.adminNote).slice(0, 1500)) : (existing.admin_note ? String(existing.admin_note) : null)
+        const now = new Date().toISOString()
+        await env.DB.prepare('UPDATE support_items SET status = ?, admin_note = ?, updated_at = ? WHERE id = ?').bind(status, adminNote, now, supAdminMatch[1]).run()
+        const updated = await env.DB.prepare('SELECT * FROM support_items WHERE id = ?').bind(supAdminMatch[1]).first()
+        return json({ item: mapSupport(updated!) })
+      }
+
       if (!currentUser) {
         return json({ error: 'Sign in with Pi to continue.' }, 401)
       }
@@ -1024,6 +1138,8 @@ export default {
         }
         const now = new Date()
         const expiresAt = new Date(now.getTime() + GIG_BOOST_DURATION_DAYS * 86_400_000).toISOString()
+        const rail = await assertPaidRailReady(env, { piPaymentId: body.piPaymentId ? String(body.piPaymentId) : undefined, expectedAmountPi: pricePi, usingCredit: usedCredit })
+        if (!rail.ok) return json({ error: rail.error, code: rail.code }, rail.status ?? 503)
         const boostId = uid('bst_')
         await env.DB.prepare('INSERT INTO gig_boosts (id, gig_id, seller_id, placement, price_pi, impressions, clicks, starts_at, expires_at, status, created_at) VALUES (?, ?, ?, ?, ?, 0, 0, ?, ?, ?, ?)')
           .bind(boostId, gigId, currentUser.id, placement, pricePi, now.toISOString(), expiresAt, 'active', now.toISOString()).run()
@@ -1045,6 +1161,8 @@ export default {
       }
 
       if (path === '/api/subscriptions/pro' && method === 'POST') {
+        const rail = await assertPaidRailReady(env, { piPaymentId: body.piPaymentId ? String(body.piPaymentId) : undefined, expectedAmountPi: PRO_SUBSCRIPTION_PRICE_PI })
+        if (!rail.ok) return json({ error: rail.error, code: rail.code }, rail.status ?? 503)
         const now = new Date()
         const expiresAt = new Date(now.getTime() + PRO_SUBSCRIPTION_DURATION_DAYS * 86_400_000).toISOString()
         const subId = uid('pro_')
@@ -1093,6 +1211,8 @@ export default {
         if (String(pRow.freelancer_id) !== currentUser.id) return json({ error: 'You can only boost your own proposal.' }, 403)
         const now = new Date().toISOString()
         const pricePi = BID_BOOST_PRICE_PI
+        const rail = await assertPaidRailReady(env, { piPaymentId: body.piPaymentId ? String(body.piPaymentId) : undefined, expectedAmountPi: pricePi, usingCredit: false })
+        if (!rail.ok) return json({ error: rail.error, code: rail.code }, rail.status ?? 503)
         await env.DB.prepare('UPDATE brief_proposals SET featured = 1, boosted_at = ? WHERE id = ?').bind(now, propId).run()
         const micro = toMicroPi(pricePi)
         await env.DB.prepare('INSERT INTO platform_fee_ledger (id, order_id, buyer_id, freelancer_id, revenue_source, subtotal_micro_pi, fee_bps, fee_micro_pi, total_micro_pi, subtotal_pi, fee_pi, total_pi, status, metadata, created_at) VALUES (?, NULL, ?, ?, ?, ?, 10000, ?, ?, ?, ?, ?, ?, ?, ?)')
@@ -1221,8 +1341,11 @@ export default {
         if (!quoteId || !(totalPi > 0)) return json({ error: 'quoteId and totalPi are required.' }, 400)
         const verification = await verifyPiPegSettlement(
           { quoteId, totalPi, txid: body.txid ? String(body.txid) : undefined },
-          { apiUrl: env.PIPEG_API_URL, apiKey: env.PIPEG_API_KEY },
+          { apiUrl: env.PIPEG_API_URL, apiKey: env.PIPEG_API_KEY, allowSimulated: env.ALLOW_SIMULATED_PAYMENTS === 'true' },
         )
+        if (verification.unconfigured) {
+          return json({ error: 'Live PiPeg settlement rail is not configured.', code: 'PAYMENT_RAIL_UNCONFIGURED', verification }, 503)
+        }
         return json({ verification })
       }
 

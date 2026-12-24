@@ -273,3 +273,31 @@ CREATE TABLE IF NOT EXISTS order_messages (
   contact_redacted INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
+
+-- ============================================================================
+-- Portable Support & Feedback Hub (/support)
+-- ============================================================================
+CREATE TABLE IF NOT EXISTS support_items (
+  id TEXT PRIMARY KEY,
+  kind TEXT NOT NULL,
+  visibility TEXT NOT NULL DEFAULT 'public',
+  title TEXT NOT NULL,
+  description TEXT NOT NULL,
+  category TEXT NOT NULL DEFAULT 'general',
+  status TEXT NOT NULL DEFAULT 'open',
+  author_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+  author_username TEXT NOT NULL DEFAULT 'Anonymous Pioneer',
+  contact_email TEXT,
+  upvote_count INTEGER NOT NULL DEFAULT 0,
+  admin_note TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS support_upvotes (
+  id TEXT PRIMARY KEY,
+  item_id TEXT NOT NULL REFERENCES support_items(id) ON DELETE CASCADE,
+  voter_key TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  UNIQUE(item_id, voter_key)
+);

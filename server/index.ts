@@ -3,6 +3,7 @@ import { ZodError } from 'zod'
 import { initDb, db } from './db'
 import { sessionMiddleware } from './auth'
 import { createApiRouter } from './routes'
+import { isPaidRailConfigured } from '../shared/paymentRail'
 import { setupVite, serveStatic } from './vite'
 import { PI_MODE } from './pi'
 import { gigs } from '../shared/schema'
@@ -52,7 +53,7 @@ export function buildApp(): Express {
   })
 
   app.use(sessionMiddleware())
-  app.use('/api/health', (_req, res) => res.json({ ok: true, piMode: PI_MODE }))
+  app.use('/api/health', (_req, res) => res.json({ ok: true, piMode: PI_MODE, paidUpgradesAvailable: isPaidRailConfigured(process.env) }))
   app.use('/api', createApiRouter())
 
   // API error handler.

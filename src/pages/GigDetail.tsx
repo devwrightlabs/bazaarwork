@@ -178,7 +178,7 @@ export default function GigDetail() {
   }
 
   return (
-    <div className="container" style={{ paddingTop: 24, paddingBottom: 96 }}>
+    <div className="container" style={{ paddingTop: 24, paddingBottom: 'calc(116px + env(safe-area-inset-bottom, 0px))' }}>
       <Link
         to="/browse"
         aria-label="Back to Gigs"

@@ -23,6 +23,7 @@ import { usdToLockedPi, setTestPiUsdRate, getPiUsdRate, DEFAULT_PI_USD_RATE } fr
 import { generateWatermarkedPreview } from '../shared/watermark'
 import { redactContactInfo } from '../shared/redaction'
 import { createPiPegQuote, verifyPiPegSettlement } from '../shared/piPeg'
+import { assertPaidRailReady, checkSupportAdminToken, isPaidRailConfigured } from '../shared/paymentRail'
 
 let passed = 0
 let failed = 0
@@ -239,6 +240,36 @@ await test('PiPeg simulated adapter generates signed quote and verifies settleme
   const ver = await verifyPiPegSettlement({ quoteId: quote.quoteId, totalPi: quote.totalPi })
   assert.equal(ver.verified, true)
   assert.equal(ver.mode, 'simulated')
+})
+
+
+// ── Feature 8: Fail-Closed Payment Rail & Support Admin Token Guards ─────────
+await test('assertPaidRailReady fails closed with 503 when PI_API_KEY and ALLOW_SIMULATED_PAYMENTS are unset', async () => {
+  assert.equal(isPaidRailConfigured({}), false)
+  const r = await assertPaidRailReady({}, { expectedAmountPi: 38 })
+  assert.equal(r.ok, false)
+  assert.equal(r.status, 503)
+  assert.equal(r.code, 'PAYMENT_RAIL_UNCONFIGURED')
+})
+
+await test('assertPaidRailReady allows earned Pro credit and explicit ALLOW_SIMULATED_PAYMENTS=true', async () => {
+  const credit = await assertPaidRailReady({}, { expectedAmountPi: 38, usingCredit: true })
+  assert.equal(credit.ok, true)
+  assert.equal(credit.mode, 'credit')
+
+  assert.equal(isPaidRailConfigured({ ALLOW_SIMULATED_PAYMENTS: 'true' }), true)
+  const sim = await assertPaidRailReady({ ALLOW_SIMULATED_PAYMENTS: 'true' }, { expectedAmountPi: 190 })
+  assert.equal(sim.ok, true)
+  assert.equal(sim.mode, 'simulated')
+})
+
+await test('checkSupportAdminToken fails closed: unconfigured (503) -> invalid (403) -> valid (200)', () => {
+  assert.equal(checkSupportAdminToken(undefined, 'anything'), 'unconfigured')
+  assert.equal(checkSupportAdminToken('   ', 'anything'), 'unconfigured')
+  assert.equal(checkSupportAdminToken('secret-123', undefined), 'invalid')
+  assert.equal(checkSupportAdminToken('secret-123', 'wrong'), 'invalid')
+  assert.equal(checkSupportAdminToken('secret-123', 'secret-123'), 'valid')
+  assert.equal(checkSupportAdminToken('secret-123', undefined, 'Bearer secret-123'), 'valid')
 })
 
 console.log(`\n${'─'.repeat(50)}`)

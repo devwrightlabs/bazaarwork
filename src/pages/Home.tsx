@@ -4,6 +4,8 @@ import { ArrowRight, Shield, Zap, Globe, TrendingUp, ChevronRight } from 'lucide
 import GigCard from '../components/GigCard'
 import { GigGridSkeleton, EmptyState, ErrorState } from '../components/ScreenStates'
 import { api } from '../lib/api'
+import { useAuth } from '../context/AuthContext'
+import BrandMark from '../components/BrandMark'
 import type { Category, Gig } from '../types'
 
 // Honesty rule: BazaarWork does not fabricate reviews, ratings, or user
@@ -11,6 +13,7 @@ import type { Category, Gig } from '../types'
 // (sourced from completed escrow transactions), never as placeholder copy.
 
 export default function Home() {
+  const { user } = useAuth()
   const [featuredGigs, setFeaturedGigs] = useState<Gig[]>([])
   const [liveGigCount, setLiveGigCount] = useState<number | null>(null)
   const [categories, setCategories] = useState<Category[]>([])
@@ -59,32 +62,62 @@ export default function Home() {
         }} />
 
         <div className="container" style={{ textAlign: 'center', position: 'relative' }}>
-          <div className="badge badge-primary" style={{ marginBottom: 24, display: 'inline-flex' }}>
-            <span className="pi-symbol" style={{ marginRight: 4 }}>π</span> Built on Pi Network
+          <div className="badge badge-gold" style={{ marginBottom: 20, display: 'inline-flex' }}>
+            Escrow-Protected Freelance Marketplace · 0% Freelancer Fee
           </div>
 
-          <h1 style={{ fontSize: 'clamp(36px, 6vw, 64px)', fontWeight: 700, marginBottom: 20, lineHeight: 1.15 }}>
-            Hire Top Talent,<br />
+          <h1 style={{ fontSize: 'clamp(28px, 5.2vw, 52px)', fontWeight: 700, marginBottom: 16, lineHeight: 1.15, maxWidth: 760, marginLeft: 'auto', marginRight: 'auto' }}>
+            Hiring in Pi shouldn&apos;t mean{' '}
             <span style={{
-              background: 'linear-gradient(135deg, #8B5CF6, #6C3CE1)',
+              background: 'linear-gradient(135deg, #F59E0B, #8B5CF6)',
               WebkitBackgroundClip: 'text',
               WebkitTextFillColor: 'transparent',
             }}>
-              Pay in Pi
+              trusting a stranger upfront
             </span>
           </h1>
 
-          <p style={{ fontSize: 18, color: 'var(--text-secondary)', maxWidth: 560, margin: '0 auto 36px', lineHeight: 1.7 }}>
-            The first freelance marketplace powered by Pi Network. Connect with skilled professionals and transact securely using Pi cryptocurrency.
+          <p style={{ fontSize: 16, color: 'var(--text-secondary)', maxWidth: 580, margin: '0 auto 28px', lineHeight: 1.7 }}>
+            BazaarWork holds every Pi milestone in escrow, previews deliverables behind a watermark until you approve, and takes 0% commission from freelancers.
           </p>
 
           <div style={{ display: 'flex', gap: 12, justifyContent: 'center', flexWrap: 'wrap' }}>
-            <Link to="/browse" className="btn btn-primary" style={{ fontSize: 15, padding: '12px 28px' }}>
-              Find Talent <ArrowRight size={16} />
+            <Link to="/browse" className="btn btn-primary" style={{ fontSize: 15, padding: '12px 24px' }}>
+              Explore Gigs <ArrowRight size={16} />
             </Link>
-            <Link to="/onboarding" className="btn btn-outline" style={{ fontSize: 15, padding: '12px 28px' }}>
-              Start Selling
-            </Link>
+            {user ? (
+              <Link to="/dashboard" className="btn btn-outline" style={{ fontSize: 15, padding: '12px 24px' }}>
+                Open Dashboard
+              </Link>
+            ) : (
+              <Link to="/login" className="btn btn-outline" style={{ fontSize: 15, padding: '12px 24px' }}>
+                Sign in with Pi
+              </Link>
+            )}
+          </div>
+
+          <div style={{ display: 'flex', justifyContent: 'center', gap: 8, marginTop: 24, flexWrap: 'wrap' }}>
+            {[
+              { label: 'Need a Pi app built?', to: '/browse/development' },
+              { label: 'Need design or branding?', to: '/browse/design' },
+              { label: 'How escrow protects you', to: '/refund' },
+              { label: 'Request a feature', to: '/support' },
+            ].map((chip) => (
+              <Link
+                key={chip.label}
+                to={chip.to}
+                style={{
+                  padding: '8px 14px',
+                  borderRadius: 999,
+                  background: 'var(--bg-card)',
+                  border: '1px solid var(--border-light)',
+                  fontSize: 12.5,
+                  color: 'var(--text-secondary)',
+                }}
+              >
+                {chip.label} →
+              </Link>
+            ))}
           </div>
 
           <div style={{ display: 'flex', justifyContent: 'center', gap: 12, marginTop: 56, flexWrap: 'wrap' }}>
@@ -255,7 +288,7 @@ export default function Home() {
               </div>
             </div>
             <div style={{ background: 'linear-gradient(135deg, rgba(108,60,225,0.15), rgba(139,92,246,0.05))', border: '1px solid rgba(108,60,225,0.2)', borderRadius: 'var(--radius-xl)', padding: 40, textAlign: 'center' }}>
-              <div style={{ width: 100, height: 100, background: 'linear-gradient(135deg, #6C3CE1, #8B5CF6)', borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 24px', fontSize: 52, fontFamily: 'Georgia, serif', fontStyle: 'italic', color: 'white', fontWeight: 'bold', boxShadow: '0 0 60px rgba(108,60,225,0.4)' }}>π</div>
+              <div style={{ display: 'flex', justifyContent: 'center', margin: '0 auto 24px' }}><BrandMark size={72} /></div>
               <h3 style={{ fontSize: 22, marginBottom: 8 }}>Pi Network</h3>
               <p style={{ color: 'var(--text-secondary)', fontSize: 14, marginBottom: 24 }}>
                 The world's most inclusive cryptocurrency, built for everyday people

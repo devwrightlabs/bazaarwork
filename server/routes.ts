@@ -22,6 +22,7 @@ import { getPiUsdRate, usdToLockedPi, RATE_LOCK_WINDOW_MS } from '../shared/piPr
 import { generateWatermarkedPreview } from '../shared/watermark'
 import { redactContactInfo } from '../shared/redaction'
 import { createPiPegQuote, verifyPiPegSettlement } from '../shared/piPeg'
+import { assertPaidRailReady, checkSupportAdminToken, isPaidRailConfigured } from '../shared/paymentRail'
 import { normalizeGigPackages, getPackageForTier, normalizeTierKey, computeOnTimeScore, type OnTimeStats, type PortfolioItem, type InquiryAttachment } from '../shared/marketplace'
 import { attachUser, requireAuth, requireApprovedFreelancer, signSessionToken } from './auth'
 import {
@@ -1216,6 +1217,7 @@ export function createApiRouter(): Router {
         placement: z.enum(['category_pin', 'homepage_spotlight']),
         useProCredit: z.boolean().optional().default(false),
         durationDays: z.number().int().min(1).max(30).optional(),
+        piPaymentId: z.string().optional(),
       })
       const data = schema.parse(req.body)
       const gig = await storage.getGig(data.gigId)
@@ -1237,6 +1239,14 @@ export function createApiRouter(): Router {
       }
       const startsAt = new Date()
       const expiresAt = new Date(startsAt.getTime() + days * 24 * 60 * 60 * 1000)
+      const rail = await assertPaidRailReady(process.env, {
+        piPaymentId: data.piPaymentId,
+        expectedAmountPi: pricePi,
+        usingCredit: usedCredit,
+      })
+      if (!rail.ok) {
+        return res.status(rail.status ?? 503).json({ error: rail.error, code: rail.code })
+      }
       const boost = await storage.createGigBoost({
         gigId: gig.id,
         sellerId: req.currentUser!.id,
@@ -1312,6 +1322,13 @@ export function createApiRouter(): Router {
     '/subscriptions/pro',
     requireAuth,
     h(async (req, res) => {
+      const rail = await assertPaidRailReady(process.env, {
+        piPaymentId: typeof req.body?.piPaymentId === 'string' ? req.body.piPaymentId : undefined,
+        expectedAmountPi: PRO_SUBSCRIPTION_PRICE_PI,
+      })
+      if (!rail.ok) {
+        return res.status(rail.status ?? 503).json({ error: rail.error, code: rail.code })
+      }
       const startsAt = new Date()
       const expiresAt = new Date(startsAt.getTime() + PRO_SUBSCRIPTION_DURATION_DAYS * 24 * 60 * 60 * 1000)
       const subscription = await storage.createProSubscription({
@@ -1459,6 +1476,15 @@ export function createApiRouter(): Router {
         await storage.decrementProBoostCredit(sub.id)
         pricePi = 0
         usedCredit = true
+      } else {
+        const rail = await assertPaidRailReady(process.env, {
+          piPaymentId: typeof req.body?.piPaymentId === 'string' ? req.body.piPaymentId : undefined,
+          expectedAmountPi: pricePi,
+          usingCredit: false,
+        })
+        if (!rail.ok) {
+          return res.status(rail.status || 503).json({ error: rail.error, code: rail.code })
+        }
       }
       const updated = await storage.markProposalFeatured(proposal.id)
       const micro = toMicroPi(pricePi)
@@ -1723,8 +1749,154 @@ export function createApiRouter(): Router {
       const verification = await verifyPiPegSettlement(data, {
         apiUrl: process.env.PIPEG_API_URL,
         apiKey: process.env.PIPEG_API_KEY,
+        allowSimulated: process.env.ALLOW_SIMULATED_PAYMENTS === 'true',
       })
+      if (verification.unconfigured) {
+        return res.status(503).json({
+          error: 'Live PiPeg settlement rail is not configured.',
+          code: 'PAYMENT_RAIL_UNCONFIGURED',
+          verification,
+        })
+      }
       res.json({ verification })
+    }),
+  )
+
+
+  // ---------- Billing Rail Status ----------
+  router.get('/billing/status', (_req, res) => {
+    res.json({
+      paidUpgradesAvailable: isPaidRailConfigured(process.env),
+      mode: process.env.PI_API_KEY?.trim()
+        ? 'live'
+        : process.env.ALLOW_SIMULATED_PAYMENTS === 'true'
+          ? 'simulated'
+          : 'unconfigured',
+    })
+  })
+
+  // ---------- Portable Support & Feedback Hub (/support) ----------
+  router.get(
+    '/support/items',
+    h(async (req, res) => {
+      const items = await storage.listSupportItems({ viewerId: req.currentUser?.id ?? null })
+      res.json({ items })
+    }),
+  )
+
+  router.get(
+    '/support/items/:id',
+    h(async (req, res) => {
+      const item = await storage.getSupportItem(String(req.params.id))
+      if (!item) return res.status(404).json({ error: 'Support item not found.' })
+      if (item.visibility === 'private') {
+        const adminCheck = checkSupportAdminToken(
+          process.env.SUPPORT_ADMIN_TOKEN,
+          req.header('x-support-admin-token'),
+          req.header('authorization'),
+        )
+        if (adminCheck !== 'valid') {
+          if (!req.currentUser) {
+            return res.status(401).json({ error: 'Sign in with Pi to view your private support ticket.' })
+          }
+          if (item.authorId !== req.currentUser.id) {
+            return res.status(403).json({ error: 'You do not have permission to view this private ticket.' })
+          }
+        }
+      }
+      res.json({ item })
+    }),
+  )
+
+  router.post(
+    '/support/items',
+    h(async (req, res) => {
+      const schema = z.object({
+        kind: z.enum(['bug', 'feature', 'ticket']),
+        visibility: z.enum(['public', 'private']).optional(),
+        title: z.string().min(4).max(160),
+        description: z.string().min(8).max(3000),
+        category: z.string().max(60).optional().default('general'),
+        contactEmail: z.string().email().max(160).optional().or(z.literal('')),
+      })
+      const data = schema.parse(req.body)
+      const visibility = data.kind === 'ticket' ? 'private' : (data.visibility ?? 'public')
+      if (visibility === 'private' && !req.currentUser) {
+        return res.status(401).json({ error: 'Sign in with Pi to submit a private support ticket.' })
+      }
+      const item = await storage.createSupportItem({
+        kind: data.kind,
+        visibility,
+        title: data.title.trim(),
+        description: data.description.trim(),
+        category: data.category.trim() || 'general',
+        status: 'open',
+        authorId: req.currentUser?.id ?? null,
+        authorUsername: req.currentUser ? '@' + req.currentUser.username : 'Anonymous Pioneer',
+        contactEmail: data.contactEmail?.trim() || null,
+        upvoteCount: 0,
+      })
+      res.status(201).json({ item })
+    }),
+  )
+
+  router.post(
+    '/support/items/:id/upvote',
+    h(async (req, res) => {
+      const item = await storage.getSupportItem(String(req.params.id))
+      if (!item) return res.status(404).json({ error: 'Support item not found.' })
+      if (item.visibility === 'private' && (!req.currentUser || item.authorId !== req.currentUser.id)) {
+        return res.status(403).json({ error: 'Cannot upvote another user’s private ticket.' })
+      }
+      const voterKey = req.currentUser
+        ? 'u:' + req.currentUser.id
+        : 'anon:' + (req.header('x-voter-id') || req.ip || 'guest')
+      const result = await storage.upvoteSupportItem(item.id, voterKey)
+      res.json(result)
+    }),
+  )
+
+  router.get(
+    '/support/admin/items',
+    h(async (req, res) => {
+      const adminCheck = checkSupportAdminToken(
+        process.env.SUPPORT_ADMIN_TOKEN,
+        req.header('x-support-admin-token'),
+        req.header('authorization'),
+      )
+      if (adminCheck === 'unconfigured') {
+        return res.status(503).json({ error: 'Support admin triage is not configured.' })
+      }
+      if (adminCheck === 'invalid') {
+        return res.status(403).json({ error: 'Invalid support admin token.' })
+      }
+      const items = await storage.listSupportItems({ includeAllPrivate: true })
+      res.json({ items })
+    }),
+  )
+
+  router.patch(
+    '/support/admin/items/:id',
+    h(async (req, res) => {
+      const adminCheck = checkSupportAdminToken(
+        process.env.SUPPORT_ADMIN_TOKEN,
+        req.header('x-support-admin-token'),
+        req.header('authorization'),
+      )
+      if (adminCheck === 'unconfigured') {
+        return res.status(503).json({ error: 'Support admin triage is not configured.' })
+      }
+      if (adminCheck === 'invalid') {
+        return res.status(403).json({ error: 'Invalid support admin token.' })
+      }
+      const schema = z.object({
+        status: z.enum(['open', 'triaged', 'in_progress', 'resolved', 'closed']).optional(),
+        adminNote: z.string().max(1500).nullable().optional(),
+      })
+      const data = schema.parse(req.body)
+      const updated = await storage.updateSupportItemAdmin(String(req.params.id), data)
+      if (!updated) return res.status(404).json({ error: 'Support item not found.' })
+      res.json({ item: updated })
     }),
   )
 

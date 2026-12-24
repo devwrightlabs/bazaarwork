@@ -19,6 +19,8 @@ import type {
   DisputeEvent,
   OrderMessage,
   PiPegQuote,
+  SupportItem,
+  BillingStatus,
   PortfolioItem,
   PublicUser,
   SessionUser,
@@ -272,4 +274,16 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(data),
     }),
+  billingStatus: () => request<BillingStatus>('/billing/status'),
+  supportItems: () => request<{ items: SupportItem[] }>('/support/items'),
+  createSupportItem: (data: {
+    kind: 'bug' | 'feature' | 'ticket'
+    visibility?: 'public' | 'private'
+    title: string
+    description: string
+    category?: string
+    contactEmail?: string
+  }) => request<{ item: SupportItem }>('/support/items', { method: 'POST', body: JSON.stringify(data) }),
+  upvoteSupportItem: (id: string) =>
+    request<{ item: SupportItem; alreadyVoted: boolean }>(`/support/items/${id}/upvote`, { method: 'POST' }),
 }

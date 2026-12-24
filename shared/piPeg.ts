@@ -7,6 +7,7 @@
 export interface PiPegConfig {
   apiUrl?: string
   apiKey?: string
+  allowSimulated?: boolean
 }
 
 export interface PiPegQuoteRequest {
@@ -37,6 +38,7 @@ export interface PiPegVerification {
   provider: 'pipeg'
   mode: 'live' | 'simulated'
   verified: boolean
+  unconfigured?: boolean
   settledPi: number
   verifiedAt: string
 }
@@ -143,6 +145,17 @@ export async function verifyPiPegSettlement(
     }
   }
 
+  if (cfg?.allowSimulated === false) {
+    return {
+      quoteId: input.quoteId,
+      provider: 'pipeg',
+      mode: 'simulated',
+      verified: false,
+      unconfigured: true,
+      settledPi: 0,
+      verifiedAt,
+    }
+  }
   const validFormat = input.quoteId.startsWith('pipeg_') && input.totalPi > 0
   return {
     quoteId: input.quoteId,

@@ -55,7 +55,8 @@ export default function Dashboard() {
   const [proSub, setProSub] = useState<ProSubscription | null>(null)
   const [briefs, setBriefs] = useState<JobBrief[]>([])
   const [retainers, setRetainers] = useState<Retainer[]>([])
-  useEffect(() => { if (user) api.myRetainers().then((r) => setRetainers(r.retainers)).catch(() => {}) }, [user])
+  const [paidUpgradesAvailable, setPaidUpgradesAvailable] = useState<boolean>(false)
+  useEffect(() => { if (user) { api.myRetainers().then((r) => setRetainers(r.retainers)).catch(() => {}); api.billingStatus().then((b) => setPaidUpgradesAvailable(b.paidUpgradesAvailable)).catch(() => {}) } }, [user])
   const [revenue, setRevenue] = useState<PlatformRevenueSummary | null>(null)
   const [briefTitle, setBriefTitle] = useState('')
   const [briefDesc, setBriefDesc] = useState('')
@@ -184,6 +185,36 @@ export default function Dashboard() {
           </Link>
         </div>
       )}
+
+      {/* Proactive Next Recommended Step */}
+      {!loading && (() => {
+        const deliveredToReview = asBuyer.find((o) => o.status === 'delivered')
+        if (deliveredToReview) {
+          return (
+            <div style={{ marginBottom: 20, padding: '14px 16px', borderRadius: 12, background: 'rgba(16, 185, 129, 0.1)', border: '1px solid rgba(16, 185, 129, 0.3)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+              <div style={{ fontSize: 13.5 }}>
+                <strong style={{ color: 'var(--success)' }}>Next step:</strong> You have a delivered order ready to inspect and release from escrow.
+              </div>
+              <Link to={`/order/${deliveredToReview.id}`} className="btn btn-primary" style={{ fontSize: 12.5, padding: '8px 14px' }}>
+                Review &amp; release milestone <ArrowRight size={14} />
+              </Link>
+            </div>
+          )
+        }
+        if (isApprovedSeller && myGigs.length === 0) {
+          return (
+            <div style={{ marginBottom: 20, padding: '14px 16px', borderRadius: 12, background: 'rgba(245, 158, 11, 0.1)', border: '1px solid rgba(245, 158, 11, 0.3)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+              <div style={{ fontSize: 13.5 }}>
+                <strong style={{ color: 'var(--accent)' }}>Next step:</strong> Publish your first service listing — freelancers keep 100% (0% seller fee).
+              </div>
+              <Link to="/post-gig" className="btn btn-primary" style={{ fontSize: 12.5, padding: '8px 14px' }}>
+                Post your first gig <ArrowRight size={14} />
+              </Link>
+            </div>
+          )
+        }
+        return null
+      })()}
 
       {/* Stats */}
       <div className="grid-stats-4" style={{ marginBottom: 32 }}>
@@ -479,6 +510,11 @@ export default function Dashboard() {
 
           {tab === 'promote' && (
             <div style={{ display: 'grid', gap: 20 }}>
+              {!paidUpgradesAvailable && (
+                <div style={{ padding: '12px 16px', borderRadius: 10, background: 'rgba(245, 158, 11, 0.12)', border: '1px solid rgba(245, 158, 11, 0.35)', fontSize: 13, color: '#FCD34D', lineHeight: 1.6 }}>
+                  <strong>Live Pi billing coming online:</strong> Paid upgrades (Gig Boosts, Verified Pioneer Pro, and Featured Bid Boosts) activate once live Pi payment verification is enabled. Active Pro boost credits can still be redeemed anytime.
+                </div>
+              )}
               <div style={{ background: 'var(--bg-card)', border: '1px solid rgba(155,89,182,0.35)', borderRadius: 'var(--radius-md)', padding: 20 }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
                   <div>

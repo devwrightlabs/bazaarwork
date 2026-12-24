@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { Search, Menu, X, LogOut, LayoutDashboard, ChevronDown, Briefcase, User, Bookmark } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
+import BrandMark from './BrandMark'
 
 /** Masks a Pi UID like a credit card: first 4 + ••••• + last 4. */
 function maskPiUid(piUid: string): string {
@@ -67,20 +68,7 @@ export default function Navbar() {
       <div className="container navbar-inner">
         {/* Logo */}
         <Link to="/" style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
-          <div style={{
-            width: 34,
-            height: 34,
-            background: 'linear-gradient(135deg, #6C3CE1, #8B5CF6)',
-            borderRadius: 10,
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            fontSize: 18,
-            fontFamily: 'Georgia, serif',
-            fontStyle: 'italic',
-            color: 'white',
-            fontWeight: 'bold',
-          }}>π</div>
+          <BrandMark size={34} />
           <span style={{ fontFamily: 'Space Grotesk', fontWeight: 700, fontSize: 18, color: 'var(--text-primary)' }}>
             Bazaar<span style={{ color: 'var(--primary-light)' }}>Work</span>
           </span>
