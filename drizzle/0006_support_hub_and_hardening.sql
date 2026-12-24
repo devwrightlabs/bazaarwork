@@ -23,3 +23,11 @@ CREATE TABLE IF NOT EXISTS "support_upvotes" (
 );
 --> statement-breakpoint
 CREATE UNIQUE INDEX IF NOT EXISTS "support_upvotes_item_voter_idx" ON "support_upvotes" ("item_id", "voter_key");
+--> statement-breakpoint
+CREATE TABLE IF NOT EXISTS "consumed_pi_payments" (
+  "pi_payment_id" text PRIMARY KEY NOT NULL,
+  "user_id" text NOT NULL,
+  "purpose" text NOT NULL,
+  "amount_pi" real NOT NULL,
+  "created_at" timestamp DEFAULT now() NOT NULL
+);

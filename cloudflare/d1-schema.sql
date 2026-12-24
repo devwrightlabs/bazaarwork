@@ -301,3 +301,12 @@ CREATE TABLE IF NOT EXISTS support_upvotes (
   created_at TEXT NOT NULL,
   UNIQUE(item_id, voter_key)
 );
+
+-- Replay protection: each live Pi payment ID can activate at most one paid upgrade.
+CREATE TABLE IF NOT EXISTS consumed_pi_payments (
+  pi_payment_id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL,
+  purpose TEXT NOT NULL,
+  amount_pi REAL NOT NULL,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);

@@ -18,6 +18,25 @@ import { generateWatermarkedPreview } from '../shared/watermark'
 import { redactContactInfo } from '../shared/redaction'
 import { createPiPegQuote, verifyPiPegSettlement } from '../shared/piPeg'
 import { assertPaidRailReady, checkSupportAdminToken, isPaidRailConfigured } from '../shared/paymentRail'
+
+/** Atomic replay guard for live Pi payments in D1: true only on first insert of pi_payment_id. */
+async function consumeD1PiPayment(env: Env, piPaymentId: string, userId: string, purpose: string, amountPi: number): Promise<boolean> {
+  await env.DB.prepare(`CREATE TABLE IF NOT EXISTS consumed_pi_payments (
+    pi_payment_id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    purpose TEXT NOT NULL,
+    amount_pi REAL NOT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  )`).run()
+  try {
+    const res = await env.DB.prepare('INSERT OR IGNORE INTO consumed_pi_payments (pi_payment_id, user_id, purpose, amount_pi, created_at) VALUES (?, ?, ?, ?, ?)')
+      .bind(piPaymentId, userId, purpose, amountPi, new Date().toISOString()).run()
+    return Number(res.meta?.changes ?? 0) === 1
+  } catch (err) {
+    if (/UNIQUE constraint failed|PRIMARY KEY/i.test(String(err))) return false
+    throw err
+  }
+}
 import { normalizeGigPackages, getPackageForTier, normalizeTierKey, computeOnTimeScore, injectGigMetaTags, type OnTimeStats, type PortfolioItem, type InquiryAttachment } from '../shared/marketplace'
 import { buildReputationIndex, honestGigStats, honestUserStats, honestSellerLevel, type ReputationIndex } from '../shared/reputation'
 
@@ -1138,7 +1157,7 @@ export default {
         }
         const now = new Date()
         const expiresAt = new Date(now.getTime() + GIG_BOOST_DURATION_DAYS * 86_400_000).toISOString()
-        const rail = await assertPaidRailReady(env, { piPaymentId: body.piPaymentId ? String(body.piPaymentId) : undefined, expectedAmountPi: pricePi, usingCredit: usedCredit })
+        const rail = await assertPaidRailReady(env, { piPaymentId: body.piPaymentId ? String(body.piPaymentId) : undefined, expectedAmountPi: pricePi, usingCredit: usedCredit , expectedPiUid: currentUser.piUid, consumePayment: (pid) => consumeD1PiPayment(env, pid, currentUser.id, 'gig_boost', pricePi) })
         if (!rail.ok) return json({ error: rail.error, code: rail.code }, rail.status ?? 503)
         const boostId = uid('bst_')
         await env.DB.prepare('INSERT INTO gig_boosts (id, gig_id, seller_id, placement, price_pi, impressions, clicks, starts_at, expires_at, status, created_at) VALUES (?, ?, ?, ?, ?, 0, 0, ?, ?, ?, ?)')
@@ -1161,7 +1180,7 @@ export default {
       }
 
       if (path === '/api/subscriptions/pro' && method === 'POST') {
-        const rail = await assertPaidRailReady(env, { piPaymentId: body.piPaymentId ? String(body.piPaymentId) : undefined, expectedAmountPi: PRO_SUBSCRIPTION_PRICE_PI })
+        const rail = await assertPaidRailReady(env, { piPaymentId: body.piPaymentId ? String(body.piPaymentId) : undefined, expectedAmountPi: PRO_SUBSCRIPTION_PRICE_PI , expectedPiUid: currentUser.piUid, consumePayment: (pid) => consumeD1PiPayment(env, pid, currentUser.id, 'pro_subscription', PRO_SUBSCRIPTION_PRICE_PI) })
         if (!rail.ok) return json({ error: rail.error, code: rail.code }, rail.status ?? 503)
         const now = new Date()
         const expiresAt = new Date(now.getTime() + PRO_SUBSCRIPTION_DURATION_DAYS * 86_400_000).toISOString()
@@ -1211,7 +1230,7 @@ export default {
         if (String(pRow.freelancer_id) !== currentUser.id) return json({ error: 'You can only boost your own proposal.' }, 403)
         const now = new Date().toISOString()
         const pricePi = BID_BOOST_PRICE_PI
-        const rail = await assertPaidRailReady(env, { piPaymentId: body.piPaymentId ? String(body.piPaymentId) : undefined, expectedAmountPi: pricePi, usingCredit: false })
+        const rail = await assertPaidRailReady(env, { piPaymentId: body.piPaymentId ? String(body.piPaymentId) : undefined, expectedAmountPi: pricePi, usingCredit: false , expectedPiUid: currentUser.piUid, consumePayment: (pid) => consumeD1PiPayment(env, pid, currentUser.id, 'bid_boost', pricePi) })
         if (!rail.ok) return json({ error: rail.error, code: rail.code }, rail.status ?? 503)
         await env.DB.prepare('UPDATE brief_proposals SET featured = 1, boosted_at = ? WHERE id = ?').bind(now, propId).run()
         const micro = toMicroPi(pricePi)

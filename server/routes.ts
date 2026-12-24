@@ -1243,6 +1243,8 @@ export function createApiRouter(): Router {
         piPaymentId: data.piPaymentId,
         expectedAmountPi: pricePi,
         usingCredit: usedCredit,
+        expectedPiUid: req.currentUser!.piUid,
+        consumePayment: (pid) => storage.consumePiPayment({ piPaymentId: pid, userId: req.currentUser!.id, purpose: 'gig_boost', amountPi: pricePi }),
       })
       if (!rail.ok) {
         return res.status(rail.status ?? 503).json({ error: rail.error, code: rail.code })
@@ -1325,6 +1327,8 @@ export function createApiRouter(): Router {
       const rail = await assertPaidRailReady(process.env, {
         piPaymentId: typeof req.body?.piPaymentId === 'string' ? req.body.piPaymentId : undefined,
         expectedAmountPi: PRO_SUBSCRIPTION_PRICE_PI,
+        expectedPiUid: req.currentUser!.piUid,
+        consumePayment: (pid) => storage.consumePiPayment({ piPaymentId: pid, userId: req.currentUser!.id, purpose: 'pro_subscription', amountPi: PRO_SUBSCRIPTION_PRICE_PI }),
       })
       if (!rail.ok) {
         return res.status(rail.status ?? 503).json({ error: rail.error, code: rail.code })
@@ -1481,6 +1485,8 @@ export function createApiRouter(): Router {
           piPaymentId: typeof req.body?.piPaymentId === 'string' ? req.body.piPaymentId : undefined,
           expectedAmountPi: pricePi,
           usingCredit: false,
+          expectedPiUid: req.currentUser!.piUid,
+          consumePayment: (pid) => storage.consumePiPayment({ piPaymentId: pid, userId: req.currentUser!.id, purpose: 'bid_boost', amountPi: pricePi }),
         })
         if (!rail.ok) {
           return res.status(rail.status || 503).json({ error: rail.error, code: rail.code })

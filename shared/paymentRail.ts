@@ -13,6 +13,18 @@ export interface PaymentRailEnv {
   ALLOW_SIMULATED_PAYMENTS?: string
 }
 
+export interface PaidRailOptions {
+  piPaymentId?: string
+  expectedAmountPi: number
+  usingCredit?: boolean
+  /** Pi uid of the authenticated buyer of the upgrade; when set, the payment must belong to them. */
+  expectedPiUid?: string | null
+  /** Injectable fetch for deterministic unit tests (defaults to global fetch). */
+  fetchImpl?: typeof fetch
+  /** Atomic replay guard: returns false if this piPaymentId was already consumed. */
+  consumePayment?: (piPaymentId: string) => Promise<boolean>
+}
+
 export interface PaidRailCheckResult {
   ok: boolean
   status?: number
@@ -30,7 +42,7 @@ export function isPaidRailConfigured(env: PaymentRailEnv): boolean {
 
 export async function assertPaidRailReady(
   env: PaymentRailEnv,
-  opts: { piPaymentId?: string; expectedAmountPi: number; usingCredit?: boolean },
+  opts: PaidRailOptions,
 ): Promise<PaidRailCheckResult> {
   if (opts.usingCredit) {
     return { ok: true, mode: 'credit' }
@@ -52,7 +64,8 @@ export async function assertPaidRailReady(
       }
     }
     try {
-      const res = await fetch(`https://api.minepi.com/v2/payments/${encodeURIComponent(pid)}`, {
+      const doFetch = opts.fetchImpl ?? fetch
+      const res = await doFetch(`https://api.minepi.com/v2/payments/${encodeURIComponent(pid)}`, {
         headers: { Authorization: `Key ${apiKey}` },
       })
       if (!res.ok) {
@@ -64,14 +77,61 @@ export async function assertPaidRailReady(
         }
       }
       const data = (await res.json()) as {
-        amount?: number
-        status?: { developer_completed?: boolean; transaction_verified?: boolean; cancelled?: boolean }
+        amount?: unknown
+        user_uid?: unknown
+        status?: {
+          developer_completed?: boolean
+          transaction_verified?: boolean
+          cancelled?: boolean
+          user_cancelled?: boolean
+        } | null
       }
-      if (data.status?.cancelled) {
+      if (data.status?.cancelled || data.status?.user_cancelled) {
         return { ok: false, status: 402, error: 'Pi payment was cancelled.', code: 'PI_PAYMENT_CANCELLED' }
       }
-      if (typeof data.amount === 'number' && data.amount + 1e-6 < opts.expectedAmountPi) {
-        return { ok: false, status: 402, error: 'Pi payment amount is less than required upgrade price.', code: 'PI_PAYMENT_UNDERPAID' }
+      if (!Boolean(data.status?.transaction_verified || data.status?.developer_completed)) {
+        return {
+          ok: false,
+          status: 402,
+          error: 'Pi payment has not been completed and verified on-chain.',
+          code: 'PI_PAYMENT_NOT_COMPLETED',
+        }
+      }
+      if (
+        typeof data.amount !== 'number' ||
+        !Number.isFinite(data.amount) ||
+        data.amount + 1e-6 < opts.expectedAmountPi
+      ) {
+        return {
+          ok: false,
+          status: 402,
+          error: `Pi payment amount is missing, non-numeric, or less than the required upgrade price (${opts.expectedAmountPi} Pi).`,
+          code: 'PI_PAYMENT_UNDERPAID',
+        }
+      }
+      if (
+        opts.expectedPiUid &&
+        typeof data.user_uid === 'string' &&
+        data.user_uid.length > 0 &&
+        data.user_uid !== opts.expectedPiUid
+      ) {
+        return {
+          ok: false,
+          status: 403,
+          error: 'Pi payment belongs to a different Pioneer account.',
+          code: 'PI_PAYMENT_USER_MISMATCH',
+        }
+      }
+      if (opts.consumePayment) {
+        const consumed = await opts.consumePayment(pid)
+        if (!consumed) {
+          return {
+            ok: false,
+            status: 409,
+            error: 'This Pi payment ID has already been used for an upgrade.',
+            code: 'PI_PAYMENT_ALREADY_USED',
+          }
+        }
       }
       return { ok: true, mode: 'live' }
     } catch {

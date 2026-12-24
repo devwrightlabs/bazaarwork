@@ -27,6 +27,7 @@ import {
   type gigSortEnum,
   supportItems,
   supportUpvotes,
+  consumedPiPayments,
 } from '../shared/schema'
 
 const AVATAR_BASE = 'https://api.dicebear.com/7.x/bottts-neutral/svg?seed='
@@ -642,6 +643,30 @@ export const storage = {
       .where(eq(supportItems.id, id))
       .returning()
     return row ?? null
+  },
+
+  /**
+   * Atomic replay guard for live Pi payments. Returns true only on the first
+   * successful insert of pi_payment_id; false if it was already consumed.
+   */
+  async consumePiPayment(entry: { piPaymentId: string; userId: string; purpose: string; amountPi: number }): Promise<boolean> {
+    try {
+      const inserted = await db
+        .insert(consumedPiPayments)
+        .values({
+          piPaymentId: entry.piPaymentId,
+          userId: entry.userId,
+          purpose: entry.purpose,
+          amountPi: entry.amountPi,
+        })
+        .onConflictDoNothing({ target: consumedPiPayments.piPaymentId })
+        .returning({ piPaymentId: consumedPiPayments.piPaymentId })
+      return inserted.length === 1
+    } catch (err) {
+      const msg = String(err) + (err instanceof Error && err.cause ? ' ' + String(err.cause) : '')
+      if (/duplicate key|unique/i.test(msg)) return false
+      throw err
+    }
   },
 
 }

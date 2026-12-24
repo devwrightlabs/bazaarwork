@@ -1,4 +1,4 @@
-import { pgTable, text, integer, bigint, boolean, timestamp, jsonb, doublePrecision, uniqueIndex } from 'drizzle-orm/pg-core'
+import { pgTable, text, integer, bigint, boolean, timestamp, real, jsonb, doublePrecision, uniqueIndex } from 'drizzle-orm/pg-core'
 import { relations } from 'drizzle-orm'
 import { createInsertSchema } from 'drizzle-zod'
 import { z } from 'zod'
@@ -470,3 +470,14 @@ export const supportUpvotes = pgTable('support_upvotes', {
 
 export type SupportItem = typeof supportItems.$inferSelect
 export type SupportUpvote = typeof supportUpvotes.$inferSelect
+
+/** Replay protection: each live Pi payment ID can activate at most one paid upgrade. */
+export const consumedPiPayments = pgTable('consumed_pi_payments', {
+  piPaymentId: text('pi_payment_id').primaryKey(),
+  userId: text('user_id').notNull(),
+  purpose: text('purpose').notNull(),
+  amountPi: real('amount_pi').notNull(),
+  createdAt: timestamp('created_at').notNull().defaultNow(),
+})
+
+export type ConsumedPiPayment = typeof consumedPiPayments.$inferSelect

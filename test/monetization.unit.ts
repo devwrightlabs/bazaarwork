@@ -272,6 +272,79 @@ await test('checkSupportAdminToken fails closed: unconfigured (503) -> invalid (
   assert.equal(checkSupportAdminToken('secret-123', undefined, 'Bearer secret-123'), 'valid')
 })
 
+// ---------- Live Pi payment verification hardening + replay protection ----------
+function mockPiApi(payload: Record<string, unknown>, status = 200): typeof fetch {
+  return (async () => new Response(JSON.stringify(payload), { status, headers: { 'content-type': 'application/json' } })) as unknown as typeof fetch
+}
+const LIVE_ENV = { PI_API_KEY: 'unit-test-key' }
+
+await test('live Pi payment with transaction_verified=false & developer_completed=false -> 402 PI_PAYMENT_NOT_COMPLETED', async () => {
+  const r = await assertPaidRailReady(LIVE_ENV, {
+    piPaymentId: 'pay_incomplete', expectedAmountPi: 38, expectedPiUid: 'uid_a',
+    fetchImpl: mockPiApi({ amount: 38, user_uid: 'uid_a', status: { transaction_verified: false, developer_completed: false } }),
+  })
+  assert.equal(r.ok, false)
+  assert.equal(r.status, 402)
+  assert.equal(r.code, 'PI_PAYMENT_NOT_COMPLETED')
+})
+
+await test('live Pi payment with user_cancelled=true -> 402 PI_PAYMENT_CANCELLED', async () => {
+  const r = await assertPaidRailReady(LIVE_ENV, {
+    piPaymentId: 'pay_cancelled', expectedAmountPi: 38,
+    fetchImpl: mockPiApi({ amount: 38, status: { user_cancelled: true, transaction_verified: true } }),
+  })
+  assert.equal(r.ok, false)
+  assert.equal(r.status, 402)
+  assert.equal(r.code, 'PI_PAYMENT_CANCELLED')
+})
+
+await test('live Pi payment with missing / non-numeric amount -> 402 PI_PAYMENT_UNDERPAID', async () => {
+  for (const amount of [undefined, '38', Number.NaN, null]) {
+    const r = await assertPaidRailReady(LIVE_ENV, {
+      piPaymentId: 'pay_noamount', expectedAmountPi: 38,
+      fetchImpl: mockPiApi({ amount, status: { transaction_verified: true } }),
+    })
+    assert.equal(r.ok, false, `amount=${String(amount)}`)
+    assert.equal(r.status, 402)
+    assert.equal(r.code, 'PI_PAYMENT_UNDERPAID')
+  }
+  const under = await assertPaidRailReady(LIVE_ENV, {
+    piPaymentId: 'pay_under', expectedAmountPi: 95,
+    fetchImpl: mockPiApi({ amount: 38, status: { developer_completed: true } }),
+  })
+  assert.equal(under.code, 'PI_PAYMENT_UNDERPAID')
+})
+
+await test('live Pi payment user_uid mismatch against expectedPiUid -> 403 PI_PAYMENT_USER_MISMATCH', async () => {
+  let consumeCalled = false
+  const r = await assertPaidRailReady(LIVE_ENV, {
+    piPaymentId: 'pay_other_user', expectedAmountPi: 190, expectedPiUid: 'uid_a',
+    fetchImpl: mockPiApi({ amount: 190, user_uid: 'uid_b', status: { developer_completed: true } }),
+    consumePayment: async () => { consumeCalled = true; return true },
+  })
+  assert.equal(r.ok, false)
+  assert.equal(r.status, 403)
+  assert.equal(r.code, 'PI_PAYMENT_USER_MISMATCH')
+  assert.equal(consumeCalled, false, 'mismatched payments must not be consumed')
+})
+
+await test('valid verified Pi payment -> ok live on first call, 409 PI_PAYMENT_ALREADY_USED on replay', async () => {
+  const consumed = new Set<string>()
+  const consumePayment = async (pid: string) => { if (consumed.has(pid)) return false; consumed.add(pid); return true }
+  const opts = {
+    piPaymentId: 'pay_valid_once', expectedAmountPi: 38, expectedPiUid: 'uid_a',
+    fetchImpl: mockPiApi({ amount: 38, user_uid: 'uid_a', status: { transaction_verified: true, developer_completed: true } }),
+    consumePayment,
+  }
+  const first = await assertPaidRailReady(LIVE_ENV, opts)
+  assert.equal(first.ok, true)
+  assert.equal(first.mode, 'live')
+  const replay = await assertPaidRailReady(LIVE_ENV, opts)
+  assert.equal(replay.ok, false)
+  assert.equal(replay.status, 409)
+  assert.equal(replay.code, 'PI_PAYMENT_ALREADY_USED')
+})
+
 console.log(`\n${'─'.repeat(50)}`)
 console.log(`Unit Results: ${passed} passed, ${failed} failed`)
 if (failed > 0) process.exit(1)

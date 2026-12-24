@@ -18,6 +18,7 @@ var schema_exports = {};
 __export(schema_exports, {
   applicationSchema: () => applicationSchema,
   briefProposals: () => briefProposals,
+  consumedPiPayments: () => consumedPiPayments,
   createOrderSchema: () => createOrderSchema,
   disputeEvents: () => disputeEvents,
   escrow: () => escrow,
@@ -59,12 +60,12 @@ __export(schema_exports, {
   users: () => users,
   usersRelations: () => usersRelations
 });
-import { pgTable, text, integer, bigint, boolean, timestamp, jsonb, doublePrecision, uniqueIndex } from "drizzle-orm/pg-core";
+import { pgTable, text, integer, bigint, boolean, timestamp, real, jsonb, doublePrecision, uniqueIndex } from "drizzle-orm/pg-core";
 import { relations } from "drizzle-orm";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 import { nanoid } from "nanoid";
-var id, freelancerStatusEnum, orderStatusEnum, escrowStatusEnum, milestoneStatusEnum, reviewerRoleEnum, reviewRoleEnum, gigSortEnum, users, gigs, savedGigs, orders, escrow, reviews, orderMilestones, inquiries, inquiryMessages, freelancerApplications, platformFeeLedger, orderDeliverables, gigBoosts, proSubscriptions, jobBriefs, briefProposals, retainers, disputeEvents, orderMessages, usersRelations, gigsRelations, savedGigsRelations, ordersRelations, gigPackageSchema, insertGigSchema, applicationSchema, orderMilestoneInputSchema, createOrderSchema, reviewSchema, gigsQuerySchema, supportKindEnum, supportVisibilityEnum, supportStatusEnum, supportItems, supportUpvotes;
+var id, freelancerStatusEnum, orderStatusEnum, escrowStatusEnum, milestoneStatusEnum, reviewerRoleEnum, reviewRoleEnum, gigSortEnum, users, gigs, savedGigs, orders, escrow, reviews, orderMilestones, inquiries, inquiryMessages, freelancerApplications, platformFeeLedger, orderDeliverables, gigBoosts, proSubscriptions, jobBriefs, briefProposals, retainers, disputeEvents, orderMessages, usersRelations, gigsRelations, savedGigsRelations, ordersRelations, gigPackageSchema, insertGigSchema, applicationSchema, orderMilestoneInputSchema, createOrderSchema, reviewSchema, gigsQuerySchema, supportKindEnum, supportVisibilityEnum, supportStatusEnum, supportItems, supportUpvotes, consumedPiPayments;
 var init_schema = __esm({
   "shared/schema.ts"() {
     id = () => text("id").primaryKey().$defaultFn(() => nanoid());
@@ -437,6 +438,13 @@ var init_schema = __esm({
     }, (t) => ({
       itemVoterUnique: uniqueIndex("support_upvotes_item_voter_idx").on(t.itemId, t.voterKey)
     }));
+    consumedPiPayments = pgTable("consumed_pi_payments", {
+      piPaymentId: text("pi_payment_id").primaryKey(),
+      userId: text("user_id").notNull(),
+      purpose: text("purpose").notNull(),
+      amountPi: real("amount_pi").notNull(),
+      createdAt: timestamp("created_at").notNull().defaultNow()
+    });
   }
 });
 
@@ -1133,6 +1141,25 @@ var storage = {
   async updateSupportItemAdmin(id2, patch) {
     const [row] = await db.update(supportItems).set({ ...patch, updatedAt: /* @__PURE__ */ new Date() }).where(eq(supportItems.id, id2)).returning();
     return row ?? null;
+  },
+  /**
+   * Atomic replay guard for live Pi payments. Returns true only on the first
+   * successful insert of pi_payment_id; false if it was already consumed.
+   */
+  async consumePiPayment(entry) {
+    try {
+      const inserted = await db.insert(consumedPiPayments).values({
+        piPaymentId: entry.piPaymentId,
+        userId: entry.userId,
+        purpose: entry.purpose,
+        amountPi: entry.amountPi
+      }).onConflictDoNothing({ target: consumedPiPayments.piPaymentId }).returning({ piPaymentId: consumedPiPayments.piPaymentId });
+      return inserted.length === 1;
+    } catch (err) {
+      const msg = String(err) + (err instanceof Error && err.cause ? " " + String(err.cause) : "");
+      if (/duplicate key|unique/i.test(msg)) return false;
+      throw err;
+    }
   }
 };
 
@@ -1825,7 +1852,8 @@ async function assertPaidRailReady(env, opts) {
       };
     }
     try {
-      const res = await fetch(`https://api.minepi.com/v2/payments/${encodeURIComponent(pid)}`, {
+      const doFetch = opts.fetchImpl ?? fetch;
+      const res = await doFetch(`https://api.minepi.com/v2/payments/${encodeURIComponent(pid)}`, {
         headers: { Authorization: `Key ${apiKey}` }
       });
       if (!res.ok) {
@@ -1837,11 +1865,43 @@ async function assertPaidRailReady(env, opts) {
         };
       }
       const data = await res.json();
-      if (data.status?.cancelled) {
+      if (data.status?.cancelled || data.status?.user_cancelled) {
         return { ok: false, status: 402, error: "Pi payment was cancelled.", code: "PI_PAYMENT_CANCELLED" };
       }
-      if (typeof data.amount === "number" && data.amount + 1e-6 < opts.expectedAmountPi) {
-        return { ok: false, status: 402, error: "Pi payment amount is less than required upgrade price.", code: "PI_PAYMENT_UNDERPAID" };
+      if (!Boolean(data.status?.transaction_verified || data.status?.developer_completed)) {
+        return {
+          ok: false,
+          status: 402,
+          error: "Pi payment has not been completed and verified on-chain.",
+          code: "PI_PAYMENT_NOT_COMPLETED"
+        };
+      }
+      if (typeof data.amount !== "number" || !Number.isFinite(data.amount) || data.amount + 1e-6 < opts.expectedAmountPi) {
+        return {
+          ok: false,
+          status: 402,
+          error: `Pi payment amount is missing, non-numeric, or less than the required upgrade price (${opts.expectedAmountPi} Pi).`,
+          code: "PI_PAYMENT_UNDERPAID"
+        };
+      }
+      if (opts.expectedPiUid && typeof data.user_uid === "string" && data.user_uid.length > 0 && data.user_uid !== opts.expectedPiUid) {
+        return {
+          ok: false,
+          status: 403,
+          error: "Pi payment belongs to a different Pioneer account.",
+          code: "PI_PAYMENT_USER_MISMATCH"
+        };
+      }
+      if (opts.consumePayment) {
+        const consumed = await opts.consumePayment(pid);
+        if (!consumed) {
+          return {
+            ok: false,
+            status: 409,
+            error: "This Pi payment ID has already been used for an upgrade.",
+            code: "PI_PAYMENT_ALREADY_USED"
+          };
+        }
       }
       return { ok: true, mode: "live" };
     } catch {
@@ -3106,7 +3166,9 @@ function createApiRouter() {
       const rail = await assertPaidRailReady(process.env, {
         piPaymentId: data.piPaymentId,
         expectedAmountPi: pricePi,
-        usingCredit: usedCredit
+        usingCredit: usedCredit,
+        expectedPiUid: req.currentUser.piUid,
+        consumePayment: (pid) => storage.consumePiPayment({ piPaymentId: pid, userId: req.currentUser.id, purpose: "gig_boost", amountPi: pricePi })
       });
       if (!rail.ok) {
         return res.status(rail.status ?? 503).json({ error: rail.error, code: rail.code });
@@ -3182,7 +3244,9 @@ function createApiRouter() {
     h(async (req, res) => {
       const rail = await assertPaidRailReady(process.env, {
         piPaymentId: typeof req.body?.piPaymentId === "string" ? req.body.piPaymentId : void 0,
-        expectedAmountPi: PRO_SUBSCRIPTION_PRICE_PI
+        expectedAmountPi: PRO_SUBSCRIPTION_PRICE_PI,
+        expectedPiUid: req.currentUser.piUid,
+        consumePayment: (pid) => storage.consumePiPayment({ piPaymentId: pid, userId: req.currentUser.id, purpose: "pro_subscription", amountPi: PRO_SUBSCRIPTION_PRICE_PI })
       });
       if (!rail.ok) {
         return res.status(rail.status ?? 503).json({ error: rail.error, code: rail.code });
@@ -3332,7 +3396,9 @@ function createApiRouter() {
         const rail = await assertPaidRailReady(process.env, {
           piPaymentId: typeof req.body?.piPaymentId === "string" ? req.body.piPaymentId : void 0,
           expectedAmountPi: pricePi,
-          usingCredit: false
+          usingCredit: false,
+          expectedPiUid: req.currentUser.piUid,
+          consumePayment: (pid) => storage.consumePiPayment({ piPaymentId: pid, userId: req.currentUser.id, purpose: "bid_boost", amountPi: pricePi })
         });
         if (!rail.ok) {
           return res.status(rail.status || 503).json({ error: rail.error, code: rail.code });
