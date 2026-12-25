@@ -13,8 +13,8 @@ interface Props {
 const levelColors: Record<string, string> = {
   New: 'var(--text-secondary)',
   Rising: '#10B981',
-  'Top Rated': '#F59E0B',
-  Pro: '#8B5CF6',
+  'Top Rated': '#D9913B',
+  Pro: '#2DD4BF',
 }
 
 export default function GigCard({ gig, isSaved = false, onToggleSave }: Props) {
@@ -41,7 +41,7 @@ export default function GigCard({ gig, isSaved = false, onToggleSave }: Props) {
           />
           <div style={{ position: 'absolute', top: 10, left: 10, display: 'flex', gap: 6, flexWrap: 'wrap', maxWidth: '75%' }}>
             {gig.isSponsored && (
-              <span className="badge" style={{ background: 'rgba(124,58,237,0.9)', color: '#fff', border: '1px solid rgba(196,181,253,0.55)', fontSize: 11, fontWeight: 700 }}>
+              <span className="badge" style={{ background: 'rgba(13, 110, 110,0.9)', color: '#fff', border: '1px solid rgba(196,181,253,0.55)', fontSize: 11, fontWeight: 700 }}>
                 Sponsored
               </span>
             )}
@@ -49,7 +49,7 @@ export default function GigCard({ gig, isSaved = false, onToggleSave }: Props) {
               <span className="badge badge-gold">Featured</span>
             )}
             {gig.seller.foundingFreelancer && (
-              <span className="badge" style={{ background: 'rgba(15,10,28,0.82)', color: 'var(--accent)', border: '1px solid rgba(245,166,35,0.45)', display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11 }}>
+              <span className="badge" style={{ background: 'rgba(18,20,18,0.82)', color: 'var(--accent)', border: '1px solid rgba(217,145,59,0.45)', display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11 }}>
                 <Award size={11} /> Founding
               </span>
             )}
@@ -61,7 +61,7 @@ export default function GigCard({ gig, isSaved = false, onToggleSave }: Props) {
               position: 'absolute',
               top: 10,
               right: 10,
-              background: isSaved ? 'rgba(240,192,64,0.85)' : 'rgba(0,0,0,0.5)',
+              background: isSaved ? 'rgba(224, 164, 88,0.85)' : 'rgba(0,0,0,0.5)',
               border: 'none',
               borderRadius: '50%',
               width: 32,
@@ -76,16 +76,16 @@ export default function GigCard({ gig, isSaved = false, onToggleSave }: Props) {
             onClick={handleBookmark}
             onMouseEnter={(e) => {
               if (!onToggleSave) return
-              e.currentTarget.style.background = isSaved ? 'rgba(240,192,64,1)' : 'rgba(108,60,225,0.7)'
+              e.currentTarget.style.background = isSaved ? 'rgba(224, 164, 88,1)' : 'rgba(13, 110, 110,0.7)'
             }}
             onMouseLeave={(e) => {
-              e.currentTarget.style.background = isSaved ? 'rgba(240,192,64,0.85)' : 'rgba(0,0,0,0.5)'
+              e.currentTarget.style.background = isSaved ? 'rgba(224, 164, 88,0.85)' : 'rgba(0,0,0,0.5)'
             }}
           >
             <Bookmark
               size={14}
-              color={isSaved ? '#0A0A0F' : 'white'}
-              fill={isSaved ? '#0A0A0F' : 'none'}
+              color={isSaved ? '#101210' : 'white'}
+              fill={isSaved ? '#101210' : 'none'}
             />
           </button>
         </div>

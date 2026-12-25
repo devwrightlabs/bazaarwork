@@ -10,8 +10,8 @@ type SupportTab = 'public' | 'submit' | 'tickets'
 type PublicFilter = 'all' | 'feature' | 'bug'
 
 const statusBadgeStyle: Record<SupportItem['status'], { bg: string; color: string; label: string }> = {
-  open: { bg: 'rgba(245, 158, 11, 0.14)', color: '#FCD34D', label: 'Open' },
-  triaged: { bg: 'rgba(139, 92, 246, 0.16)', color: '#C4B5FD', label: 'Triaged' },
+  open: { bg: 'rgba(217, 145, 59, 0.14)', color: '#F2C98A', label: 'Open' },
+  triaged: { bg: 'rgba(45, 212, 191, 0.16)', color: '#99F6E4', label: 'Triaged' },
   in_progress: { bg: 'rgba(59, 130, 246, 0.16)', color: '#93C5FD', label: 'In Progress' },
   resolved: { bg: 'rgba(16, 185, 129, 0.15)', color: '#34D399', label: 'Resolved' },
   closed: { bg: 'rgba(156, 163, 175, 0.15)', color: '#9CA3AF', label: 'Closed' },
@@ -205,7 +205,7 @@ export default function Support() {
                       padding: '8px 6px',
                       borderRadius: 10,
                       border: votedIds[item.id] ? '1.5px solid var(--accent)' : '1px solid var(--border-light)',
-                      background: votedIds[item.id] ? 'rgba(245, 158, 11, 0.14)' : 'var(--bg-surface)',
+                      background: votedIds[item.id] ? 'rgba(217, 145, 59, 0.14)' : 'var(--bg-surface)',
                       color: votedIds[item.id] ? 'var(--accent)' : 'var(--text-primary)',
                       display: 'flex',
                       flexDirection: 'column',
@@ -219,7 +219,7 @@ export default function Support() {
                   </button>
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', marginBottom: 6 }}>
-                      <span className="badge" style={{ background: item.kind === 'bug' ? 'rgba(239,68,68,0.14)' : 'rgba(108,60,225,0.16)', color: item.kind === 'bug' ? '#FCA5A5' : '#C4B5FD', gap: 4 }}>
+                      <span className="badge" style={{ background: item.kind === 'bug' ? 'rgba(239,68,68,0.14)' : 'rgba(13, 110, 110,0.16)', color: item.kind === 'bug' ? '#FCA5A5' : '#99F6E4', gap: 4 }}>
                         {item.kind === 'bug' ? <Bug size={11} /> : <Lightbulb size={11} />}
                         {item.kind === 'bug' ? 'Bug' : 'Feature'}
                       </span>
@@ -258,7 +258,7 @@ export default function Support() {
                     borderRadius: 10,
                     textAlign: 'left',
                     border: kind === opt.id ? '1.5px solid var(--accent)' : '1px solid var(--border)',
-                    background: kind === opt.id ? 'rgba(245, 158, 11, 0.1)' : 'var(--bg-surface)',
+                    background: kind === opt.id ? 'rgba(217, 145, 59, 0.1)' : 'var(--bg-surface)',
                     color: 'var(--text-primary)',
                   }}
                 >
@@ -270,7 +270,7 @@ export default function Support() {
           </div>
 
           {kind === 'ticket' && !user && (
-            <div style={{ padding: '10px 12px', borderRadius: 8, background: 'rgba(245, 158, 11, 0.12)', color: '#FCD34D', fontSize: 13 }}>
+            <div style={{ padding: '10px 12px', borderRadius: 8, background: 'rgba(217, 145, 59, 0.12)', color: '#F2C98A', fontSize: 13 }}>
               Private tickets require Pi sign-in so only you can read your ticket.{' '}
               <Link to="/login" style={{ textDecoration: 'underline', fontWeight: 600 }}>Sign in with Pi</Link>
             </div>

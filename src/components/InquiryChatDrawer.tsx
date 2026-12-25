@@ -120,7 +120,7 @@ export default function InquiryChatDrawer({
         position: 'fixed',
         inset: 0,
         zIndex: 1000,
-        background: 'rgba(10, 6, 18, 0.72)',
+        background: 'rgba(10, 12, 11, 0.72)',
         backdropFilter: 'blur(4px)',
         display: 'flex',
         justifyContent: 'flex-end',
@@ -145,7 +145,7 @@ export default function InquiryChatDrawer({
             {sellerAvatar ? (
               <img src={sellerAvatar} alt={sellerName} style={{ width: 38, height: 38, borderRadius: '50%' }} />
             ) : (
-              <div style={{ width: 38, height: 38, borderRadius: '50%', background: 'rgba(124,58,237,0.2)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+              <div style={{ width: 38, height: 38, borderRadius: '50%', background: 'rgba(13, 110, 110,0.2)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                 <MessageSquare size={18} color="var(--primary-light)" />
               </div>
             )}
@@ -181,8 +181,8 @@ export default function InquiryChatDrawer({
                   style={{
                     alignSelf: mine ? 'flex-end' : 'flex-start',
                     maxWidth: '84%',
-                    background: mine ? 'rgba(124, 58, 237, 0.24)' : 'rgba(255, 255, 255, 0.05)',
-                    border: mine ? '1px solid rgba(155, 89, 182, 0.45)' : '1px solid var(--border)',
+                    background: mine ? 'rgba(13, 110, 110, 0.24)' : 'rgba(255, 255, 255, 0.05)',
+                    border: mine ? '1px solid rgba(217, 145, 59, 0.45)' : '1px solid var(--border)',
                     borderRadius: 12,
                     padding: '10px 13px',
                   }}
@@ -230,7 +230,7 @@ export default function InquiryChatDrawer({
         {/* Composer */}
         <form onSubmit={sendMessage} style={{ padding: 14, borderTop: '1px solid var(--border)', background: 'var(--bg-dark)' }}>
           {redactedNotice && (
-          <div style={{ padding: '8px 14px', background: 'rgba(245, 158, 11, 0.12)', borderTop: '1px solid rgba(245, 158, 11, 0.25)', fontSize: 12, color: 'var(--accent)' }}>
+          <div style={{ padding: '8px 14px', background: 'rgba(217, 145, 59, 0.12)', borderTop: '1px solid rgba(217, 145, 59, 0.25)', fontSize: 12, color: 'var(--accent)' }}>
             Contact details were masked automatically — keep chat in BazaarWork until order completion for escrow protection.
           </div>
         )}
@@ -243,7 +243,7 @@ export default function InquiryChatDrawer({
                 <span
                   key={idx}
                   className="badge"
-                  style={{ display: 'inline-flex', alignItems: 'center', gap: 6, background: 'rgba(124,58,237,0.18)', fontSize: 11 }}
+                  style={{ display: 'inline-flex', alignItems: 'center', gap: 6, background: 'rgba(13, 110, 110,0.18)', fontSize: 11 }}
                 >
                   <FileText size={11} /> {att.name}
                   <button

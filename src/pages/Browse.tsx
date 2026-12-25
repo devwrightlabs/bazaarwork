@@ -1,8 +1,9 @@
-import { useState, useMemo, useEffect, useCallback } from 'react'
-import { useParams, useSearchParams, Link } from 'react-router-dom'
-import { SlidersHorizontal, Grid, List, ChevronDown, Search, Bookmark } from 'lucide-react'
+import { useState, useMemo, useEffect, useCallback, useRef } from 'react'
+import { useParams, useSearchParams, Link, useNavigate } from 'react-router-dom'
+import { SlidersHorizontal, Grid, List, ChevronDown, Search, Bookmark, X, RotateCcw } from 'lucide-react'
 import GigCard from '../components/GigCard'
 import { api } from '../lib/api'
+import { ErrorState } from '../components/ScreenStates'
 import { useAuth } from '../context/AuthContext'
 import type { Category, Gig, GigSort } from '../types'
 
@@ -14,11 +15,21 @@ const SORT_OPTIONS: { value: GigSort | 'relevance'; label: string }[] = [
   { value: 'newest', label: 'Newest First' },
 ]
 
+function liveTotalLabel(categories: Category[]): string {
+  const total = categories.reduce((sum, c) => sum + (c.gigCount || 0), 0)
+  return total > 0 ? ' (' + total.toLocaleString() + ')' : ''
+}
+
 export default function Browse() {
   const { category } = useParams()
   const [searchParams] = useSearchParams()
   const query = searchParams.get('q') || ''
   const { user } = useAuth()
+  const navigate = useNavigate()
+  const [drawerOpen, setDrawerOpen] = useState(false)
+  const [searchDraft, setSearchDraft] = useState(query)
+  const drawerRef = useRef<HTMLDivElement | null>(null)
+  const filtersBtnRef = useRef<HTMLButtonElement | null>(null)
 
   const [gigs, setGigs] = useState<Gig[]>([])
   const [categories, setCategories] = useState<Category[]>([])
@@ -35,10 +46,32 @@ export default function Browse() {
   const [minRating, setMinRating] = useState(0)
   const [deliveryDays, setDeliveryDays] = useState(30)
   const [view, setView] = useState<'grid' | 'list'>('grid')
+  const [reloadKey, setReloadKey] = useState(0)
 
   useEffect(() => {
     api.categories().then(setCategories).catch(() => {})
   }, [])
+
+  useEffect(() => { setSearchDraft(query) }, [query])
+
+  // Drawer: Escape closes, body scroll locked, focus moves into the sheet.
+  useEffect(() => {
+    if (!drawerOpen) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setDrawerOpen(false)
+        filtersBtnRef.current?.focus()
+      }
+    }
+    document.addEventListener('keydown', onKey)
+    const prevOverflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    drawerRef.current?.focus()
+    return () => {
+      document.removeEventListener('keydown', onKey)
+      document.body.style.overflow = prevOverflow
+    }
+  }, [drawerOpen])
 
   // Fetch saved gig IDs when user is logged in
   useEffect(() => {
@@ -63,7 +96,7 @@ export default function Browse() {
         setError(err instanceof Error ? err.message : 'Failed to load gigs')
       })
       .finally(() => setLoading(false))
-  }, [category, query, sort, minBudget, maxBudget])
+  }, [category, query, sort, minBudget, maxBudget, reloadKey])
 
   const handleToggleSave = useCallback(async (gigId: string, newSaved: boolean) => {
     if (!user) return
@@ -97,12 +130,45 @@ export default function Browse() {
 
   const categoryData = categories.find((c) => c.slug === category)
 
+  const activeFilterCount =
+    (category ? 1 : 0) +
+    (query ? 1 : 0) +
+    (minBudget > 0 ? 1 : 0) +
+    (maxBudget < 500 ? 1 : 0) +
+    (sort !== 'relevance' ? 1 : 0) +
+    (deliveryDays !== 30 ? 1 : 0) +
+    (minRating > 0 ? 1 : 0)
+
+  const resetFilters = () => {
+    setMinBudget(0)
+    setMaxBudget(500)
+    setSort('relevance')
+    setDeliveryDays(30)
+    setMinRating(0)
+    setSearchDraft('')
+    if (category || query) navigate('/browse')
+  }
+
+  const submitSearch = (e: React.FormEvent) => {
+    e.preventDefault()
+    const q = searchDraft.trim()
+    const base = category ? '/browse/' + category : '/browse'
+    navigate(q ? base + '?q=' + encodeURIComponent(q) : base)
+  }
+
+  const closeDrawer = () => {
+    setDrawerOpen(false)
+    filtersBtnRef.current?.focus()
+  }
+
+  const gigWord = filtered.length === 1 ? 'Gig' : 'Gigs'
+
   return (
-    <div className="container" style={{ paddingTop: 32, paddingBottom: 32 }}>
-      <div style={{ marginBottom: 24 }}>
+    <div className="container browse-page" style={{ paddingTop: 24, paddingBottom: 48 }}>
+      <div className="browse-heading" style={{ marginBottom: 16 }}>
         {query ? (
           <h1 style={{ fontSize: 24, marginBottom: 6 }}>
-            Results for "<span style={{ color: '#F0C040' }}>{query}</span>"
+            Results for "<span style={{ color: '#E0A458' }}>{query}</span>"
           </h1>
         ) : categoryData ? (
           <h1 style={{ fontSize: 24, marginBottom: 6 }}>
@@ -116,11 +182,64 @@ export default function Browse() {
         </p>
       </div>
 
+
+      {/* Mobile-only: search + Filters trigger + category chip rail (drawer collapsed by default) */}
+      <div className="browse-mobile-controls">
+        <div className="browse-mobile-row">
+          <form role="search" onSubmit={submitSearch} className="browse-mobile-search">
+            <Search size={16} aria-hidden="true" />
+            <input
+              type="search"
+              value={searchDraft}
+              onChange={(e) => setSearchDraft(e.target.value)}
+              placeholder="Search gigs"
+              aria-label="Search gigs"
+            />
+          </form>
+          <button
+            ref={filtersBtnRef}
+            type="button"
+            className="browse-filters-btn"
+            onClick={() => setDrawerOpen(true)}
+            aria-haspopup="dialog"
+            aria-expanded={drawerOpen}
+            aria-controls="browse-filter-drawer"
+          >
+            <SlidersHorizontal size={16} aria-hidden="true" />
+            Filters
+            {activeFilterCount > 0 && (
+              <span className="browse-filter-badge" aria-label={activeFilterCount + ' active filters'}>{activeFilterCount}</span>
+            )}
+          </button>
+          {activeFilterCount > 0 && (
+            <button type="button" className="browse-reset-pill" onClick={resetFilters} aria-label="Reset all filters">
+              <RotateCcw size={14} aria-hidden="true" /> Reset
+            </button>
+          )}
+        </div>
+        <div className="browse-chip-rail" role="list" aria-label="Categories">
+          <Link role="listitem" to="/browse" className={'browse-chip' + (!category ? ' is-active' : '')} aria-current={!category ? 'page' : undefined}>
+            All{liveTotalLabel(categories)}
+          </Link>
+          {categories.map((c) => (
+            <Link
+              role="listitem"
+              key={c.id}
+              to={'/browse/' + c.slug}
+              className={'browse-chip' + (category === c.slug ? ' is-active' : '')}
+              aria-current={category === c.slug ? 'page' : undefined}
+            >
+              {c.name} ({c.gigCount.toLocaleString()})
+            </Link>
+          ))}
+        </div>
+      </div>
+
       <div className="layout-browse">
-        <aside>
+        <aside className="browse-desktop-filters">
           <div
             style={{
-              background: '#1A1A24',
+              background: '#1C201D',
               border: '1px solid var(--border)',
               borderRadius: 'var(--radius-md)',
               padding: 20,
@@ -128,7 +247,7 @@ export default function Browse() {
             className="sticky-panel"
           >
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 20 }}>
-              <SlidersHorizontal size={16} color="#F0C040" />
+              <SlidersHorizontal size={16} color="#E0A458" />
               <h3 style={{ fontSize: 15, fontWeight: 600 }}>Filters</h3>
             </div>
 
@@ -142,8 +261,8 @@ export default function Browse() {
                     padding: '6px 10px',
                     borderRadius: 6,
                     fontSize: 13,
-                    color: !category ? '#F0C040' : 'var(--text-secondary)',
-                    background: !category ? 'rgba(240,192,64,0.12)' : 'none',
+                    color: !category ? '#E0A458' : 'var(--text-secondary)',
+                    background: !category ? 'rgba(224, 164, 88,0.12)' : 'none',
                   }}
                 >
                   All Categories
@@ -156,8 +275,8 @@ export default function Browse() {
                       padding: '6px 10px',
                       borderRadius: 6,
                       fontSize: 13,
-                      color: category === c.slug ? '#F0C040' : 'var(--text-secondary)',
-                      background: category === c.slug ? 'rgba(240,192,64,0.12)' : 'none',
+                      color: category === c.slug ? '#E0A458' : 'var(--text-secondary)',
+                      background: category === c.slug ? 'rgba(224, 164, 88,0.12)' : 'none',
                       display: 'flex',
                       justifyContent: 'space-between',
                     }}
@@ -176,7 +295,7 @@ export default function Browse() {
               <p style={{ fontSize: 13, fontWeight: 600, marginBottom: 10, color: 'var(--text-secondary)' }}>BUDGET RANGE</p>
               <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 6 }}>
                 <span style={{ fontSize: 13, color: 'var(--text-muted)' }}>Min</span>
-                <span style={{ fontSize: 13, fontWeight: 600, color: '#F0C040' }}>
+                <span style={{ fontSize: 13, fontWeight: 600, color: '#E0A458' }}>
                   {minBudget} Pi
                 </span>
               </div>
@@ -187,11 +306,11 @@ export default function Browse() {
                 step={10}
                 value={minBudget}
                 onChange={(e) => setMinBudget(Math.min(+e.target.value, maxBudget - 10))}
-                style={{ width: '100%', accentColor: '#F0C040', marginBottom: 10 }}
+                style={{ width: '100%', accentColor: '#E0A458', marginBottom: 10 }}
               />
               <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 6 }}>
                 <span style={{ fontSize: 13, color: 'var(--text-muted)' }}>Max</span>
-                <span style={{ fontSize: 13, fontWeight: 600, color: '#F0C040' }}>
+                <span style={{ fontSize: 13, fontWeight: 600, color: '#E0A458' }}>
                   {maxBudget === 500 ? '∞' : maxBudget} Pi
                 </span>
               </div>
@@ -202,7 +321,7 @@ export default function Browse() {
                 step={10}
                 value={maxBudget}
                 onChange={(e) => setMaxBudget(Math.max(+e.target.value, minBudget + 10))}
-                style={{ width: '100%', accentColor: '#F0C040' }}
+                style={{ width: '100%', accentColor: '#E0A458' }}
               />
             </div>
 
@@ -222,8 +341,8 @@ export default function Browse() {
                       fontSize: 13,
                       textAlign: 'left',
                       cursor: 'pointer',
-                      background: deliveryDays === days ? 'rgba(240,192,64,0.12)' : 'none',
-                      color: deliveryDays === days ? '#F0C040' : 'var(--text-secondary)',
+                      background: deliveryDays === days ? 'rgba(224, 164, 88,0.12)' : 'none',
+                      color: deliveryDays === days ? '#E0A458' : 'var(--text-secondary)',
                       border: 'none',
                     }}
                   >
@@ -250,8 +369,8 @@ export default function Browse() {
                     width: '100%',
                     textAlign: 'left',
                     cursor: 'pointer',
-                    background: minRating === r ? 'rgba(240,192,64,0.12)' : 'none',
-                    color: minRating === r ? '#F0C040' : 'var(--text-secondary)',
+                    background: minRating === r ? 'rgba(224, 164, 88,0.12)' : 'none',
+                    color: minRating === r ? '#E0A458' : 'var(--text-secondary)',
                     border: 'none',
                   }}
                 >
@@ -281,7 +400,7 @@ export default function Browse() {
                   value={sort}
                   onChange={(e) => setSort(e.target.value as GigSort | 'relevance')}
                   style={{
-                    background: '#1A1A24',
+                    background: '#1C201D',
                     border: '1px solid var(--border)',
                     borderRadius: 6,
                     color: 'var(--text-primary)',
@@ -315,7 +434,7 @@ export default function Browse() {
                 <Link
                   to="/saved"
                   className="btn btn-ghost"
-                  style={{ padding: '6px 10px', fontSize: 12, display: 'flex', alignItems: 'center', gap: 4, color: '#F0C040' }}
+                  style={{ padding: '6px 10px', fontSize: 12, display: 'flex', alignItems: 'center', gap: 4, color: '#E0A458' }}
                 >
                   <Bookmark size={14} /> Saved
                 </Link>
@@ -323,14 +442,14 @@ export default function Browse() {
               <button
                 onClick={() => setView('grid')}
                 className="btn btn-ghost"
-                style={{ padding: '6px 8px', color: view === 'grid' ? '#F0C040' : 'var(--text-muted)' }}
+                style={{ padding: '6px 8px', color: view === 'grid' ? '#E0A458' : 'var(--text-muted)' }}
               >
                 <Grid size={16} />
               </button>
               <button
                 onClick={() => setView('list')}
                 className="btn btn-ghost"
-                style={{ padding: '6px 8px', color: view === 'list' ? '#F0C040' : 'var(--text-muted)' }}
+                style={{ padding: '6px 8px', color: view === 'list' ? '#E0A458' : 'var(--text-muted)' }}
               >
                 <List size={16} />
               </button>
@@ -338,20 +457,12 @@ export default function Browse() {
           </div>
 
           {/* Error state */}
-          {error && (
-            <div
-              style={{
-                background: 'rgba(239,68,68,0.1)',
-                border: '1px solid rgba(239,68,68,0.3)',
-                borderRadius: 8,
-                padding: '16px 20px',
-                marginBottom: 20,
-                color: 'var(--error)',
-                fontSize: 14,
-              }}
-            >
-              {error}
-            </div>
+          {error && !loading && (
+            <ErrorState
+              title="Couldn't load gigs"
+              description={error}
+              onRetry={() => setReloadKey((k) => k + 1)}
+            />
           )}
 
           {/* Loading skeleton */}
@@ -362,7 +473,7 @@ export default function Browse() {
                   key={i}
                   style={{
                     height: 300,
-                    background: '#1A1A24',
+                    background: '#1C201D',
                     borderRadius: 'var(--radius-md)',
                     animation: 'pulse 1.5s ease-in-out infinite',
                     opacity: 0.6,
@@ -402,6 +513,128 @@ export default function Browse() {
           )}
         </div>
       </div>
+
+      {/* Mobile filter bottom sheet */}
+      {drawerOpen && (
+        <div className="browse-drawer-root">
+          <div className="browse-drawer-backdrop" onClick={closeDrawer} aria-hidden="true" />
+          <div
+            id="browse-filter-drawer"
+            ref={drawerRef}
+            className="browse-drawer"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="browse-filter-drawer-title"
+            tabIndex={-1}
+          >
+            <div className="browse-drawer-handle" aria-hidden="true" />
+            <div className="browse-drawer-head">
+              <h2 id="browse-filter-drawer-title" style={{ fontSize: 18 }}>Filters</h2>
+              <button type="button" className="browse-drawer-close" onClick={closeDrawer} aria-label="Close filters">
+                <X size={20} />
+              </button>
+            </div>
+
+            <div className="browse-drawer-body">
+              <p className="browse-drawer-label">CATEGORY</p>
+              <div className="browse-drawer-chips">
+                <Link to="/browse" onClick={closeDrawer} className={'browse-chip' + (!category ? ' is-active' : '')}>All Categories</Link>
+                {categories.map((c) => (
+                  <Link key={c.id} to={'/browse/' + c.slug} onClick={closeDrawer} className={'browse-chip' + (category === c.slug ? ' is-active' : '')}>
+                    {c.name}
+                  </Link>
+                ))}
+              </div>
+
+              <label className="browse-drawer-label" htmlFor="browse-drawer-sort">SORT BY</label>
+              <select
+                id="browse-drawer-sort"
+                className="browse-drawer-select"
+                value={sort}
+                onChange={(e) => setSort(e.target.value as GigSort | 'relevance')}
+              >
+                {SORT_OPTIONS.map((o) => (
+                  <option key={o.value} value={o.value}>{o.label}</option>
+                ))}
+              </select>
+
+              <p className="browse-drawer-label">PRICE (Pi)</p>
+              <div className="browse-price-inputs">
+                <label>
+                  <span>Min Pi</span>
+                  <input
+                    type="number"
+                    inputMode="numeric"
+                    min={0}
+                    max={490}
+                    value={minBudget}
+                    onChange={(e) => {
+                      const v = Math.max(0, Math.min(490, Number(e.target.value) || 0))
+                      setMinBudget(v)
+                      if (v >= maxBudget) setMaxBudget(Math.min(500, v + 10))
+                    }}
+                    aria-label="Minimum price in Pi"
+                  />
+                </label>
+                <label>
+                  <span>Max Pi</span>
+                  <input
+                    type="number"
+                    inputMode="numeric"
+                    min={10}
+                    placeholder="Any"
+                    value={maxBudget >= 500 ? '' : maxBudget}
+                    onChange={(e) => {
+                      const raw = e.target.value
+                      if (raw === '') { setMaxBudget(500); return }
+                      const v = Math.max(minBudget + 10, Math.min(500, Number(raw) || 500))
+                      setMaxBudget(v)
+                    }}
+                    aria-label="Maximum price in Pi"
+                  />
+                </label>
+              </div>
+
+              <p className="browse-drawer-label">DELIVERY TIME</p>
+              <div className="browse-drawer-chips">
+                {[3, 7, 14, 30].map((days) => (
+                  <button
+                    key={days}
+                    type="button"
+                    onClick={() => setDeliveryDays(days)}
+                    className={'browse-chip' + (deliveryDays === days ? ' is-active' : '')}
+                    aria-pressed={deliveryDays === days}
+                  >
+                    {days === 30 ? 'Any time' : 'Up to ' + days + ' days'}
+                  </button>
+                ))}
+              </div>
+
+              <p className="browse-drawer-label">MIN RATING</p>
+              <div className="browse-drawer-chips">
+                {[4.5, 4.0, 3.5, 0].map((r) => (
+                  <button
+                    key={r}
+                    type="button"
+                    onClick={() => setMinRating(r)}
+                    className={'browse-chip' + (minRating === r ? ' is-active' : '')}
+                    aria-pressed={minRating === r}
+                  >
+                    {r === 0 ? 'Any rating' : r.toFixed(1) + '+ ★'}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="browse-drawer-foot">
+              <button type="button" className="browse-clear-btn" onClick={resetFilters}>Clear all</button>
+              <button type="button" className="btn btn-primary browse-show-btn" onClick={closeDrawer}>
+                {loading ? 'Updating…' : 'Show ' + filtered.length + ' ' + gigWord}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   )
 }

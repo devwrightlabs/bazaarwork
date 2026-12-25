@@ -1112,6 +1112,27 @@ console.log('\n[s] Support Hub & Fail-Closed Billing (403 / 503 Guards)')
   delete process.env.SUPPORT_ADMIN_TOKEN
 }
 
+  // ── [t] GET /validation-key.txt is always text/plain, never the SPA HTML shell ──
+  console.log('\n[t] Domain validation key (text/plain)')
+  const vkEnvKeys = ['VALIDATION_KEY_TXT', 'VALADATIONKEYTXT'] as const
+  const vkSaved = vkEnvKeys.map((k) => process.env[k])
+  for (const k of vkEnvKeys) delete process.env[k]
+  const vkUnset = await request(app).get('/validation-key.txt')
+  assert('GET /validation-key.txt unset -> 404', vkUnset.status === 404)
+  assert('GET /validation-key.txt unset -> text/plain (never text/html)', String(vkUnset.headers['content-type']).startsWith('text/plain'))
+  assert('GET /validation-key.txt unset -> plain body', vkUnset.text.trim() === 'validation-key.txt not configured')
+
+  process.env.VALADATIONKEYTXT = '  test-validation-key-alias  '
+  const vkAlias = await request(app).get('/validation-key.txt')
+  assert('GET /validation-key.txt via VALADATIONKEYTXT alias -> 200 text/plain trimmed', vkAlias.status === 200 && String(vkAlias.headers['content-type']).startsWith('text/plain') && vkAlias.text === 'test-validation-key-alias')
+
+  process.env.VALIDATION_KEY_TXT = 'test-validation-key-primary'
+  const vkSet = await request(app).get('/validation-key.txt')
+  assert('GET /validation-key.txt configured -> 200', vkSet.status === 200)
+  assert('GET /validation-key.txt configured -> text/plain (never text/html)', String(vkSet.headers['content-type']).startsWith('text/plain'))
+  assert('GET /validation-key.txt configured -> returns trimmed key', vkSet.text === 'test-validation-key-primary')
+  vkEnvKeys.forEach((k, i) => { if (vkSaved[i] === undefined) delete process.env[k]; else process.env[k] = vkSaved[i] })
+
 // ── Summary ──────────────────────────────────────────────────────────────────
 console.log(`\n${'─'.repeat(50)}`)
 console.log(`Results: ${passed} passed, ${failed} failed`)

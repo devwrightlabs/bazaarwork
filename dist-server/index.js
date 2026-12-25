@@ -608,7 +608,7 @@ async function runSeed() {
   }
   console.log(`Seeded ${sellers.length} sellers and ${gigSeeds.length} gigs.`);
 }
-var sellers, gigSeeds;
+var sellers, gigSeeds, entryFile;
 var init_seed = __esm({
   "server/seed.ts"() {
     init_db();
@@ -718,7 +718,8 @@ var init_seed = __esm({
       { sellerIdx: 3, title: "Pi Network Marketing Strategy & Community Growth", description: "Full marketing playbook for your Pi project: social media strategy, community management, and growth hacking tactics.", category: "marketing", price: 25, rating: 0, reviewCount: 0, deliveryDays: 3, tags: ["Marketing", "Social Media", "Community", "Growth"], image: "https://images.unsplash.com/photo-1460925895917-afdab827c52f?w=600&q=80", featured: false },
       { sellerIdx: 2, title: "DeFi Protocol Architecture & Technical Consulting", description: "Expert consulting for your DeFi project on Pi Network. Architecture review, tokenomics, and implementation roadmap.", category: "development", price: 120, rating: 0, reviewCount: 0, deliveryDays: 3, tags: ["DeFi", "Consulting", "Architecture", "Tokenomics"], image: "https://images.unsplash.com/photo-1551288049-bebda4e38f71?w=600&q=80", featured: false }
     ];
-    if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+    entryFile = process.argv[1] ? pathToFileURL(process.argv[1]).pathname : "";
+    if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href && entryFile.split(/[\\/]/).pop()?.startsWith("seed.")) {
       initDb().then(runSeed).then(async () => {
         if (pool) await pool.end();
         process.exit(0);
@@ -3894,6 +3895,12 @@ function buildApp() {
     next();
   });
   app.use(sessionMiddleware());
+  app.get("/validation-key.txt", (_req, res) => {
+    const key = (process.env.VALIDATION_KEY_TXT || process.env.VALADATIONKEYTXT || "").trim();
+    res.setHeader("Content-Type", "text/plain; charset=utf-8");
+    res.setHeader("Cache-Control", "no-store");
+    res.status(key ? 200 : 404).send(key || "validation-key.txt not configured");
+  });
   app.use("/api/health", (_req, res) => res.json({ ok: true, piMode: PI_MODE, paidUpgradesAvailable: isPaidRailConfigured(process.env) }));
   app.use("/api", createApiRouter());
   app.use("/api", (err, _req, res, _next) => {

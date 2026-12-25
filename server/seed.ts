@@ -218,7 +218,10 @@ export async function runSeed() {
 
 // Standalone runner: only when executed directly (`tsx server/seed.ts` /
 // `npm run seed:local`), never when imported by the server for auto-seed.
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+// Also require the entry filename to be seed.*: when bundled into dist-server/index.js,
+// import.meta.url equals the bundle path, which would otherwise run the seed and exit the server.
+const entryFile = process.argv[1] ? pathToFileURL(process.argv[1]).pathname : ''
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href && entryFile.split(/[\\/]/).pop()?.startsWith('seed.')) {
   initDb()
     .then(runSeed)
     .then(async () => {

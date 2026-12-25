@@ -46,7 +46,7 @@ export default function ShareGigModal({ gig, onClose }: Props) {
         position: 'fixed',
         inset: 0,
         zIndex: 1000,
-        background: 'rgba(10, 6, 18, 0.78)',
+        background: 'rgba(10, 12, 11, 0.78)',
         backdropFilter: 'blur(6px)',
         display: 'flex',
         alignItems: 'center',
@@ -57,7 +57,7 @@ export default function ShareGigModal({ gig, onClose }: Props) {
     >
       <div
         className="card"
-        style={{ width: '100%', maxWidth: 500, padding: 24, border: '1px solid rgba(155, 89, 182, 0.35)' }}
+        style={{ width: '100%', maxWidth: 500, padding: 24, border: '1px solid rgba(217, 145, 59, 0.35)' }}
         onClick={(e) => e.stopPropagation()}
       >
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 16 }}>
@@ -76,7 +76,7 @@ export default function ShareGigModal({ gig, onClose }: Props) {
             borderRadius: 14,
             overflow: 'hidden',
             border: '1px solid var(--border)',
-            background: 'linear-gradient(145deg, rgba(124,58,237,0.18), rgba(20,16,36,0.95))',
+            background: 'linear-gradient(145deg, rgba(13, 110, 110,0.18), rgba(20,16,36,0.95))',
             marginBottom: 18,
           }}
         >
@@ -86,7 +86,7 @@ export default function ShareGigModal({ gig, onClose }: Props) {
               style={{
                 position: 'absolute',
                 inset: 0,
-                background: 'linear-gradient(to top, rgba(15,10,28,0.92), transparent 60%)',
+                background: 'linear-gradient(to top, rgba(18,20,18,0.92), transparent 60%)',
               }}
             />
             <div style={{ position: 'absolute', top: 10, left: 10, display: 'flex', gap: 6, flexWrap: 'wrap' }}>

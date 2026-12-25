@@ -97,7 +97,7 @@ export default function Login() {
             style={{
               marginTop: 12,
               background: 'var(--bg-surface)',
-              border: '1px solid rgba(108, 60, 225, 0.35)',
+              border: '1px solid rgba(13, 110, 110, 0.35)',
               borderRadius: 'var(--radius-sm)',
               padding: '10px 14px',
               fontSize: 13,

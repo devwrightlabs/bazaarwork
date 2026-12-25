@@ -11,9 +11,9 @@ export default function BrandMark({ size = 32 }: { size?: number }) {
     >
       <defs>
         <linearGradient id="bwWarmGrad" x1="0" y1="0" x2="36" y2="36" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#F59E0B" />
+          <stop offset="0%" stopColor="#D9913B" />
           <stop offset="55%" stopColor="#D97706" />
-          <stop offset="100%" stopColor="#6C3CE1" />
+          <stop offset="100%" stopColor="#0D6E6E" />
         </linearGradient>
       </defs>
       <rect width="36" height="36" rx="9" fill="url(#bwWarmGrad)" />

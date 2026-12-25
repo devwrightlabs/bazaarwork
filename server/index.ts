@@ -53,6 +53,14 @@ export function buildApp(): Express {
   })
 
   app.use(sessionMiddleware())
+  // Domain validation key: always text/plain, never the SPA HTML shell.
+  app.get('/validation-key.txt', (_req, res) => {
+    const key = (process.env.VALIDATION_KEY_TXT || process.env.VALADATIONKEYTXT || '').trim()
+    res.setHeader('Content-Type', 'text/plain; charset=utf-8')
+    res.setHeader('Cache-Control', 'no-store')
+    res.status(key ? 200 : 404).send(key || 'validation-key.txt not configured')
+  })
+
   app.use('/api/health', (_req, res) => res.json({ ok: true, piMode: PI_MODE, paidUpgradesAvailable: isPaidRailConfigured(process.env) }))
   app.use('/api', createApiRouter())
 

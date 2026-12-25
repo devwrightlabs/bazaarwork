@@ -42,37 +42,33 @@ export default function Home() {
   return (
     <div>
       {/* Hero */}
-      <section style={{
+      <section className="home-hero" style={{
         padding: '80px 0 100px',
-        background: 'linear-gradient(180deg, rgba(108,60,225,0.08) 0%, transparent 100%)',
+        background: 'linear-gradient(180deg, rgba(13, 110, 110,0.08) 0%, transparent 100%)',
         position: 'relative',
         overflow: 'hidden',
       }}>
         <div style={{
           position: 'absolute', top: -100, left: '10%',
           width: 600, height: 600,
-          background: 'radial-gradient(circle, rgba(108,60,225,0.12) 0%, transparent 70%)',
+          background: 'radial-gradient(circle, rgba(13, 110, 110,0.12) 0%, transparent 70%)',
           pointerEvents: 'none',
         }} />
         <div style={{
           position: 'absolute', bottom: -100, right: '5%',
           width: 400, height: 400,
-          background: 'radial-gradient(circle, rgba(139,92,246,0.08) 0%, transparent 70%)',
+          background: 'radial-gradient(circle, rgba(45, 212, 191,0.08) 0%, transparent 70%)',
           pointerEvents: 'none',
         }} />
 
         <div className="container" style={{ textAlign: 'center', position: 'relative' }}>
           <div className="badge badge-gold" style={{ marginBottom: 20, display: 'inline-flex' }}>
-            Escrow-Protected Freelance Marketplace · 0% Freelancer Fee
+            0% Freelancer Fee · Pi Escrow
           </div>
 
           <h1 style={{ fontSize: 'clamp(28px, 5.2vw, 52px)', fontWeight: 700, marginBottom: 16, lineHeight: 1.15, maxWidth: 760, marginLeft: 'auto', marginRight: 'auto' }}>
             Hiring in Pi shouldn&apos;t mean{' '}
-            <span style={{
-              background: 'linear-gradient(135deg, #F59E0B, #8B5CF6)',
-              WebkitBackgroundClip: 'text',
-              WebkitTextFillColor: 'transparent',
-            }}>
+            <span style={{ color: 'var(--accent-light)' }}>
               trusting a stranger upfront
             </span>
           </h1>
@@ -96,60 +92,27 @@ export default function Home() {
             )}
           </div>
 
-          <div style={{ display: 'flex', justifyContent: 'center', gap: 8, marginTop: 24, flexWrap: 'wrap' }}>
-            {[
-              { label: 'Need a Pi app built?', to: '/browse/development' },
-              { label: 'Need design or branding?', to: '/browse/design' },
-              { label: 'How escrow protects you', to: '/refund' },
-              { label: 'Request a feature', to: '/support' },
-            ].map((chip) => (
-              <Link
-                key={chip.label}
-                to={chip.to}
-                style={{
-                  padding: '8px 14px',
-                  borderRadius: 999,
-                  background: 'var(--bg-card)',
-                  border: '1px solid var(--border-light)',
-                  fontSize: 12.5,
-                  color: 'var(--text-secondary)',
-                }}
-              >
-                {chip.label} →
+          <div className="home-hero-featured" aria-label="Featured gigs">
+            {!loading && !loadError && featuredGigs.slice(0, 3).map((gig) => (
+              <Link key={gig.id} to={'/gig/' + gig.id} className="home-hero-gig">
+                <span className="home-hero-gig-title">{gig.title}</span>
+                <span className="home-hero-gig-meta">
+                  <span>{gig.seller?.displayName}</span>
+                  <strong>{gig.packages.basic.price} Pi</strong>
+                </span>
               </Link>
             ))}
           </div>
 
-          <div style={{ display: 'flex', justifyContent: 'center', gap: 12, marginTop: 56, flexWrap: 'wrap' }}>
-            {[
-              { icon: <Shield size={16} />, label: 'Escrow-protected payments' },
-              { icon: <Zap size={16} />, label: 'Pi-native, no fiat' },
-              { icon: <Globe size={16} />, label: 'Open to Pioneers worldwide' },
-            ].map((item) => (
-              <div
-                key={item.label}
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: 8,
-                  padding: '8px 16px',
-                  background: 'var(--bg-card)',
-                  border: '1px solid var(--border)',
-                  borderRadius: 999,
-                  color: 'var(--text-secondary)',
-                  fontSize: 13,
-                }}
-              >
-                <span style={{ color: 'var(--primary-light)' }}>{item.icon}</span>
-                {item.label}
-              </div>
-            ))}
+          <div className="home-hero-links">
+            <Link to="/refund">How escrow protects you →</Link>
+            <Link to="/support">Request a feature →</Link>
           </div>
         </div>
       </section>
 
       {/* Categories */}
-      <section style={{ padding: '64px 0' }}>
+      <section className="home-section" style={{ padding: '64px 0' }}>
         <div className="container">
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', marginBottom: 32 }}>
             <div>
@@ -176,7 +139,7 @@ export default function Home() {
                   display: 'block',
                 }}
                 onMouseEnter={(e) => {
-                  e.currentTarget.style.borderColor = 'rgba(108,60,225,0.4)'
+                  e.currentTarget.style.borderColor = 'rgba(13, 110, 110,0.4)'
                   e.currentTarget.style.background = 'var(--bg-hover)'
                   e.currentTarget.style.transform = 'translateY(-2px)'
                 }}
@@ -196,7 +159,7 @@ export default function Home() {
       </section>
 
       {/* Featured Gigs */}
-      <section style={{ padding: '64px 0', background: 'rgba(17,18,36,0.5)' }}>
+      <section className="home-section" style={{ padding: '64px 0', background: 'rgba(25,28,25,0.6)' }}>
         <div className="container">
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', marginBottom: 32 }}>
             <div>
@@ -233,7 +196,7 @@ export default function Home() {
       </section>
 
       {/* How it works */}
-      <section style={{ padding: '80px 0' }}>
+      <section className="home-section" style={{ padding: '80px 0' }}>
         <div className="container">
           <div style={{ textAlign: 'center', marginBottom: 48 }}>
             <h2 className="section-title">How BazaarWork Works</h2>
@@ -247,7 +210,7 @@ export default function Home() {
               { step: '03', title: 'Pay in Pi', desc: 'Funds held in escrow, released on delivery approval. Safe for both sides.', icon: <Shield size={28} color="var(--primary-light)" /> },
             ].map((step) => (
               <div key={step.step} style={{ background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 'var(--radius-lg)', padding: '32px 28px', position: 'relative' }}>
-                <span style={{ position: 'absolute', top: 20, right: 20, fontSize: 36, fontWeight: 800, color: 'rgba(108,60,225,0.12)', fontFamily: 'Space Grotesk', lineHeight: 1 }}>
+                <span style={{ position: 'absolute', top: 20, right: 20, fontSize: 36, fontWeight: 800, color: 'rgba(13, 110, 110,0.12)', fontFamily: 'Space Grotesk', lineHeight: 1 }}>
                   {step.step}
                 </span>
                 <div style={{ marginBottom: 16 }}>{step.icon}</div>
@@ -260,7 +223,7 @@ export default function Home() {
       </section>
 
       {/* Why Pi */}
-      <section style={{ padding: '64px 0', background: 'rgba(17,18,36,0.5)' }}>
+      <section className="home-section" style={{ padding: '64px 0', background: 'rgba(25,28,25,0.6)' }}>
         <div className="container">
           <div className="grid-two">
             <div>
@@ -276,7 +239,7 @@ export default function Home() {
                   { icon: <TrendingUp size={18} />, title: 'Low Fees', desc: 'Minimal network fees compared to credit cards or wire transfers. More Pi stays in your pocket.' },
                 ].map((item) => (
                   <div key={item.title} style={{ display: 'flex', gap: 14 }}>
-                    <div style={{ width: 36, height: 36, background: 'var(--primary-glow)', border: '1px solid rgba(108,60,225,0.3)', borderRadius: 10, display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--primary-light)', flexShrink: 0 }}>
+                    <div style={{ width: 36, height: 36, background: 'var(--primary-glow)', border: '1px solid rgba(13, 110, 110,0.3)', borderRadius: 10, display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--primary-light)', flexShrink: 0 }}>
                       {item.icon}
                     </div>
                     <div>
@@ -287,7 +250,7 @@ export default function Home() {
                 ))}
               </div>
             </div>
-            <div style={{ background: 'linear-gradient(135deg, rgba(108,60,225,0.15), rgba(139,92,246,0.05))', border: '1px solid rgba(108,60,225,0.2)', borderRadius: 'var(--radius-xl)', padding: 40, textAlign: 'center' }}>
+            <div style={{ background: 'linear-gradient(135deg, rgba(13, 110, 110,0.15), rgba(45, 212, 191,0.05))', border: '1px solid rgba(13, 110, 110,0.2)', borderRadius: 'var(--radius-xl)', padding: 40, textAlign: 'center' }}>
               <div style={{ display: 'flex', justifyContent: 'center', margin: '0 auto 24px' }}><BrandMark size={72} /></div>
               <h3 style={{ fontSize: 22, marginBottom: 8 }}>Pi Network</h3>
               <p style={{ color: 'var(--text-secondary)', fontSize: 14, marginBottom: 24 }}>
@@ -312,10 +275,10 @@ export default function Home() {
       </section>
 
       {/* CTA */}
-      <section style={{ padding: '80px 0' }}>
+      <section className="home-section" style={{ padding: '80px 0' }}>
         <div className="container">
-          <div style={{ background: 'linear-gradient(135deg, rgba(108,60,225,0.2), rgba(139,92,246,0.1))', border: '1px solid rgba(108,60,225,0.3)', borderRadius: 'var(--radius-xl)', padding: '60px 40px', textAlign: 'center', position: 'relative', overflow: 'hidden' }}>
-            <div style={{ position: 'absolute', top: -80, left: '50%', transform: 'translateX(-50%)', width: 400, height: 400, background: 'radial-gradient(circle, rgba(108,60,225,0.15) 0%, transparent 70%)', pointerEvents: 'none' }} />
+          <div style={{ background: 'linear-gradient(135deg, rgba(13, 110, 110,0.2), rgba(45, 212, 191,0.1))', border: '1px solid rgba(13, 110, 110,0.3)', borderRadius: 'var(--radius-xl)', padding: '60px 40px', textAlign: 'center', position: 'relative', overflow: 'hidden' }}>
+            <div style={{ position: 'absolute', top: -80, left: '50%', transform: 'translateX(-50%)', width: 400, height: 400, background: 'radial-gradient(circle, rgba(13, 110, 110,0.15) 0%, transparent 70%)', pointerEvents: 'none' }} />
             <h2 style={{ fontSize: 36, marginBottom: 16, position: 'relative' }}>Ready to Start?</h2>
             <p style={{ color: 'var(--text-secondary)', fontSize: 16, maxWidth: 500, margin: '0 auto 32px', position: 'relative' }}>
               Join Pi pioneers earning and hiring on BazaarWork — escrow-protected, paid entirely in Pi.
