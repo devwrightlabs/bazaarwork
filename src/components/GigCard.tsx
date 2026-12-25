@@ -31,8 +31,8 @@ export default function GigCard({ gig, isSaved = false, onToggleSave }: Props) {
   }
 
   return (
-    <Link to={`/gig/${gig.id}`} style={{ display: 'block' }}>
-      <div className="card" style={{ cursor: 'pointer' }}>
+    <article className="card" style={{ position: 'relative', cursor: 'pointer' }}>
+      <Link to={`/gig/${gig.id}`} style={{ display: 'block', color: 'inherit', textDecoration: 'none' }}>
         {/* Image */}
         <div style={{ position: 'relative', height: 180, overflow: 'hidden' }}>
           <img
@@ -62,42 +62,7 @@ export default function GigCard({ gig, isSaved = false, onToggleSave }: Props) {
               </span>
             )}
           </div>
-          {/* Bookmark button */}
-          <button
-            aria-label={isSaved ? 'Remove bookmark' : 'Bookmark this gig'}
-            style={{
-              position: 'absolute',
-              top: 6,
-              right: 6,
-              background: isSaved ? 'rgba(224, 164, 88,0.85)' : 'rgba(0,0,0,0.5)',
-              border: 'none',
-              borderRadius: '50%',
-              width: 44,
-              height: 44,
-              minWidth: 44,
-              minHeight: 44,
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              cursor: onToggleSave ? 'pointer' : 'default',
-              backdropFilter: 'blur(4px)',
-              transition: 'background 0.2s',
-            }}
-            onClick={handleBookmark}
-            onMouseEnter={(e) => {
-              if (!onToggleSave) return
-              e.currentTarget.style.background = isSaved ? 'rgba(224, 164, 88,1)' : 'rgba(13, 110, 110,0.7)'
-            }}
-            onMouseLeave={(e) => {
-              e.currentTarget.style.background = isSaved ? 'rgba(224, 164, 88,0.85)' : 'rgba(0,0,0,0.5)'
-            }}
-          >
-            <Bookmark
-              size={16}
-              color={isSaved ? '#101210' : 'white'}
-              fill={isSaved ? '#101210' : 'none'}
-            />
-          </button>
+
         </div>
 
         {/* Seller info */}
@@ -185,7 +150,44 @@ export default function GigCard({ gig, isSaved = false, onToggleSave }: Props) {
             </span>
           </div>
         </div>
-      </div>
-    </Link>
+      </Link>
+          {/* Bookmark button */}
+          <button
+            aria-label={isSaved ? 'Remove bookmark' : 'Bookmark this gig'}
+            style={{
+              position: 'absolute',
+              top: 6,
+              right: 6,
+              zIndex: 2,
+              background: isSaved ? 'rgba(224, 164, 88,0.85)' : 'rgba(0,0,0,0.5)',
+              border: 'none',
+              borderRadius: '50%',
+              width: 44,
+              height: 44,
+              minWidth: 44,
+              minHeight: 44,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              cursor: onToggleSave ? 'pointer' : 'default',
+              backdropFilter: 'blur(4px)',
+              transition: 'background 0.2s',
+            }}
+            onClick={handleBookmark}
+            onMouseEnter={(e) => {
+              if (!onToggleSave) return
+              e.currentTarget.style.background = isSaved ? 'rgba(224, 164, 88,1)' : 'rgba(13, 110, 110,0.7)'
+            }}
+            onMouseLeave={(e) => {
+              e.currentTarget.style.background = isSaved ? 'rgba(224, 164, 88,0.85)' : 'rgba(0,0,0,0.5)'
+            }}
+          >
+            <Bookmark
+              size={16}
+              color={isSaved ? '#101210' : 'white'}
+              fill={isSaved ? '#101210' : 'none'}
+            />
+          </button>
+    </article>
   )
 }
