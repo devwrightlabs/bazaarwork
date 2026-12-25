@@ -4,6 +4,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { storage } from './storage'
 import { injectGigMetaTags, getPackageForTier } from '../shared/marketplace'
+import { isValidAppRoute } from '../shared/routes'
 
 const root = process.cwd()
 
@@ -21,7 +22,8 @@ export async function setupVite(app: Express) {
       const templatePath = path.resolve(root, 'index.html')
       let template = await fs.promises.readFile(templatePath, 'utf-8')
       template = await vite.transformIndexHtml(req.originalUrl, template)
-      res.status(200).set({ 'Content-Type': 'text/html' }).end(template)
+      const status = isValidAppRoute(req.path) ? 200 : 404
+      res.status(status).set({ 'Content-Type': 'text/html; charset=utf-8' }).end(template)
     } catch (err) {
       vite.ssrFixStacktrace(err as Error)
       next(err)
@@ -64,6 +66,7 @@ export function serveStatic(app: Express) {
         /* fall back to static index.html */
       }
     }
-    res.sendFile(indexPath)
+    const status = isValidAppRoute(req.path) ? 200 : 404
+    res.status(status).type('text/html; charset=utf-8').sendFile(indexPath)
   })
 }

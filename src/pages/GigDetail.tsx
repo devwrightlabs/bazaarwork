@@ -3,7 +3,7 @@ import { useParams, Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { Star, Clock, RefreshCw, Shield, ChevronRight, MessageCircle, Heart, Share2, CheckCircle, X, Award, ShieldCheck, Layers } from 'lucide-react'
 import ShareGigModal from '../components/ShareGigModal'
 import InquiryChatDrawer from '../components/InquiryChatDrawer'
-import { DetailPageSkeleton, ErrorState, SuccessToast } from '../components/ScreenStates'
+import { DetailPageSkeleton, EmptyState, ErrorState, SuccessToast } from '../components/ScreenStates'
 import { api, ApiError } from '../lib/api'
 import { useAuth } from '../context/AuthContext'
 import type { Gig, GigReview, PiUsdRateQuote } from '../types'
@@ -63,6 +63,7 @@ export default function GigDetail() {
   const [gig, setGig] = useState<(Gig & { reviews: GigReview[] }) | null>(null)
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState(false)
+  const [notFound, setNotFound] = useState(false)
   const [toast, setToast] = useState<string | null>(null)
   const [selectedPackage, setSelectedPackage] = useState<Tier>(initialTier)
   const [showOrder, setShowOrder] = useState(false)
@@ -88,11 +89,16 @@ export default function GigDetail() {
     if (!id) return
     setLoading(true)
     setLoadError(false)
+    setNotFound(false)
     api.gig(id)
       .then(setGig)
-      .catch(() => {
+      .catch((err) => {
         setGig(null)
-        setLoadError(true)
+        if (err instanceof ApiError && err.status === 404) {
+          setNotFound(true)
+        } else {
+          setLoadError(true)
+        }
       })
       .finally(() => setLoading(false))
     api.piUsdRate().then(setRateQuote).catch(() => {})
@@ -111,6 +117,17 @@ export default function GigDetail() {
   }, [user, id])
 
   if (loading) return <DetailPageSkeleton />
+  if (notFound) {
+    return (
+      <div className="container" style={{ paddingTop: 48, paddingBottom: 48 }}>
+        <EmptyState
+          title="Service not found"
+          description="This service may have been removed or the link may be incorrect. Browse active Pi freelancers instead."
+          action={<Link to="/browse" className="btn btn-primary" style={{ minHeight: 44, display: 'inline-flex', alignItems: 'center' }}>Browse Gigs</Link>}
+        />
+      </div>
+    )
+  }
   if (loadError || !gig) {
     return (
       <div className="container" style={{ paddingTop: 48, paddingBottom: 48 }}>
@@ -237,14 +254,14 @@ export default function GigDetail() {
         <div>
           <Link to={`/seller/${gig.seller.id}`} style={{ fontWeight: 600, fontSize: 15 }}>{gig.seller.displayName}</Link>
           <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 6, marginTop: 3 }}>
-            <span className="badge badge-gold" style={{ fontSize: 11 }}>{gig.seller.level}</span>
+            <span className="badge badge-gold" style={{ fontSize: 12 }}>{gig.seller.level}</span>
             {gig.seller.foundingFreelancer && (
-              <span className="badge" style={{ fontSize: 11, background: 'rgba(245,166,35,0.16)', color: 'var(--accent)', border: '1px solid rgba(245,166,35,0.38)', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+              <span className="badge" style={{ fontSize: 12, background: 'rgba(245,166,35,0.16)', color: 'var(--accent)', border: '1px solid rgba(245,166,35,0.38)', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
                 <Award size={11} /> Founding Freelancer
               </span>
             )}
             {(gig.seller.verifiedSkills?.length ?? 0) > 0 && (
-              <span className="badge" style={{ fontSize: 11, background: 'rgba(34,197,94,0.14)', color: 'var(--success)', border: '1px solid rgba(34,197,94,0.35)', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+              <span className="badge" style={{ fontSize: 12, background: 'rgba(34,197,94,0.14)', color: 'var(--success)', border: '1px solid rgba(34,197,94,0.35)', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
                 <ShieldCheck size={11} /> Verified Skills
               </span>
             )}
@@ -372,7 +389,7 @@ export default function GigDetail() {
               <div style={{ flex: 1 }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 }}>
                   <h3 style={{ fontSize: 17 }}>{gig.seller.displayName}</h3>
-                  <span className="badge badge-gold" style={{ fontSize: 11 }}>{gig.seller.level}</span>
+                  <span className="badge badge-gold" style={{ fontSize: 12 }}>{gig.seller.level}</span>
                 </div>
                 <p style={{ color: 'var(--text-secondary)', fontSize: 14, marginBottom: 12 }}>{gig.seller.bio}</p>
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginBottom: 16 }}>
@@ -461,7 +478,7 @@ export default function GigDetail() {
                     {feeBreakdown.subtotalPi} Pi
                   </span>
                   {isUsdPegged && pkg.priceUsd && (
-                    <div style={{ fontSize: 11, color: 'var(--accent)', marginTop: 2 }}>
+                    <div style={{ fontSize: 12, color: 'var(--accent)', marginTop: 2 }}>
                       ${pkg.priceUsd.toFixed(2)} USD · Rate locked 15m
                     </div>
                   )}
@@ -526,7 +543,7 @@ export default function GigDetail() {
                           setPiPegQuoteId(res.quote.quoteId)
                         } catch {}
                       }}
-                      style={{ color: 'var(--accent)', fontWeight: 600, fontSize: 11 }}
+                      style={{ color: 'var(--accent)', fontWeight: 600, fontSize: 12 }}
                     >
                       Lock PegPay Quote
                     </button>
@@ -616,7 +633,7 @@ export default function GigDetail() {
                     }}
                   >
                     <div style={{ fontSize: 12, fontWeight: 600 }}>{opt.label}</div>
-                    <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>{opt.sub}</div>
+                    <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>{opt.sub}</div>
                   </button>
                 ))}
               </div>
@@ -646,7 +663,7 @@ export default function GigDetail() {
       {!isOwnGig && (
         <div className="mobile-thumb-cta">
           <div style={{ minWidth: 0 }}>
-            <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>Total incl. 5% fee</div>
+            <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>Total incl. 5% fee</div>
             <div style={{ fontSize: 18, fontWeight: 800, color: 'var(--accent)' }}>{feeBreakdown.totalPi} Pi</div>
           </div>
           <button type="button" className="btn btn-primary" style={{ padding: '12px 20px', fontSize: 14, fontWeight: 700, flexShrink: 0 }} onClick={startOrder}>

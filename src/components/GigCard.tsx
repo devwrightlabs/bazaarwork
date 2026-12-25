@@ -44,7 +44,7 @@ export default function GigCard({ gig, isSaved = false, onToggleSave }: Props) {
           />
           <div style={{ position: 'absolute', top: 10, left: 10, display: 'flex', gap: 6, flexWrap: 'wrap', maxWidth: '75%' }}>
             {gig.isSponsored && (
-              <span className="badge" style={{ background: 'rgba(13, 110, 110,0.9)', color: '#fff', border: '1px solid rgba(196,181,253,0.55)', fontSize: 11, fontWeight: 700 }}>
+              <span className="badge" style={{ background: 'rgba(13, 110, 110,0.9)', color: '#fff', border: '1px solid rgba(196,181,253,0.55)', fontSize: 12, fontWeight: 700 }}>
                 Sponsored
               </span>
             )}
@@ -52,12 +52,12 @@ export default function GigCard({ gig, isSaved = false, onToggleSave }: Props) {
               <span className="badge badge-gold">Featured</span>
             )}
             {isSampleGig && (
-              <span className="badge" style={{ background: 'rgba(18, 20, 18, 0.78)', color: 'var(--text-secondary)', border: '1px solid var(--border-light)', fontSize: 10.5 }}>
+              <span className="badge" style={{ background: 'rgba(18, 20, 18, 0.78)', color: 'var(--text-secondary)', border: '1px solid var(--border-light)', fontSize: 12 }}>
                 Sample
               </span>
             )}
             {gig.seller.foundingFreelancer && (
-              <span className="badge" style={{ background: 'rgba(18,20,18,0.82)', color: 'var(--accent)', border: '1px solid rgba(217,145,59,0.45)', display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11 }}>
+              <span className="badge" style={{ background: 'rgba(18,20,18,0.82)', color: 'var(--accent)', border: '1px solid rgba(217,145,59,0.45)', display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 12 }}>
                 <Award size={11} /> Founding
               </span>
             )}
@@ -67,13 +67,15 @@ export default function GigCard({ gig, isSaved = false, onToggleSave }: Props) {
             aria-label={isSaved ? 'Remove bookmark' : 'Bookmark this gig'}
             style={{
               position: 'absolute',
-              top: 10,
-              right: 10,
+              top: 6,
+              right: 6,
               background: isSaved ? 'rgba(224, 164, 88,0.85)' : 'rgba(0,0,0,0.5)',
               border: 'none',
               borderRadius: '50%',
-              width: 32,
-              height: 32,
+              width: 44,
+              height: 44,
+              minWidth: 44,
+              minHeight: 44,
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
@@ -91,7 +93,7 @@ export default function GigCard({ gig, isSaved = false, onToggleSave }: Props) {
             }}
           >
             <Bookmark
-              size={14}
+              size={16}
               color={isSaved ? '#101210' : 'white'}
               fill={isSaved ? '#101210' : 'none'}
             />
@@ -112,7 +114,7 @@ export default function GigCard({ gig, isSaved = false, onToggleSave }: Props) {
                 className="badge"
                 style={{
                   marginLeft: 6,
-                  fontSize: 11,
+                  fontSize: 12,
                   padding: '1px 6px',
                   color: levelColors[gig.seller.level] ?? 'var(--text-secondary)',
                   background: 'rgba(255,255,255,0.05)',
@@ -176,7 +178,7 @@ export default function GigCard({ gig, isSaved = false, onToggleSave }: Props) {
             <span>{gig.deliveryDays}d delivery</span>
           </div>
           <div style={{ textAlign: 'right' }}>
-            <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>From </span>
+            <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>From </span>
             <span style={{ fontSize: 16, fontWeight: 700, color: 'var(--primary-light)' }}>
               {fromPriceUsd ? <span style={{ fontSize: 12, color: 'var(--text-secondary)', marginRight: 5 }}>${fromPriceUsd.toFixed(0)} ·</span> : null}
               {fromPrice} Pi

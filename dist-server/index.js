@@ -760,6 +760,8 @@ var init_seed = __esm({
 
 // server/index.ts
 init_db();
+import fs2 from "node:fs";
+import path2 from "node:path";
 import express2 from "express";
 import { ZodError } from "zod";
 
@@ -1649,12 +1651,12 @@ function requireApiKey() {
   }
   return key;
 }
-async function piFetch(path2, init) {
-  const res = await fetch(`${PI_API_BASE}${path2}`, {
+async function piFetch(path3, init) {
+  const res = await fetch(`${PI_API_BASE}${path3}`, {
     ...init,
     headers: { "Content-Type": "application/json", Authorization: `Key ${requireApiKey()}`, ...init.headers || {} }
   });
-  if (!res.ok) throw new Error(`Pi Platform request failed ${path2} (${res.status})`);
+  if (!res.ok) throw new Error(`Pi Platform request failed ${path3} (${res.status})`);
   return res.json();
 }
 var livePayments = {
@@ -4114,6 +4116,40 @@ function createApiRouter() {
 import express from "express";
 import fs from "node:fs";
 import path from "node:path";
+
+// shared/routes.ts
+var EXACT_APP_ROUTES = /* @__PURE__ */ new Set([
+  "/",
+  "/browse",
+  "/login",
+  "/auth",
+  "/terms",
+  "/privacy",
+  "/refund",
+  "/support",
+  "/dashboard",
+  "/onboarding",
+  "/post-gig",
+  "/saved",
+  "/orders",
+  "/briefs",
+  "/admin/features",
+  "/admin/flags"
+]);
+var PATTERN_APP_ROUTES = [
+  /^\/browse\/[^/]+$/,
+  /^\/gig\/[^/]+$/,
+  /^\/seller\/[^/]+$/,
+  /^\/order\/[^/]+$/,
+  /^\/orders\/[^/]+$/
+];
+function isValidAppRoute(pathname) {
+  const clean = pathname.length > 1 ? pathname.replace(/\/+$/, "") : pathname;
+  if (EXACT_APP_ROUTES.has(clean)) return true;
+  return PATTERN_APP_ROUTES.some((re) => re.test(clean));
+}
+
+// server/vite.ts
 var root = process.cwd();
 async function setupVite(app) {
   const { createServer } = await import("vite");
@@ -4128,7 +4164,8 @@ async function setupVite(app) {
       const templatePath = path.resolve(root, "index.html");
       let template = await fs.promises.readFile(templatePath, "utf-8");
       template = await vite.transformIndexHtml(req.originalUrl, template);
-      res.status(200).set({ "Content-Type": "text/html" }).end(template);
+      const status = isValidAppRoute(req.path) ? 200 : 404;
+      res.status(status).set({ "Content-Type": "text/html; charset=utf-8" }).end(template);
     } catch (err) {
       vite.ssrFixStacktrace(err);
       next(err);
@@ -4168,7 +4205,8 @@ function serveStatic(app) {
       } catch {
       }
     }
-    res.sendFile(indexPath);
+    const status = isValidAppRoute(req.path) ? 200 : 404;
+    res.status(status).type("text/html; charset=utf-8").sendFile(indexPath);
   });
 }
 
@@ -4185,10 +4223,13 @@ function buildApp() {
     res.removeHeader("X-Frame-Options");
     res.setHeader("X-Content-Type-Options", "nosniff");
     res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
+    res.setHeader("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=()");
     res.setHeader(
       "Content-Security-Policy",
       [
         "default-src 'self'",
+        "base-uri 'self'",
+        "form-action 'self'",
         "script-src 'self' https://sdk.minepi.com",
         "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
         "font-src 'self' https://fonts.gstatic.com data:",
@@ -4212,6 +4253,20 @@ function buildApp() {
     next();
   });
   app.use(sessionMiddleware());
+  app.get("/favicon.ico", (_req, res) => {
+    const candidates = [
+      path2.resolve(process.cwd(), "dist", "favicon.ico"),
+      path2.resolve(process.cwd(), "public", "favicon.ico")
+    ];
+    for (const file of candidates) {
+      if (fs2.existsSync(file)) {
+        res.setHeader("Content-Type", "image/x-icon");
+        res.setHeader("Cache-Control", "public, max-age=86400");
+        return res.status(200).sendFile(file);
+      }
+    }
+    return res.status(404).end();
+  });
   app.get("/validation-key.txt", (_req, res) => {
     const key = (process.env.VALIDATION_KEY_TXT || process.env.VALADATIONKEYTXT || "").trim();
     res.setHeader("Content-Type", "text/plain; charset=utf-8");

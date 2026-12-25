@@ -1,3 +1,5 @@
+import fs from 'node:fs'
+import path from 'node:path'
 import express, { type Express, type NextFunction, type Request, type Response } from 'express'
 import { ZodError } from 'zod'
 import { initDb, db } from './db'
@@ -23,10 +25,13 @@ export function buildApp(): Express {
     res.removeHeader('X-Frame-Options')
     res.setHeader('X-Content-Type-Options', 'nosniff')
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin')
+    res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=()')
     res.setHeader(
       'Content-Security-Policy',
       [
         "default-src 'self'",
+        "base-uri 'self'",
+        "form-action 'self'",
         "script-src 'self' https://sdk.minepi.com",
         "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
         "font-src 'self' https://fonts.gstatic.com data:",
@@ -53,6 +58,22 @@ export function buildApp(): Express {
   })
 
   app.use(sessionMiddleware())
+  // Real non-Pi briefcase favicon.ico: always 200 image/x-icon, never SPA HTML.
+  app.get('/favicon.ico', (_req, res) => {
+    const candidates = [
+      path.resolve(process.cwd(), 'dist', 'favicon.ico'),
+      path.resolve(process.cwd(), 'public', 'favicon.ico'),
+    ]
+    for (const file of candidates) {
+      if (fs.existsSync(file)) {
+        res.setHeader('Content-Type', 'image/x-icon')
+        res.setHeader('Cache-Control', 'public, max-age=86400')
+        return res.status(200).sendFile(file)
+      }
+    }
+    return res.status(404).end()
+  })
+
   // Domain validation key: always text/plain, never the SPA HTML shell.
   app.get('/validation-key.txt', (_req, res) => {
     const key = (process.env.VALIDATION_KEY_TXT || process.env.VALADATIONKEYTXT || '').trim()

@@ -50,6 +50,7 @@ async function consumeD1PiPayment(env: Env, piPaymentId: string, userId: string,
     throw err
   }
 }
+import { isValidAppRoute } from '../shared/routes'
 import { normalizeGigPackages, getPackageForTier, normalizeTierKey, computeOnTimeScore, injectGigMetaTags, type OnTimeStats, type PortfolioItem, type InquiryAttachment } from '../shared/marketplace'
 import { buildReputationIndex, honestGigStats, honestUserStats, honestSellerLevel, type ReputationIndex } from '../shared/reputation'
 
@@ -149,8 +150,12 @@ interface Env {
 const DEFAULT_APP_STUDIO_AUTH_URL =
   'https://backend.appstudio-u7cm9zhmha0ruwv8.piappengine.com/pi/auth/v1/login'
 
+const PERMISSIONS_POLICY_HEADER = 'camera=(), microphone=(), geolocation=(), payment=()'
+
 const CSP_HEADER = [
   "default-src 'self'",
+  "base-uri 'self'",
+  "form-action 'self'",
   "script-src 'self' https://sdk.minepi.com",
   "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
   "font-src 'self' https://fonts.gstatic.com data:",
@@ -378,6 +383,7 @@ function json(data: unknown, status = 200, extraHeaders: Record<string, string> 
       'Content-Type': 'application/json; charset=utf-8',
       'X-Content-Type-Options': 'nosniff',
       'Referrer-Policy': 'strict-origin-when-cross-origin',
+      'Permissions-Policy': PERMISSIONS_POLICY_HEADER,
       'Content-Security-Policy': CSP_HEADER,
       ...extraHeaders,
     },
@@ -446,7 +452,17 @@ export default {
       headers.delete('x-frame-options')
       headers.set('x-content-type-options', 'nosniff')
       headers.set('referrer-policy', 'strict-origin-when-cross-origin')
+      headers.set('permissions-policy', PERMISSIONS_POLICY_HEADER)
       headers.set('content-security-policy', CSP_HEADER)
+      if (path === '/favicon.ico') {
+        const ct = (headers.get('content-type') || '').toLowerCase()
+        if (assetRes.status === 200 && !ct.includes('text/html')) {
+          headers.set('content-type', 'image/x-icon')
+          headers.set('cache-control', 'public, max-age=86400')
+          return new Response(assetRes.body, { status: 200, headers })
+        }
+        return new Response(null, { status: 404, headers })
+      }
       const expectedCt = contentTypeForPath(path)
       if (expectedCt && !headers.get('content-type')) {
         headers.set('content-type', expectedCt)
@@ -479,9 +495,12 @@ export default {
           /* fall back to original asset response */
         }
       }
+      const responseCt = (headers.get('content-type') || '').toLowerCase()
+      const isHtmlFallback = responseCt.includes('text/html')
+      const finalStatus = isHtmlFallback && !isValidAppRoute(path) ? 404 : assetRes.status
       return new Response(assetRes.body, {
-        status: assetRes.status,
-        statusText: assetRes.statusText,
+        status: finalStatus,
+        statusText: finalStatus === 404 ? 'Not Found' : assetRes.statusText,
         headers,
       })
     }

@@ -1,3 +1,4 @@
+import { isValidAppRoute } from '../shared/routes'
 /**
  * Comprehensive unit tests for BazaarWork Monetization & Anti-Leakage Suite:
  * - Feature 1: Exact integer micro-Pi fee math (0% freelancer commission, zero float drift)
@@ -415,3 +416,37 @@ await test('Tier 2 hard lock: PATCH returns 403 COMPLIANCE_LOCKED and runtime ev
 console.log(`\n${'─'.repeat(50)}`)
 console.log(`Unit Results: ${passed} passed, ${failed} failed`)
 if (failed > 0) process.exit(1)
+
+test('Wave 2: isValidAppRoute accepts every valid SPA route and rejects unmatched routes', () => {
+  const valid = [
+    '/',
+    '/browse',
+    '/browse/development',
+    '/gig/gig_123',
+    '/gig/does-not-exist',
+    '/seller/user_1',
+    '/orders',
+    '/orders/ord_1',
+    '/order/ord_1',
+    '/dashboard',
+    '/briefs',
+    '/support',
+    '/login',
+    '/auth',
+    '/terms',
+    '/privacy',
+    '/refund',
+    '/onboarding',
+    '/post-gig',
+    '/saved',
+    '/admin/features',
+    '/admin/flags',
+  ]
+  for (const route of valid) {
+    assert.equal(isValidAppRoute(route), true, `expected valid route: ${route}`)
+  }
+  const invalid = ['/does-not-exist', '/foo/bar/baz', '/browse/a/b', '/missing.png', '/wp-admin']
+  for (const route of invalid) {
+    assert.equal(isValidAppRoute(route), false, `expected invalid route: ${route}`)
+  }
+})

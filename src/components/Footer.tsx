@@ -2,6 +2,17 @@ import { Link, useLocation } from 'react-router-dom'
 import { Github, Mail, MessageCircle } from 'lucide-react'
 import BrandMark from './BrandMark'
 
+const FOOTER_LINK_STYLE: React.CSSProperties = {
+  color: 'var(--text-secondary)',
+  fontSize: 14,
+  transition: 'color 0.15s',
+  display: 'inline-flex',
+  alignItems: 'center',
+  minHeight: 44,
+  minWidth: 44,
+  padding: '6px 0',
+}
+
 export default function Footer() {
   const { pathname } = useLocation()
   const hasStickyBar = pathname.startsWith('/gig/') || pathname.startsWith('/orders/')
@@ -38,7 +49,17 @@ export default function Footer() {
                   rel="noopener noreferrer"
                   aria-label={aria}
                   className="btn btn-ghost"
-                  style={{ padding: '8px 10px', borderRadius: 8, display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, color: 'var(--text-secondary)' }}
+                  style={{
+                    padding: '10px 12px',
+                    minHeight: 44,
+                    minWidth: 44,
+                    borderRadius: 8,
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 6,
+                    fontSize: 12,
+                    color: 'var(--text-secondary)',
+                  }}
                 >
                   <Icon size={16} color="var(--text-secondary)" aria-hidden="true" />
                   <span>{label}</span>
@@ -49,14 +70,14 @@ export default function Footer() {
 
           {/* Links — every link below points to a real route in this app. */}
           <div>
-            <p style={{ fontWeight: 600, marginBottom: 16, fontSize: 14 }}>Marketplace</p>
+            <p style={{ fontWeight: 600, marginBottom: 8, fontSize: 14 }}>Marketplace</p>
             {[
               { label: 'Browse Gigs', to: '/browse' },
               { label: 'Post a Gig', to: '/post-gig' },
               { label: 'Become a Seller', to: '/onboarding' },
             ].map((item) => (
-              <p key={item.label} style={{ marginBottom: 10 }}>
-                <Link to={item.to} style={{ color: 'var(--text-secondary)', fontSize: 14, transition: 'color 0.15s' }}
+              <p key={item.label} style={{ margin: 0 }}>
+                <Link to={item.to} style={FOOTER_LINK_STYLE}
                   onMouseEnter={(e) => (e.currentTarget.style.color = 'var(--text-primary)')}
                   onMouseLeave={(e) => (e.currentTarget.style.color = 'var(--text-secondary)')}
                 >{item.label}</Link>
@@ -65,14 +86,14 @@ export default function Footer() {
           </div>
 
           <div>
-            <p style={{ fontWeight: 600, marginBottom: 16, fontSize: 14 }}>Pi Network</p>
+            <p style={{ fontWeight: 600, marginBottom: 8, fontSize: 14 }}>Pi Network</p>
             {[
               { label: 'Pi Browser', href: 'https://minepi.com/pi-browser' },
               { label: 'Developer Docs', href: 'https://github.com/pi-apps/pi-platform-docs' },
             ].map((item) => (
-              <p key={item.label} style={{ marginBottom: 10 }}>
+              <p key={item.label} style={{ margin: 0 }}>
                 <a href={item.href} target="_blank" rel="noopener noreferrer"
-                  style={{ color: 'var(--text-secondary)', fontSize: 14, transition: 'color 0.15s' }}
+                  style={FOOTER_LINK_STYLE}
                   onMouseEnter={(e) => (e.currentTarget.style.color = 'var(--text-primary)')}
                   onMouseLeave={(e) => (e.currentTarget.style.color = 'var(--text-secondary)')}
                 >{item.label}</a>
@@ -81,7 +102,7 @@ export default function Footer() {
           </div>
 
           <div>
-            <p style={{ fontWeight: 600, marginBottom: 16, fontSize: 14 }}>Support &amp; Legal</p>
+            <p style={{ fontWeight: 600, marginBottom: 8, fontSize: 14 }}>Support &amp; Legal</p>
             {[
               { label: 'Support & Feedback', to: '/support' },
               { label: 'My Dashboard', to: '/dashboard' },
@@ -90,8 +111,8 @@ export default function Footer() {
               { label: 'Privacy Policy', to: '/privacy' },
               { label: 'Refund Policy', to: '/refund' },
             ].map((item) => (
-              <p key={item.label} style={{ marginBottom: 10 }}>
-                <Link to={item.to} style={{ color: 'var(--text-secondary)', fontSize: 14, transition: 'color 0.15s' }}
+              <p key={item.label} style={{ margin: 0 }}>
+                <Link to={item.to} style={FOOTER_LINK_STYLE}
                   onMouseEnter={(e) => (e.currentTarget.style.color = 'var(--text-primary)')}
                   onMouseLeave={(e) => (e.currentTarget.style.color = 'var(--text-secondary)')}
                 >{item.label}</Link>
@@ -100,16 +121,16 @@ export default function Footer() {
           </div>
         </div>
 
-        <div className="divider" style={{ marginBottom: 24 }} />
+        <div className="divider" style={{ marginBottom: 16 }} />
 
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 16, flexWrap: 'wrap' }}>
           <p style={{ color: 'var(--text-muted)', fontSize: 13 }}>
             © 2026 BazaarWork · DevWright Labs. All rights reserved.
           </p>
-          <div style={{ display: 'flex', gap: 16 }}>
-            <Link to="/terms" style={{ color: 'var(--text-muted)', fontSize: 13 }}>Terms of Service</Link>
-            <Link to="/privacy" style={{ color: 'var(--text-muted)', fontSize: 13 }}>Privacy Policy</Link>
-            <Link to="/refund" style={{ color: 'var(--text-muted)', fontSize: 13 }}>Refund Policy</Link>
+          <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap' }}>
+            <Link to="/terms" style={{ ...FOOTER_LINK_STYLE, color: 'var(--text-muted)', fontSize: 13 }}>Terms of Service</Link>
+            <Link to="/privacy" style={{ ...FOOTER_LINK_STYLE, color: 'var(--text-muted)', fontSize: 13 }}>Privacy Policy</Link>
+            <Link to="/refund" style={{ ...FOOTER_LINK_STYLE, color: 'var(--text-muted)', fontSize: 13 }}>Refund Policy</Link>
           </div>
         </div>
       </div>

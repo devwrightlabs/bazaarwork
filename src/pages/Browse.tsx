@@ -54,6 +54,21 @@ export default function Browse() {
 
   useEffect(() => { setSearchDraft(query) }, [query])
 
+  // Debounced live search (~250ms); immediately clear ?q= and reset when emptied.
+  useEffect(() => {
+    const trimmed = searchDraft.trim()
+    if (trimmed === query) return
+    const base = category ? '/browse/' + category : '/browse'
+    if (trimmed === '') {
+      navigate(base, { replace: true })
+      return
+    }
+    const timer = window.setTimeout(() => {
+      navigate(base + '?q=' + encodeURIComponent(trimmed), { replace: true })
+    }, 250)
+    return () => window.clearTimeout(timer)
+  }, [searchDraft, query, category, navigate])
+
   // Drawer: Escape closes, body scroll locked, focus moves into the sheet.
   useEffect(() => {
     if (!drawerOpen) return

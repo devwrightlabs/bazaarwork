@@ -54,6 +54,7 @@ await initDb()
 
 import request from 'supertest'
 import { buildApp } from '../server/index'
+import { serveStatic } from '../server/vite'
 
 const app = buildApp()
 const agent = request.agent(app)   // shared cookie jar for buyerbob
@@ -1233,6 +1234,61 @@ console.log('\n[s] Support Hub & Fail-Closed Billing (403 / 503 Guards)')
   else process.env.FEATURE_ADMIN_TOKEN = prevFeatToken
   if (prevSupToken === undefined) delete process.env.SUPPORT_ADMIN_TOKEN
   else process.env.SUPPORT_ADMIN_TOKEN = prevSupToken
+
+
+// ── [v] Wave 2 Gap Scanner: /gig/:id 404, /favicon.ico, real HTTP 404, OG/CSP/Permissions-Policy ──
+console.log('\n[v] Wave 2 Gap Scanner (/gig 404, /favicon.ico, real HTTP 404, OG/CSP/Permissions-Policy)')
+{
+  // Mount serveStatic on a fresh buildApp() to test real API + static + SPA fallback responses
+  const staticApp = buildApp()
+  serveStatic(staticApp)
+  const staticServer = staticApp.listen(0)
+  const port = (staticServer.address() as { port: number }).port
+  const baseUrl = `http://127.0.0.1:${port}`
+  try {
+    // 1. /api/gigs/does-not-exist returns 404
+    const missingGig = await fetch(baseUrl + '/api/gigs/does-not-exist')
+    assert('GET /api/gigs/does-not-exist → 404', missingGig.status === 404)
+
+    // 2. /favicon.ico -> 200 image/x-icon with real ICO magic bytes
+    const favRes = await fetch(baseUrl + '/favicon.ico')
+    assert('GET /favicon.ico → 200', favRes.status === 200)
+    const favCt = (favRes.headers.get('content-type') || '').toLowerCase()
+    assert('GET /favicon.ico → Content-Type: image/x-icon', favCt.includes('image/x-icon'))
+    const favBuf = new Uint8Array(await favRes.arrayBuffer())
+    assert('GET /favicon.ico → real ICO binary (magic 00 00 01 00)', favBuf.length > 100 && favBuf[0] === 0 && favBuf[1] === 0 && favBuf[2] === 1 && favBuf[3] === 0)
+
+    // / -> 200, OG + Twitter tags, Permissions-Policy, CSP base-uri/form-action/Pi Auth, NO X-Frame-Options
+    const homeRes = await fetch(baseUrl + '/')
+    assert('GET / → 200', homeRes.status === 200)
+    assert('GET / → no X-Frame-Options header', !homeRes.headers.get('x-frame-options'))
+    const permPolicy = homeRes.headers.get('permissions-policy') || ''
+    assert('GET / → Permissions-Policy header present', permPolicy.includes('camera=()') && permPolicy.includes('microphone=()'))
+    const csp = homeRes.headers.get('content-security-policy') || ''
+    assert("GET / → CSP includes base-uri 'self'", csp.includes("base-uri 'self'"))
+    assert("GET / → CSP includes form-action 'self'", csp.includes("form-action 'self'"))
+    assert('GET / → CSP preserves Pi Auth directives', csp.includes('https://sdk.minepi.com') && csp.includes('https://socialchain.app') && csp.includes('frame-ancestors'))
+    const homeHtml = await homeRes.text()
+    assert('index.html → includes Open Graph meta tags', homeHtml.includes('property="og:title"') && homeHtml.includes('property="og:description"') && homeHtml.includes('property="og:type"') && homeHtml.includes('property="og:url"') && homeHtml.includes('property="og:site_name"'))
+    assert('index.html → includes Twitter Card meta tags', homeHtml.includes('name="twitter:card"') && homeHtml.includes('name="twitter:title"'))
+
+    // Every valid app route returns 200
+    for (const okPath of ['/browse', '/browse/development', '/gig/does-not-exist', '/orders', '/orders/test-1', '/dashboard', '/briefs', '/support', '/login', '/terms', '/privacy', '/refund', '/admin/features', '/admin/flags']) {
+      const r = await fetch(baseUrl + okPath)
+      assert(`GET ${okPath} → 200`, r.status === 200)
+    }
+
+    // Unmatched page routes return real HTTP 404 with SPA index.html body
+    for (const badPath of ['/this-route-does-not-exist', '/unknown/nested/route']) {
+      const r = await fetch(baseUrl + badPath)
+      assert(`GET ${badPath} → real HTTP 404`, r.status === 404)
+      const body = await r.text()
+      assert(`GET ${badPath} → returns SPA index.html body`, body.includes('<div id="root">'))
+    }
+  } finally {
+    staticServer.close()
+  }
+}
 
 // ── Summary ──────────────────────────────────────────────────────────────────
 console.log(`\n${'─'.repeat(50)}`)

@@ -65,6 +65,7 @@ export default function App() {
             <Route path="/refund" element={<Refund />} />
             <Route path="/support" element={<Support />} />
             <Route path="/admin/features" element={<AdminFeatures />} />
+            <Route path="/admin/flags" element={<AdminFeatures />} />
             <Route path="/dashboard" element={<Protected><Dashboard /></Protected>} />
             <Route path="/onboarding" element={<Protected><Onboarding /></Protected>} />
             <Route path="/post-gig" element={<Protected><PostGig /></Protected>} />
