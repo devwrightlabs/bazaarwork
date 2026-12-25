@@ -413,11 +413,8 @@ await test('Tier 2 hard lock: PATCH returns 403 COMPLIANCE_LOCKED and runtime ev
   assert.equal(isFlagRowRuntimeEnabled(tier2WithRef, { ALLOW_TIER2_FLAGS: 'true' }), true)
 })
 
-console.log(`\n${'─'.repeat(50)}`)
-console.log(`Unit Results: ${passed} passed, ${failed} failed`)
-if (failed > 0) process.exit(1)
 
-test('Wave 2: isValidAppRoute accepts every valid SPA route and rejects unmatched routes', () => {
+await test('Wave 2: isValidAppRoute accepts every valid SPA route and rejects unmatched routes', () => {
   const valid = [
     '/',
     '/browse',
@@ -450,3 +447,175 @@ test('Wave 2: isValidAppRoute accepts every valid SPA route and rejects unmatche
     assert.equal(isValidAppRoute(route), false, `expected invalid route: ${route}`)
   }
 })
+
+// ---------- CTO Ship Gate: no runtime D1 DDL + Tier 1 pause + malformed flag keys ----------
+await test('Worker missing-table D1 mock: fail-closed flags, FLAGS_UNAVAILABLE, and 0 DDL', async () => {
+  const worker = (await import('../cloudflare/worker')).default
+  const sql: string[] = []
+  const missing = () => { throw new Error('no such table: feature_flags') }
+  const stmt: any = {
+    bind() { return stmt },
+    async first() { return missing() },
+    async all() { return missing() },
+    async run() { return missing() },
+  }
+  const db = {
+    prepare(query: string) { sql.push(String(query)); return stmt },
+    async exec(query: string) { sql.push(String(query)); return missing() },
+    async batch() { return missing() },
+  }
+  const env: any = {
+    DB: db,
+    ASSETS: { fetch: async () => new Response('missing', { status: 404 }) },
+    FEATURE_ADMIN_TOKEN: 'bw-cto-ship-gate-admin-token',
+    SESSION_SECRET: 'local-verify-session-secret-32-chars-ok',
+    PI_MODE: 'mock',
+  }
+  const token = 'bw-cto-ship-gate-admin-token'
+
+  const pub = await worker.fetch(new Request('https://bazaarwork.test/api/features'), env)
+  assert.equal(pub.status, 200)
+  assert.equal(pub.headers.get('cache-control'), 'no-store')
+  const pubBody = await pub.json() as any
+  assert.deepEqual(pubBody.flags, {})
+  assert.equal(pubBody.degraded, true)
+
+  const gated = await worker.fetch(new Request('https://bazaarwork.test/api/proposal-templates'), env)
+  assert.equal(gated.status, 503)
+  const gatedBody = await gated.json() as any
+  assert.equal(gatedBody.error, 'FEATURE_DISABLED')
+
+  const adminGet = await worker.fetch(new Request('https://bazaarwork.test/api/admin/features', {
+    headers: { 'x-admin-token': token },
+  }), env)
+  assert.equal(adminGet.status, 503)
+  assert.equal(((await adminGet.json()) as any).error, 'FLAGS_UNAVAILABLE')
+
+  const adminPatch = await worker.fetch(new Request('https://bazaarwork.test/api/admin/features/proposal_templates', {
+    method: 'PATCH',
+    headers: { 'x-admin-token': token, 'content-type': 'application/json' },
+    body: JSON.stringify({ enabled: true }),
+  }), env)
+  assert.equal(adminPatch.status, 503)
+  assert.equal(((await adminPatch.json()) as any).error, 'FLAGS_UNAVAILABLE')
+
+  const ddl = sql.filter((q) => /^\s*(CREATE|ALTER|DROP|INSERT)\b/i.test(q))
+  assert.deepEqual(ddl, [], 'expected 0 DDL/INSERT statements, got: ' + ddl.join(' | '))
+})
+
+await test('Worker PATCH malformed percent flag key returns 400 INVALID_FLAG_KEY (never 500)', async () => {
+  const worker = (await import('../cloudflare/worker')).default
+  const env: any = {
+    DB: {
+      prepare() { throw new Error('DB should not be queried for a malformed flag key') },
+      async batch() { throw new Error('DB should not be queried for a malformed flag key') },
+    },
+    ASSETS: { fetch: async () => new Response('missing', { status: 404 }) },
+    FEATURE_ADMIN_TOKEN: 'bw-cto-ship-gate-admin-token',
+  }
+  const res = await worker.fetch(new Request('https://bazaarwork.test/api/admin/features/%E0%A4%A', {
+    method: 'PATCH',
+    headers: { 'x-admin-token': 'bw-cto-ship-gate-admin-token', 'content-type': 'application/json' },
+    body: JSON.stringify({ enabled: true }),
+  }), env)
+  assert.equal(res.status, 400)
+  assert.equal(((await res.json()) as any).error, 'INVALID_FLAG_KEY')
+})
+
+function memoryFlagDb() {
+  const flags = new Map<string, Record<string, unknown>>([
+    ['proposal_templates', { key: 'proposal_templates', enabled: 0, stage: 'wave1', compliance_tier: 0, requires_legal_signoff: 0, legal_signoff_ref: null, description: 'templates', updated_by: 'system', updated_at: '2026-12-25T00:00:00.000Z' }],
+    ['saved_gigs', { key: 'saved_gigs', enabled: 0, stage: 'wave1', compliance_tier: 0, requires_legal_signoff: 0, legal_signoff_ref: null, description: 'saved', updated_by: 'system', updated_at: '2026-12-25T00:00:00.000Z' }],
+    ['gig_boosts', { key: 'gig_boosts', enabled: 0, stage: 'wave1', compliance_tier: 1, requires_legal_signoff: 0, legal_signoff_ref: null, description: 'boosts', updated_by: 'system', updated_at: '2026-12-25T00:00:00.000Z' }],
+  ])
+  const audit: Record<string, unknown>[] = []
+  const sql: string[] = []
+  function statement(query: string, bound: unknown[] = []): any {
+    return {
+      bind(...values: unknown[]) { return statement(query, values) },
+      async first() {
+        if (/FROM feature_flags WHERE key = \?/i.test(query)) return flags.get(String(bound[0])) ?? null
+        if (/FROM feature_flag_audit WHERE flag_key = \?/i.test(query)) {
+          const rows = audit.filter((a) => a.flag_key === bound[0])
+          return rows[rows.length - 1] ?? null
+        }
+        return null
+      },
+      async all() {
+        if (/FROM feature_flags/i.test(query)) return { results: [...flags.values()] }
+        if (/FROM feature_flag_audit/i.test(query)) return { results: [...audit].reverse() }
+        return { results: [] }
+      },
+      async run() {
+        if (/^UPDATE feature_flags/i.test(query.trim())) {
+          const row = flags.get(String(bound[3]))
+          if (row) {
+            row.enabled = bound[0]
+            row.updated_by = bound[1]
+            row.updated_at = bound[2]
+          }
+        }
+        if (/^INSERT INTO feature_flag_audit/i.test(query.trim())) {
+          audit.push({
+            id: audit.length + 1,
+            flag_key: bound[0],
+            previous_enabled: bound[1],
+            new_enabled: bound[2],
+            actor: bound[3],
+            reason: bound[4],
+            created_at: bound[5],
+          })
+        }
+        return { success: true, meta: { changes: 1 } }
+      },
+    }
+  }
+  return {
+    sql,
+    flags,
+    db: {
+      prepare(query: string) { sql.push(String(query)); return statement(query) },
+      async batch(statements: any[]) {
+        const out = []
+        for (const s of statements) out.push(await s.run())
+        return out
+      },
+    },
+  }
+}
+
+await test('Worker Tier 1 pause: enabling gig_boosts is 403 MONETIZATION_PAUSED; disabling stays 200; admin list reports tier1_paused', async () => {
+  const worker = (await import('../cloudflare/worker')).default
+  const mem = memoryFlagDb()
+  const token = 'bw-cto-ship-gate-admin-token'
+  const env: any = {
+    DB: mem.db,
+    ASSETS: { fetch: async () => new Response('missing', { status: 404 }) },
+    FEATURE_ADMIN_TOKEN: token,
+  }
+  const list = await worker.fetch(new Request('https://bazaarwork.test/api/admin/features', { headers: { 'x-admin-token': token } }), env)
+  assert.equal(list.status, 200)
+  assert.equal(((await list.json()) as any).tier1_paused, true)
+
+  const on = await worker.fetch(new Request('https://bazaarwork.test/api/admin/features/gig_boosts', {
+    method: 'PATCH',
+    headers: { 'x-admin-token': token, 'content-type': 'application/json' },
+    body: JSON.stringify({ enabled: true }),
+  }), env)
+  assert.equal(on.status, 403)
+  assert.equal(((await on.json()) as any).error, 'MONETIZATION_PAUSED')
+  assert.equal(Number(mem.flags.get('gig_boosts')!.enabled), 0)
+
+  mem.flags.get('gig_boosts')!.enabled = 1
+  const off = await worker.fetch(new Request('https://bazaarwork.test/api/admin/features/gig_boosts', {
+    method: 'PATCH',
+    headers: { 'x-admin-token': token, 'content-type': 'application/json' },
+    body: JSON.stringify({ enabled: false }),
+  }), env)
+  assert.equal(off.status, 200)
+  assert.equal(Number(mem.flags.get('gig_boosts')!.enabled), 0)
+})
+
+console.log(`\n${'─'.repeat(50)}`)
+console.log(`Unit Results: ${passed} passed, ${failed} failed`)
+if (failed > 0) process.exit(1)

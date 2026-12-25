@@ -1290,6 +1290,43 @@ console.log('\n[v] Wave 2 Gap Scanner (/gig 404, /favicon.ico, real HTTP 404, OG
   }
 }
 
+
+// ── [w] CTO fleet parity: Tier 1 pause + malformed flag key ───────────────────
+console.log('\n[w] Tier 1 monetization pause + malformed flag key')
+{
+  const prevTier1 = process.env.ALLOW_TIER1_FLAGS
+  delete process.env.ALLOW_TIER1_FLAGS
+  process.env.FEATURE_ADMIN_TOKEN = validFeatToken
+
+  const listPaused = await request(app).get('/api/admin/features').set('x-admin-token', validFeatToken)
+  assert('GET /api/admin/features includes tier1_paused: true when ALLOW_TIER1_FLAGS unset',
+    listPaused.status === 200 && listPaused.body.tier1_paused === true)
+
+  const boostOn = await request(app)
+    .patch('/api/admin/features/gig_boosts')
+    .set('x-admin-token', validFeatToken)
+    .send({ enabled: true })
+  assert('PATCH /api/admin/features/gig_boosts { enabled: true } → 403 MONETIZATION_PAUSED when ALLOW_TIER1_FLAGS unset',
+    boostOn.status === 403 && boostOn.body.error === 'MONETIZATION_PAUSED')
+
+  const boostOff = await request(app)
+    .patch('/api/admin/features/gig_boosts')
+    .set('x-admin-token', validFeatToken)
+    .send({ enabled: false })
+  assert('PATCH /api/admin/features/gig_boosts { enabled: false } → 200 kill switch still works',
+    boostOff.status === 200 && boostOff.body.flag.enabled === false)
+
+  const malformed = await request(app)
+    .patch('/api/admin/features/%E0%A4%A')
+    .set('x-admin-token', validFeatToken)
+    .send({ enabled: true })
+  assert('PATCH /api/admin/features/%E0%A4%A → 400 INVALID_FLAG_KEY (never 500)',
+    malformed.status === 400 && malformed.body.error === 'INVALID_FLAG_KEY')
+
+  if (prevTier1 === undefined) delete process.env.ALLOW_TIER1_FLAGS
+  else process.env.ALLOW_TIER1_FLAGS = prevTier1
+}
+
 // ── Summary ──────────────────────────────────────────────────────────────────
 console.log(`\n${'─'.repeat(50)}`)
 console.log(`Results: ${passed} passed, ${failed} failed`)

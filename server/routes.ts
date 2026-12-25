@@ -123,6 +123,19 @@ async function loadReputation(): Promise<ReputationIndex> {
 
 export function createApiRouter(): Router {
   const router = Router()
+  // Malformed percent-encoding never reaches :key decoding (which throws URIError / 500).
+  router.use((req, res, next) => {
+    if (req.method !== 'PATCH') return next()
+    const raw = String(req.originalUrl || req.url || '').split('?')[0]
+    const match = raw.match(/\/admin\/features\/([^/]+)$/)
+    if (!match) return next()
+    try {
+      decodeURIComponent(match[1])
+    } catch {
+      return res.status(400).json({ error: 'INVALID_FLAG_KEY', message: 'Flag key is not valid URL encoding.' })
+    }
+    next()
+  })
   router.use(attachUser)
 
   // ---------- Auth ----------
@@ -1948,11 +1961,20 @@ export function createApiRouter(): Router {
       if (authStatus === 'unauthorized') {
         return res.status(401).json({ error: 'UNAUTHORIZED' })
       }
-      const [flags, audit] = await Promise.all([
-        storage.listFeatureFlags(),
-        storage.listFeatureFlagAudit(25),
-      ])
-      return res.json({ flags, audit, updatedAt: new Date().toISOString() })
+      try {
+        const [flags, audit] = await Promise.all([
+          storage.listFeatureFlags(),
+          storage.listFeatureFlagAudit(25),
+        ])
+        return res.json({
+          flags,
+          audit,
+          tier1_paused: process.env.ALLOW_TIER1_FLAGS !== 'true',
+          updatedAt: new Date().toISOString(),
+        })
+      } catch {
+        return res.status(503).json({ error: 'FLAGS_UNAVAILABLE', message: 'Feature flag tables are not available yet.' })
+      }
     }),
   )
 
@@ -1974,7 +1996,12 @@ export function createApiRouter(): Router {
       }
 
       // 2. Validate key and enabled boolean (400 otherwise)
-      const key = String(req.params.key || '')
+      let key = String(req.params.key || '')
+      try {
+        key = decodeURIComponent(key)
+      } catch {
+        return res.status(400).json({ error: 'INVALID_FLAG_KEY', message: 'Flag key is not valid URL encoding.' })
+      }
       if (!isValidFlagKey(key) || typeof req.body?.enabled !== 'boolean') {
         return res.status(400).json({ error: 'INVALID_REQUEST', message: 'Valid flag key and boolean enabled are required.' })
       }
@@ -1982,7 +2009,12 @@ export function createApiRouter(): Router {
       const reason = typeof req.body?.reason === 'string' ? req.body.reason.trim().slice(0, 240) : ''
 
       // 3. Fetch existing flag row (404 if unknown — never auto-create)
-      const existing = await storage.getFeatureFlag(key)
+      let existing
+      try {
+        existing = await storage.getFeatureFlag(key)
+      } catch {
+        return res.status(503).json({ error: 'FLAGS_UNAVAILABLE', message: 'Feature flag tables are not available yet.' })
+      }
       if (!existing) {
         return res.status(404).json({ error: 'FLAG_NOT_FOUND', flag: key })
       }
@@ -1993,13 +2025,26 @@ export function createApiRouter(): Router {
         return res.status(lock.status).json(lock.body)
       }
 
+      // 4b. Tier 1 monetization pause (403 MONETIZATION_PAUSED). Disabling is always allowed.
+      if (existing.complianceTier === 1 && nextEnabled && process.env.ALLOW_TIER1_FLAGS !== 'true') {
+        return res.status(403).json({
+          error: 'MONETIZATION_PAUSED',
+          message: 'Tier 1 monetization flags stay paused until ALLOW_TIER1_FLAGS is enabled.',
+          flag: key,
+        })
+      }
+
       // 5. Atomically update flag + append audit record
       const actor = req.currentUser?.username ? `@${req.currentUser.username}` : 'admin_token'
-      const result = await storage.toggleFeatureFlag({ key, enabled: nextEnabled, actor, reason })
-      if (!result) {
-        return res.status(404).json({ error: 'FLAG_NOT_FOUND', flag: key })
+      try {
+        const result = await storage.toggleFeatureFlag({ key, enabled: nextEnabled, actor, reason })
+        if (!result) {
+          return res.status(404).json({ error: 'FLAG_NOT_FOUND', flag: key })
+        }
+        return res.json(result)
+      } catch {
+        return res.status(503).json({ error: 'FLAGS_UNAVAILABLE', message: 'Feature flag tables are not available yet.' })
       }
-      return res.json(result)
     }),
   )
 

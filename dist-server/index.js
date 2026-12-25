@@ -2372,6 +2372,18 @@ async function loadReputation() {
 }
 function createApiRouter() {
   const router = Router();
+  router.use((req, res, next) => {
+    if (req.method !== "PATCH") return next();
+    const raw = String(req.originalUrl || req.url || "").split("?")[0];
+    const match = raw.match(/\/admin\/features\/([^/]+)$/);
+    if (!match) return next();
+    try {
+      decodeURIComponent(match[1]);
+    } catch {
+      return res.status(400).json({ error: "INVALID_FLAG_KEY", message: "Flag key is not valid URL encoding." });
+    }
+    next();
+  });
   router.use(attachUser);
   const handlePiAuth = h(async (req, res) => {
     const rawBody = req.body;
@@ -4051,11 +4063,20 @@ function createApiRouter() {
       if (authStatus === "unauthorized") {
         return res.status(401).json({ error: "UNAUTHORIZED" });
       }
-      const [flags, audit] = await Promise.all([
-        storage.listFeatureFlags(),
-        storage.listFeatureFlagAudit(25)
-      ]);
-      return res.json({ flags, audit, updatedAt: (/* @__PURE__ */ new Date()).toISOString() });
+      try {
+        const [flags, audit] = await Promise.all([
+          storage.listFeatureFlags(),
+          storage.listFeatureFlagAudit(25)
+        ]);
+        return res.json({
+          flags,
+          audit,
+          tier1_paused: process.env.ALLOW_TIER1_FLAGS !== "true",
+          updatedAt: (/* @__PURE__ */ new Date()).toISOString()
+        });
+      } catch {
+        return res.status(503).json({ error: "FLAGS_UNAVAILABLE", message: "Feature flag tables are not available yet." });
+      }
     })
   );
   router.patch(
@@ -4073,13 +4094,23 @@ function createApiRouter() {
       if (authStatus === "unauthorized") {
         return res.status(401).json({ error: "UNAUTHORIZED" });
       }
-      const key = String(req.params.key || "");
+      let key = String(req.params.key || "");
+      try {
+        key = decodeURIComponent(key);
+      } catch {
+        return res.status(400).json({ error: "INVALID_FLAG_KEY", message: "Flag key is not valid URL encoding." });
+      }
       if (!isValidFlagKey(key) || typeof req.body?.enabled !== "boolean") {
         return res.status(400).json({ error: "INVALID_REQUEST", message: "Valid flag key and boolean enabled are required." });
       }
       const nextEnabled = req.body.enabled;
       const reason = typeof req.body?.reason === "string" ? req.body.reason.trim().slice(0, 240) : "";
-      const existing = await storage.getFeatureFlag(key);
+      let existing;
+      try {
+        existing = await storage.getFeatureFlag(key);
+      } catch {
+        return res.status(503).json({ error: "FLAGS_UNAVAILABLE", message: "Feature flag tables are not available yet." });
+      }
       if (!existing) {
         return res.status(404).json({ error: "FLAG_NOT_FOUND", flag: key });
       }
@@ -4087,12 +4118,23 @@ function createApiRouter() {
       if (lock.locked) {
         return res.status(lock.status).json(lock.body);
       }
-      const actor = req.currentUser?.username ? `@${req.currentUser.username}` : "admin_token";
-      const result = await storage.toggleFeatureFlag({ key, enabled: nextEnabled, actor, reason });
-      if (!result) {
-        return res.status(404).json({ error: "FLAG_NOT_FOUND", flag: key });
+      if (existing.complianceTier === 1 && nextEnabled && process.env.ALLOW_TIER1_FLAGS !== "true") {
+        return res.status(403).json({
+          error: "MONETIZATION_PAUSED",
+          message: "Tier 1 monetization flags stay paused until ALLOW_TIER1_FLAGS is enabled.",
+          flag: key
+        });
       }
-      return res.json(result);
+      const actor = req.currentUser?.username ? `@${req.currentUser.username}` : "admin_token";
+      try {
+        const result = await storage.toggleFeatureFlag({ key, enabled: nextEnabled, actor, reason });
+        if (!result) {
+          return res.status(404).json({ error: "FLAG_NOT_FOUND", flag: key });
+        }
+        return res.json(result);
+      } catch {
+        return res.status(503).json({ error: "FLAGS_UNAVAILABLE", message: "Feature flag tables are not available yet." });
+      }
     })
   );
   router.get(

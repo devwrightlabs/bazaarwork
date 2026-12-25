@@ -292,7 +292,7 @@ export const api = {
   features: () =>
     request<{ flags: Record<string, boolean>; degraded: boolean; updatedAt: string }>('/features'),
   adminFeatures: (adminToken: string) =>
-    request<{ flags: FeatureFlagRow[]; audit: FeatureFlagAuditRow[]; updatedAt: string }>('/admin/features', {
+    request<{ flags: FeatureFlagRow[]; audit: FeatureFlagAuditRow[]; tier1_paused?: boolean; updatedAt: string }>('/admin/features', {
       headers: { 'X-Admin-Token': adminToken },
     }),
   toggleAdminFeature: (adminToken: string, key: string, enabled: boolean, reason?: string) =>

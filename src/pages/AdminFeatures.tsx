@@ -88,6 +88,7 @@ export default function AdminFeatures() {
 
   const [flags, setFlags] = useState<FeatureFlagRow[]>([])
   const [audit, setAudit] = useState<FeatureFlagAuditRow[]>([])
+  const [tier1Paused, setTier1Paused] = useState<boolean>(true)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<{ title: string; description: string } | null>(null)
   const [busyKey, setBusyKey] = useState<string | null>(null)
@@ -104,6 +105,7 @@ export default function AdminFeatures() {
       const data = await api.adminFeatures(activeToken.trim())
       setFlags(data.flags ?? [])
       setAudit(data.audit ?? [])
+      setTier1Paused(data.tier1_paused ?? true)
       setUnlocked(true)
     } catch (err) {
       if (err instanceof ApiError && err.status === 503) {
@@ -168,7 +170,12 @@ export default function AdminFeatures() {
       setToast(`${nextEnabled ? 'Enabled' : 'Disabled'} ${flag.key}`)
       void refreshPublicFlags()
     } catch (err) {
-      if (err instanceof ApiError && err.status === 403) {
+      if (err instanceof ApiError && err.status === 403 && flag.complianceTier === 1) {
+        setError({
+          title: 'Tier 1 monetization paused',
+          description: `${flag.key} cannot be enabled while Tier 1 monetization is paused. No change was saved.`,
+        })
+      } else if (err instanceof ApiError && err.status === 403) {
         setError({
           title: 'Compliance lock active',
           description: `${flag.key} is a Tier 2 regulated flag and requires legal_signoff_ref plus server unlock. No change was saved.`,
@@ -199,7 +206,10 @@ export default function AdminFeatures() {
   const renderFlagCard = (flag: FeatureFlagRow) => {
     const isTier2Locked = (flag.complianceTier === 2 || flag.requiresLegalSignoff) && !flag.legalSignoffRef
     const isBusy = busyKey === flag.key
-    const disabled = isTier2Locked || isBusy
+    // Tier 1 stays paused unless the server reports tier1_paused === false.
+    // If a Tier 1 flag is already ON, keep the switch usable so the kill switch can turn it OFF.
+    const isTier1Paused = flag.complianceTier === 1 && (tier1Paused ?? true) && !flag.enabled
+    const disabled = isTier2Locked || isTier1Paused || isBusy
 
     return (
       <div
