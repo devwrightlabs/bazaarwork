@@ -4340,6 +4340,7 @@ function buildApp() {
   };
   app.get("/sitemap.xml", (_req, res) => sendPublicAsset(res, "sitemap.xml", "application/xml; charset=utf-8"));
   app.get("/manifest.json", (_req, res) => sendPublicAsset(res, "manifest.json", "application/manifest+json; charset=utf-8"));
+  app.get("/robots.txt", (_req, res) => sendPublicAsset(res, "robots.txt", "text/plain; charset=utf-8"));
   app.get("/validation-key.txt", (_req, res) => {
     const key = (process.env.VALIDATION_KEY_TXT || process.env.VALADATIONKEYTXT || "").trim();
     res.setHeader("Content-Type", "text/plain; charset=utf-8");

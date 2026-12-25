@@ -109,6 +109,7 @@ export function buildApp(): Express {
   }
   app.get('/sitemap.xml', (_req, res) => sendPublicAsset(res, 'sitemap.xml', 'application/xml; charset=utf-8'))
   app.get('/manifest.json', (_req, res) => sendPublicAsset(res, 'manifest.json', 'application/manifest+json; charset=utf-8'))
+  app.get('/robots.txt', (_req, res) => sendPublicAsset(res, 'robots.txt', 'text/plain; charset=utf-8'))
 
   // Domain validation key: always text/plain, never the SPA HTML shell.
   app.get('/validation-key.txt', (_req, res) => {

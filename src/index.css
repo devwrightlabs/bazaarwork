@@ -256,7 +256,19 @@ img {
   gap: 16px;
   height: 64px;
 }
-.nav-search { flex: 1; max-width: 520px; display: flex; }
+.nav-search { flex: 1; max-width: 520px; display: flex; align-items: center; }
+.nav-search > div { height: 44px; align-items: stretch; }
+.nav-search input {
+  height: 44px;
+  box-sizing: border-box;
+  padding-top: 0;
+  padding-bottom: 0;
+}
+.nav-search button {
+  height: 44px;
+  min-height: 44px;
+  align-self: stretch;
+}
 .nav-actions { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
 .nav-mobile-toggle { display: none; }
 .nav-mobile-menu {

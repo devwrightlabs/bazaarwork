@@ -1376,6 +1376,30 @@ console.log('\n[x] Wave 5 SEO (sitemap.xml, manifest.json, canonical, theme-colo
   }
 }
 
+
+// ── [y] Wave 6: /robots.txt Sitemap directive ────────────────────────────────
+console.log('\n[y] Wave 6 robots.txt')
+{
+  const staticApp = buildApp()
+  serveStatic(staticApp)
+  const staticServer = staticApp.listen(0)
+  const port = (staticServer.address() as { port: number }).port
+  const baseUrl = `http://127.0.0.1:${port}`
+  try {
+    const rb = await fetch(baseUrl + '/robots.txt')
+    assert('GET /robots.txt → 200', rb.status === 200)
+    const rbCt = (rb.headers.get('content-type') || '').toLowerCase()
+    assert('GET /robots.txt → text/plain', rbCt.includes('text/plain'))
+    assert('GET /robots.txt → X-Content-Type-Options nosniff', (rb.headers.get('x-content-type-options') || '').toLowerCase() === 'nosniff')
+    const rbBody = await rb.text()
+    assert('GET /robots.txt → contains Sitemap: https://bazaarwork-app.pages.dev/sitemap.xml', rbBody.includes('Sitemap: https://bazaarwork-app.pages.dev/sitemap.xml'))
+    assert('GET /robots.txt → User-agent and Allow', rbBody.includes('User-agent: *') && rbBody.includes('Allow: /'))
+    assert('GET /robots.txt → not HTML', !rbBody.toLowerCase().includes('<!doctype html'))
+  } finally {
+    staticServer.close()
+  }
+}
+
 // ── Summary ──────────────────────────────────────────────────────────────────
 console.log(`\n${'─'.repeat(50)}`)
 console.log(`Results: ${passed} passed, ${failed} failed`)

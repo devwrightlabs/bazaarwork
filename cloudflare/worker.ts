@@ -433,10 +433,15 @@ export default {
         return new Response(null, { status: 404, headers })
       }
 
-      if (path === '/sitemap.xml' || path === '/manifest.json') {
+      if (path === '/sitemap.xml' || path === '/manifest.json' || path === '/robots.txt') {
         const ct = (headers.get('content-type') || '').toLowerCase()
         if (assetRes.status === 200 && !ct.includes('text/html')) {
-          headers.set('content-type', path === '/sitemap.xml' ? 'application/xml; charset=utf-8' : 'application/manifest+json; charset=utf-8')
+          const type = path === '/sitemap.xml'
+            ? 'application/xml; charset=utf-8'
+            : path === '/robots.txt'
+              ? 'text/plain; charset=utf-8'
+              : 'application/manifest+json; charset=utf-8'
+          headers.set('content-type', type)
           headers.set('x-content-type-options', 'nosniff')
           headers.set('cache-control', 'public, max-age=3600')
           return new Response(assetRes.body, { status: 200, headers })
