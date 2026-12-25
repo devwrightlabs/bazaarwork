@@ -1400,6 +1400,37 @@ console.log('\n[y] Wave 6 robots.txt')
   }
 }
 
+
+// ── [z] Wave 7: 404 noindex and no canonical ─────────────────────────────────
+console.log('\n[z] Wave 7 404 robots/canonical')
+{
+  const staticApp = buildApp()
+  serveStatic(staticApp)
+  const staticServer = staticApp.listen(0)
+  const port = (staticServer.address() as { port: number }).port
+  const baseUrl = `http://127.0.0.1:${port}`
+  try {
+    const missing = await fetch(baseUrl + '/nonexistent-xyz')
+    assert('GET /nonexistent-xyz → real HTTP 404', missing.status === 404)
+    const missingHtml = await missing.text()
+    assert('GET /nonexistent-xyz → meta robots noindex, nofollow', missingHtml.includes('<meta name="robots" content="noindex, nofollow">'))
+    assert('GET /nonexistent-xyz → no link rel=canonical', !missingHtml.includes('rel="canonical"'))
+
+    const missingGig = await fetch(baseUrl + '/gig/does-not-exist')
+    const missingGigHtml = await missingGig.text()
+    assert('GET /gig/does-not-exist → meta robots noindex, nofollow', missingGigHtml.includes('<meta name="robots" content="noindex, nofollow">'))
+    assert('GET /gig/does-not-exist → no link rel=canonical', !missingGigHtml.includes('rel="canonical"'))
+
+    const home = await fetch(baseUrl + '/')
+    assert('GET / → 200', home.status === 200)
+    const homeHtml = await home.text()
+    assert('GET / → has link rel=canonical', homeHtml.includes('rel="canonical"'))
+    assert('GET / → no noindex', !homeHtml.includes('noindex'))
+  } finally {
+    staticServer.close()
+  }
+}
+
 // ── Summary ──────────────────────────────────────────────────────────────────
 console.log(`\n${'─'.repeat(50)}`)
 console.log(`Results: ${passed} passed, ${failed} failed`)

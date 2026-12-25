@@ -4,7 +4,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { storage } from './storage'
 import { injectGigMetaTags, getPackageForTier } from '../shared/marketplace'
-import { isValidAppRoute } from '../shared/routes'
+import { isValidAppRoute, applyNotFoundSeo } from '../shared/routes'
 
 const root = process.cwd()
 
@@ -23,6 +23,7 @@ export async function setupVite(app: Express) {
       let template = await fs.promises.readFile(templatePath, 'utf-8')
       template = await vite.transformIndexHtml(req.originalUrl, template)
       const status = isValidAppRoute(req.path) ? 200 : 404
+      if (status === 404) template = applyNotFoundSeo(template)
       res.status(status).set({ 'Content-Type': 'text/html; charset=utf-8' }).end(template)
     } catch (err) {
       vite.ssrFixStacktrace(err as Error)
@@ -62,11 +63,17 @@ export function serveStatic(app: Express) {
           )
           return res.status(200).set({ 'Content-Type': 'text/html; charset=utf-8' }).end(injected)
         }
+        const missing = applyNotFoundSeo(await fs.promises.readFile(indexPath, 'utf-8'))
+        return res.status(200).set({ 'Content-Type': 'text/html; charset=utf-8' }).end(missing)
       } catch {
         /* fall back to static index.html */
       }
     }
     const status = isValidAppRoute(req.path) ? 200 : 404
+    if (status === 404 || gigMatch) {
+      const html = applyNotFoundSeo(await fs.promises.readFile(indexPath, 'utf-8'))
+      return res.status(gigMatch ? 200 : status).type('text/html; charset=utf-8').send(html)
+    }
     res.status(status).type('text/html; charset=utf-8').sendFile(indexPath)
   })
 }

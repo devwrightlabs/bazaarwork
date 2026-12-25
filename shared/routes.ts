@@ -39,3 +39,14 @@ export function isValidAppRoute(pathname: string): boolean {
   if (EXACT_APP_ROUTES.has(clean)) return true
   return PATTERN_APP_ROUTES.some((re) => re.test(clean))
 }
+
+/** Strip the homepage canonical and mark 404 HTML noindex for non-JS crawlers. */
+export function applyNotFoundSeo(html: string): string {
+  let out = html.replace(/<link\s+rel=["']canonical["'][^>]*>\s*/gi, '')
+  if (!/name=["']robots["']/i.test(out)) {
+    out = out.replace(/<\/head>/i, '    <meta name="robots" content="noindex, nofollow">\n  </head>')
+  } else {
+    out = out.replace(/<meta\s+name=["']robots["'][^>]*>/i, '<meta name="robots" content="noindex, nofollow">')
+  }
+  return out
+}

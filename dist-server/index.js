@@ -4190,6 +4190,15 @@ function isValidAppRoute(pathname) {
   if (EXACT_APP_ROUTES.has(clean)) return true;
   return PATTERN_APP_ROUTES.some((re) => re.test(clean));
 }
+function applyNotFoundSeo(html) {
+  let out = html.replace(/<link\s+rel=["']canonical["'][^>]*>\s*/gi, "");
+  if (!/name=["']robots["']/i.test(out)) {
+    out = out.replace(/<\/head>/i, '    <meta name="robots" content="noindex, nofollow">\n  </head>');
+  } else {
+    out = out.replace(/<meta\s+name=["']robots["'][^>]*>/i, '<meta name="robots" content="noindex, nofollow">');
+  }
+  return out;
+}
 
 // server/vite.ts
 var root = process.cwd();
@@ -4207,6 +4216,7 @@ async function setupVite(app) {
       let template = await fs.promises.readFile(templatePath, "utf-8");
       template = await vite.transformIndexHtml(req.originalUrl, template);
       const status = isValidAppRoute(req.path) ? 200 : 404;
+      if (status === 404) template = applyNotFoundSeo(template);
       res.status(status).set({ "Content-Type": "text/html; charset=utf-8" }).end(template);
     } catch (err) {
       vite.ssrFixStacktrace(err);
@@ -4244,10 +4254,16 @@ function serveStatic(app) {
           );
           return res.status(200).set({ "Content-Type": "text/html; charset=utf-8" }).end(injected);
         }
+        const missing = applyNotFoundSeo(await fs.promises.readFile(indexPath, "utf-8"));
+        return res.status(200).set({ "Content-Type": "text/html; charset=utf-8" }).end(missing);
       } catch {
       }
     }
     const status = isValidAppRoute(req.path) ? 200 : 404;
+    if (status === 404 || gigMatch) {
+      const html = applyNotFoundSeo(await fs.promises.readFile(indexPath, "utf-8"));
+      return res.status(gigMatch ? 200 : status).type("text/html; charset=utf-8").send(html);
+    }
     res.status(status).type("text/html; charset=utf-8").sendFile(indexPath);
   });
 }

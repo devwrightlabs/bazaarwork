@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { Search, Menu, X, LogOut, LayoutDashboard, ChevronDown, Briefcase, User, Bookmark } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
 import BrandMark from './BrandMark'
@@ -16,6 +16,12 @@ export default function Navbar() {
   const [dropdownOpen, setDropdownOpen] = useState(false)
   const [searchQuery, setSearchQuery] = useState('')
   const navigate = useNavigate()
+  const { pathname } = useLocation()
+  const path = pathname.length > 1 ? pathname.replace(/\/+$/, '') : pathname
+  const current = (active: boolean) => (active ? 'page' as const : undefined)
+  const browseActive = path === '/browse' || path.startsWith('/browse/')
+  const sellActive = path === '/post-gig' || path === '/create-gig'
+  const loginActive = path === '/login' || path === '/auth'
   const { user, signOut } = useAuth()
   const dropdownRef = useRef<HTMLDivElement>(null)
   const toggleBtnRef = useRef<HTMLButtonElement>(null)
@@ -80,7 +86,7 @@ export default function Navbar() {
     }}>
       <div className="container navbar-inner">
         {/* Logo */}
-        <Link to="/" aria-label="BazaarWork home" style={{ display: 'inline-flex', alignItems: 'center', gap: 8, flexShrink: 0, minHeight: 44, minWidth: 44 }}>
+        <Link to="/" aria-label="BazaarWork home" aria-current={current(path === '/')} style={{ display: 'inline-flex', alignItems: 'center', gap: 8, flexShrink: 0, minHeight: 44, minWidth: 44 }}>
           <BrandMark size={34} />
           <span style={{ fontFamily: 'Space Grotesk', fontWeight: 700, fontSize: 18, color: 'var(--text-primary)' }}>
             Bazaar<span style={{ color: 'var(--primary-light)' }}>Work</span>
@@ -124,10 +130,10 @@ export default function Navbar() {
 
         {/* Desktop nav links */}
         <div className="nav-actions">
-          <Link to="/browse" className="btn btn-ghost" style={{ fontSize: 14, padding: '8px 14px' }}>
+          <Link to="/browse" className="btn btn-ghost" style={{ fontSize: 14, padding: '8px 14px' }} aria-current={current(browseActive)}>
             Browse
           </Link>
-          <Link to={user ? '/post-gig' : '/login'} className="btn btn-ghost" style={{ fontSize: 14, padding: '8px 14px' }}>
+          <Link to={user ? '/post-gig' : '/login'} className="btn btn-ghost" style={{ fontSize: 14, padding: '8px 14px' }} aria-current={current(sellActive)}>
             Sell
           </Link>
 
@@ -217,7 +223,7 @@ export default function Navbar() {
                   {/* Nav items */}
                   <div style={{ padding: '6px' }}>
                     <Link
-                      to="/dashboard"
+                      to="/dashboard" aria-current={current(path === '/dashboard')}
                       onClick={() => setDropdownOpen(false)}
                       style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 12px', borderRadius: 'var(--radius-sm)', color: 'var(--text-primary)', fontSize: 13, transition: 'background 0.15s' }}
                       onMouseEnter={(e) => (e.currentTarget.style.background = 'rgba(255,255,255,0.05)')}
@@ -235,7 +241,7 @@ export default function Navbar() {
                       <User size={15} color="var(--text-muted)" /> My Profile
                     </Link>
                     <Link
-                      to="/saved"
+                      to="/saved" aria-current={current(path === '/saved')}
                       onClick={() => setDropdownOpen(false)}
                       style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 12px', borderRadius: 'var(--radius-sm)', color: 'var(--text-primary)', fontSize: 13, transition: 'background 0.15s' }}
                       onMouseEnter={(e) => (e.currentTarget.style.background = 'rgba(255,255,255,0.05)')}
@@ -245,7 +251,7 @@ export default function Navbar() {
                     </Link>
                     {!user.isFreelancer && (
                       <Link
-                        to="/onboarding"
+                        to="/onboarding" aria-current={current(path === '/onboarding')}
                         onClick={() => setDropdownOpen(false)}
                         style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 12px', borderRadius: 'var(--radius-sm)', color: 'var(--text-primary)', fontSize: 13, transition: 'background 0.15s' }}
                         onMouseEnter={(e) => (e.currentTarget.style.background = 'rgba(255,255,255,0.05)')}
@@ -268,7 +274,7 @@ export default function Navbar() {
               )}
             </div>
           ) : (
-            <Link to="/login" className="btn btn-primary" style={{ fontSize: 14 }}>
+            <Link to="/login" className="btn btn-primary" style={{ fontSize: 14 }} aria-current={current(loginActive)}>
               Sign In
             </Link>
           )}
@@ -325,10 +331,10 @@ export default function Navbar() {
               </button>
             </div>
           </form>
-          <Link to="/browse" className="btn btn-ghost" style={{ justifyContent: 'flex-start', fontSize: 14 }} onClick={() => setMenuOpen(false)}>
+          <Link to="/browse" className="btn btn-ghost" style={{ justifyContent: 'flex-start', fontSize: 14 }} onClick={() => setMenuOpen(false)} aria-current={current(browseActive)}>
             Browse Gigs
           </Link>
-          <Link to={user ? '/post-gig' : '/login'} className="btn btn-ghost" style={{ justifyContent: 'flex-start', fontSize: 14 }} onClick={() => setMenuOpen(false)}>
+          <Link to={user ? '/post-gig' : '/login'} className="btn btn-ghost" style={{ justifyContent: 'flex-start', fontSize: 14 }} onClick={() => setMenuOpen(false)} aria-current={current(sellActive)}>
             Sell a Service
           </Link>
           {user ? (
@@ -343,7 +349,7 @@ export default function Navbar() {
                   </div>
                 </div>
               </div>
-              <Link to="/dashboard" className="btn btn-outline" style={{ justifyContent: 'center', fontSize: 14 }} onClick={() => setMenuOpen(false)}>
+              <Link to="/dashboard" aria-current={current(path === '/dashboard')} className="btn btn-outline" style={{ justifyContent: 'center', fontSize: 14 }} onClick={() => setMenuOpen(false)}>
                 Dashboard
               </Link>
               <Link to={`/seller/${user.id}`} className="btn btn-ghost" style={{ justifyContent: 'center', fontSize: 14 }} onClick={() => setMenuOpen(false)}>
@@ -354,7 +360,7 @@ export default function Navbar() {
               </button>
             </>
           ) : (
-            <Link to="/login" className="btn btn-primary" style={{ justifyContent: 'center', fontSize: 14 }} onClick={() => setMenuOpen(false)}>
+            <Link to="/login" className="btn btn-primary" style={{ justifyContent: 'center', fontSize: 14 }} onClick={() => setMenuOpen(false)} aria-current={current(loginActive)}>
               Sign In with Pi
             </Link>
           )}

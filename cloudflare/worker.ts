@@ -49,7 +49,7 @@ async function consumeD1PiPayment(env: Env, piPaymentId: string, userId: string,
     throw err
   }
 }
-import { isValidAppRoute } from '../shared/routes'
+import { isValidAppRoute, applyNotFoundSeo } from '../shared/routes'
 import { normalizeGigPackages, getPackageForTier, normalizeTierKey, computeOnTimeScore, injectGigMetaTags, type OnTimeStats, type PortfolioItem, type InquiryAttachment } from '../shared/marketplace'
 import { buildReputationIndex, honestGigStats, honestUserStats, honestSellerLevel, type ReputationIndex } from '../shared/reputation'
 
@@ -492,6 +492,16 @@ export default {
       const responseCt = (headers.get('content-type') || '').toLowerCase()
       const isHtmlFallback = responseCt.includes('text/html')
       const finalStatus = isHtmlFallback && !isValidAppRoute(path) ? 404 : assetRes.status
+      const missingGig = !!gigPageMatch && isHtmlFallback
+      if (isHtmlFallback && (finalStatus === 404 || missingGig)) {
+        const html = applyNotFoundSeo(await assetRes.text())
+        headers.set('content-type', 'text/html; charset=utf-8')
+        return new Response(html, {
+          status: finalStatus,
+          statusText: finalStatus === 404 ? 'Not Found' : assetRes.statusText,
+          headers,
+        })
+      }
       return new Response(assetRes.body, {
         status: finalStatus,
         statusText: finalStatus === 404 ? 'Not Found' : assetRes.statusText,

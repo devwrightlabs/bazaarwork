@@ -51,20 +51,54 @@ function titleForPath(pathname: string): string | null {
   return 'Page Not Found — BazaarWork'
 }
 
+function setRobotsNoindex(on: boolean) {
+  const existing = document.querySelector('meta[name="robots"]')
+  if (on) {
+    let meta = existing as HTMLMetaElement | null
+    if (!meta) {
+      meta = document.createElement('meta')
+      meta.setAttribute('name', 'robots')
+      document.head.appendChild(meta)
+    }
+    meta.setAttribute('content', 'noindex, nofollow')
+  } else if (existing && (existing.getAttribute('content') || '').includes('noindex')) {
+    existing.remove()
+  }
+}
+
+function setCanonical(href: string | null) {
+  const link = document.querySelector('link[rel="canonical"]')
+  if (!href) {
+    link?.remove()
+    return
+  }
+  let canonical = link as HTMLLinkElement | null
+  if (!canonical) {
+    canonical = document.createElement('link')
+    canonical.setAttribute('rel', 'canonical')
+    document.head.appendChild(canonical)
+  }
+  canonical.setAttribute('href', href)
+}
+
 function RouteTitle() {
   const { pathname } = useLocation()
   useEffect(() => {
     const next = titleForPath(pathname)
     if (next) document.title = next
     const clean = pathname.length > 1 ? pathname.replace(/\/+$/, '') : pathname
-    const href = 'https://bazaarwork-app.pages.dev' + (clean === '/' ? '/' : clean)
-    let link = document.querySelector('link[rel="canonical"]') as HTMLLinkElement | null
-    if (!link) {
-      link = document.createElement('link')
-      link.setAttribute('rel', 'canonical')
-      document.head.appendChild(link)
+    const notFound = next === 'Page Not Found — BazaarWork'
+    if (notFound) {
+      setRobotsNoindex(true)
+      setCanonical(null)
+      return
     }
-    link.setAttribute('href', href)
+    // Gig pages manage robots/canonical themselves once the gig lookup finishes,
+    // so a missing gig is not given a canonical for a nonexistent URL.
+    if (pathname.startsWith('/gig/')) return
+    setRobotsNoindex(false)
+    const href = 'https://bazaarwork-app.pages.dev' + (clean === '/' ? '/' : clean)
+    setCanonical(href)
   }, [pathname])
   return null
 }
