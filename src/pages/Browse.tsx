@@ -316,6 +316,7 @@ export default function Browse() {
               </div>
               <input
                 type="range"
+                className="budget-range"
                 aria-label="Minimum price in Pi"
                 min={0}
                 max={490}
@@ -332,6 +333,7 @@ export default function Browse() {
               </div>
               <input
                 type="range"
+                className="budget-range"
                 aria-label="Maximum price in Pi"
                 min={10}
                 max={500}

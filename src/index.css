@@ -483,7 +483,7 @@ img {
     flex: 1;
     min-width: 0;
     height: 100%;
-    background: none;
+    background: var(--bg-card);
     border: none;
     outline: none;
     color: var(--text-primary);
@@ -816,4 +816,26 @@ textarea:focus-visible,
   overflow: visible;
   outline: 2px solid #2DD4BF !important;
   outline-offset: 2px;
+}
+
+/* Placeholder contrast >= 4.5:1 on dark input surfaces */
+::placeholder {
+  color: #C8C2B6;
+  opacity: 1;
+}
+
+.budget-range {
+  height: 24px;
+  min-height: 24px;
+}
+
+@media (pointer: coarse) {
+  .budget-range {
+    height: 44px;
+    min-height: 44px;
+  }
+}
+
+.browse-mobile-search input {
+  background: var(--bg-card);
 }

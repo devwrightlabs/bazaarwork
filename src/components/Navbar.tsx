@@ -76,7 +76,7 @@ export default function Navbar() {
   ]
 
   return (
-    <nav style={{
+    <header style={{
       background: 'rgba(18, 20, 18, 0.95)',
       backdropFilter: 'blur(20px)',
       borderBottom: '1px solid rgba(255,255,255,0.07)',
@@ -84,6 +84,7 @@ export default function Navbar() {
       top: 0,
       zIndex: 100,
     }}>
+    <nav aria-label="Primary">
       <div className="container navbar-inner">
         {/* Logo */}
         <Link to="/" aria-label="BazaarWork home" aria-current={current(path === '/')} style={{ display: 'inline-flex', alignItems: 'center', gap: 8, flexShrink: 0, minHeight: 44, minWidth: 44 }}>
@@ -400,5 +401,6 @@ export default function Navbar() {
         </div>
       </div>
     </nav>
+    </header>
   )
 }
