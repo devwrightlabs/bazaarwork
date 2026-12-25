@@ -116,11 +116,24 @@ export default function GigDetail() {
     api.savedGigIds().then((ids) => setSaved(ids.includes(id))).catch(() => {})
   }, [user, id])
 
+  useEffect(() => {
+    if (notFound) {
+      document.title = 'Service Not Found — BazaarWork'
+      return
+    }
+    if (gig?.title) {
+      document.title = `${gig.title} — BazaarWork`
+      return
+    }
+    document.title = 'Service — BazaarWork'
+  }, [gig, notFound])
+
   if (loading) return <DetailPageSkeleton />
   if (notFound) {
     return (
       <div className="container" style={{ paddingTop: 48, paddingBottom: 48 }}>
         <EmptyState
+          headingLevel={1}
           title="Service not found"
           description="This service may have been removed or the link may be incorrect. Browse active Pi freelancers instead."
           action={<Link to="/browse" className="btn btn-primary" style={{ minHeight: 44, display: 'inline-flex', alignItems: 'center' }}>Browse Gigs</Link>}
@@ -268,7 +281,7 @@ export default function GigDetail() {
             <span style={{ fontSize: 13, color: 'var(--text-muted)' }}>{gig.seller.country}</span>
           </div>
         </div>
-        <div style={{ marginLeft: 'auto', display: 'flex', gap: 8, alignItems: 'center' }}>
+        <div style={{ marginLeft: 'auto', display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', justifyContent: 'flex-end', maxWidth: '100%' }}>
           <button
             className="btn btn-ghost"
             style={{ padding: '8px', minWidth: 44, minHeight: 44, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', color: saved ? 'var(--error)' : undefined }}

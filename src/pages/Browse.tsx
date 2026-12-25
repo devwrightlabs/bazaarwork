@@ -263,7 +263,7 @@ export default function Browse() {
           >
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 20 }}>
               <SlidersHorizontal size={16} color="#E0A458" />
-              <h3 style={{ fontSize: 15, fontWeight: 600 }}>Filters</h3>
+              <h2 style={{ fontSize: 15, fontWeight: 600 }}>Filters</h2>
             </div>
 
             {/* Category */}
@@ -510,7 +510,7 @@ export default function Browse() {
           {!loading && !error && filtered.length === 0 && (
             <div style={{ textAlign: 'center', padding: '80px 20px', color: 'var(--text-muted)' }}>
               <Search size={48} style={{ marginBottom: 16, opacity: 0.3 }} />
-              <h3 style={{ fontSize: 18, marginBottom: 8, color: 'var(--text-secondary)' }}>No gigs found</h3>
+              <h2 style={{ fontSize: 18, marginBottom: 8, color: 'var(--text-secondary)' }}>No gigs found</h2>
               <p>Try adjusting your filters or search terms</p>
             </div>
           )}

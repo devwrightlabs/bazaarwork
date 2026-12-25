@@ -179,6 +179,7 @@ export default function Support() {
 
           {publicItems.length === 0 ? (
             <EmptyState
+              headingLevel={2}
               title="No public reports yet"
               description="Be the first Pioneer to request a feature or report a bug on BazaarWork."
               action={

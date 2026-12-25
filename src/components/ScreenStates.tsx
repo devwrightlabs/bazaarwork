@@ -106,11 +106,13 @@ export function EmptyState({
   title,
   description,
   action,
+  headingLevel = 3,
 }: {
   icon?: ReactNode
   title: string
   description: string
   action?: ReactNode
+  headingLevel?: 1 | 2 | 3
 }) {
   return (
     <div
@@ -141,7 +143,13 @@ export function EmptyState({
       >
         {icon ?? <Inbox size={24} />}
       </div>
-      <h3 style={{ fontSize: 18, fontWeight: 700, marginBottom: 8 }}>{title}</h3>
+      {headingLevel === 1 ? (
+        <h1 style={{ fontSize: 22, fontWeight: 700, marginBottom: 8 }}>{title}</h1>
+      ) : headingLevel === 2 ? (
+        <h2 style={{ fontSize: 18, fontWeight: 700, marginBottom: 8 }}>{title}</h2>
+      ) : (
+        <h3 style={{ fontSize: 18, fontWeight: 700, marginBottom: 8 }}>{title}</h3>
+      )}
       <p style={{ color: 'var(--text-secondary)', fontSize: 14, lineHeight: 1.6, marginBottom: action ? 20 : 0 }}>
         {description}
       </p>

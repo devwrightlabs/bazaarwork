@@ -1,3 +1,4 @@
+import { useEffect } from 'react'
 import { BrowserRouter, Routes, Route, Navigate, Link, useLocation } from 'react-router-dom'
 import type { ReactNode } from 'react'
 import Navbar from './components/Navbar'
@@ -29,10 +30,41 @@ function Protected({ children }: { children: ReactNode }) {
   return <>{children}</>
 }
 
+
+function titleForPath(pathname: string): string | null {
+  if (pathname === '/') return 'BazaarWork — Pi Network Freelance Marketplace'
+  if (pathname === '/browse' || pathname.startsWith('/browse/')) return 'Browse Gigs — BazaarWork'
+  if (pathname.startsWith('/gig/')) return null
+  if (pathname.startsWith('/seller/')) return 'Seller Profile — BazaarWork'
+  if (pathname === '/login' || pathname === '/auth') return 'Sign In with Pi — BazaarWork'
+  if (pathname === '/support') return 'Support & Feedback — BazaarWork'
+  if (pathname === '/admin/features' || pathname === '/admin/flags') return 'Feature Flags — BazaarWork'
+  if (pathname === '/dashboard') return 'Dashboard — BazaarWork'
+  if (pathname === '/orders' || pathname.startsWith('/orders/') || pathname.startsWith('/order/')) return 'Orders — BazaarWork'
+  if (pathname === '/briefs' || pathname.startsWith('/briefs/')) return 'Job Briefs — BazaarWork'
+  if (pathname === '/onboarding') return 'Become a Seller — BazaarWork'
+  if (pathname === '/post-gig') return 'Post a Gig — BazaarWork'
+  if (pathname === '/saved') return 'Saved Gigs — BazaarWork'
+  if (pathname === '/terms') return 'Terms of Service — BazaarWork'
+  if (pathname === '/privacy') return 'Privacy Policy — BazaarWork'
+  if (pathname === '/refund') return 'Refund Policy — BazaarWork'
+  return 'Page Not Found — BazaarWork'
+}
+
+function RouteTitle() {
+  const { pathname } = useLocation()
+  useEffect(() => {
+    const next = titleForPath(pathname)
+    if (next) document.title = next
+  }, [pathname])
+  return null
+}
+
 function NotFound() {
   return (
     <div className="container" style={{ paddingTop: 64, paddingBottom: 64 }}>
       <EmptyState
+        headingLevel={1}
         title="Page not found"
         description="That link doesn't match any service or page on BazaarWork. Head back to explore Pi freelancers."
         action={<Link to="/" className="btn btn-primary">Back to Home</Link>}
@@ -50,8 +82,10 @@ export default function App() {
     <FeaturesProvider>
     <BrowserRouter>
       <div style={{ minHeight: '100vh', width: '100%', overflowX: 'hidden', display: 'flex', flexDirection: 'column' }}>
+        <a href="#main" className="skip-to-content">Skip to content</a>
+        <RouteTitle />
         <Navbar />
-        <main style={{ flex: 1, width: '100%', minWidth: 0 }}>
+        <main id="main" tabIndex={-1} style={{ flex: 1, width: '100%', minWidth: 0 }}>
           <Routes>
             <Route path="/" element={<Home />} />
             <Route path="/browse" element={<Browse />} />

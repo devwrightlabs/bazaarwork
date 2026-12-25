@@ -210,7 +210,7 @@ export default function Home() {
               { step: '03', title: 'Pay in Pi', desc: 'Funds held in escrow, released on delivery approval. Safe for both sides.', icon: <Shield size={28} color="var(--primary-light)" /> },
             ].map((step) => (
               <div key={step.step} style={{ background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 'var(--radius-lg)', padding: '32px 28px', position: 'relative' }}>
-                <span style={{ position: 'absolute', top: 20, right: 20, fontSize: 36, fontWeight: 800, color: 'rgba(13, 110, 110,0.12)', fontFamily: 'Space Grotesk', lineHeight: 1 }}>
+                <span aria-hidden="true" style={{ position: 'absolute', top: 20, right: 20, fontSize: 36, fontWeight: 800, color: '#E0A458', fontFamily: 'Space Grotesk', lineHeight: 1 }}>
                   {step.step}
                 </span>
                 <div style={{ marginBottom: 16 }}>{step.icon}</div>
