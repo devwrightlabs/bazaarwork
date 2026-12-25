@@ -202,7 +202,7 @@ export default function Profile() {
                         <img src={item.imageUrl} alt={item.title} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
                       </div>
                     ) : (
-                      <div style={{ height: 110, background: 'linear-gradient(135deg, rgba(124,58,237,0.2), rgba(245,166,35,0.12))', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                      <div style={{ height: 110, background: 'linear-gradient(135deg, rgba(13, 110, 110,0.2), rgba(245,166,35,0.12))', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                         <Briefcase size={28} color="var(--primary-light)" />
                       </div>
                     )}
@@ -281,7 +281,7 @@ export default function Profile() {
             position: 'fixed',
             inset: 0,
             zIndex: 1000,
-            background: 'rgba(10, 6, 18, 0.82)',
+            background: 'rgba(10, 12, 11, 0.82)',
             backdropFilter: 'blur(6px)',
             display: 'flex',
             alignItems: 'center',

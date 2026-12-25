@@ -286,13 +286,13 @@ export default function OrderDetail() {
         </div>
 
         {order.status === 'revision_requested' && (
-          <div style={{ marginTop: 14, padding: '10px 14px', borderRadius: 'var(--radius-sm)', background: 'rgba(245,158,11,0.12)', border: '1px solid rgba(245,158,11,0.35)', fontSize: 13, color: 'var(--warning)' }}>
+          <div style={{ marginTop: 14, padding: '10px 14px', borderRadius: 'var(--radius-sm)', background: 'rgba(217, 145, 59,0.12)', border: '1px solid rgba(217, 145, 59,0.35)', fontSize: 13, color: 'var(--warning)' }}>
             <strong>Revision #{revisionCount} Requested:</strong> {order.revisionNote}
           </div>
         )}
 
         {order.status === 'disputed' && (
-          <div style={{ marginTop: 14, padding: '10px 14px', borderRadius: 'var(--radius-sm)', background: 'rgba(245,158,11,0.12)', border: '1px solid rgba(245,158,11,0.35)', fontSize: 13, color: 'var(--warning)' }}>
+          <div style={{ marginTop: 14, padding: '10px 14px', borderRadius: 'var(--radius-sm)', background: 'rgba(217, 145, 59,0.12)', border: '1px solid rgba(217, 145, 59,0.35)', fontSize: 13, color: 'var(--warning)' }}>
             <strong>Dispute Active (48h Seller-Response Window):</strong> {order.disputeReason}
             {protection.reviewWindowEndsAt && (
               <div style={{ fontSize: 12, marginTop: 4, color: 'var(--text-secondary)' }}>
@@ -311,7 +311,7 @@ export default function OrderDetail() {
 
       {/* Milestone Escrow Tracker */}
       {milestones.length > 0 && (
-        <div style={{ background: 'var(--bg-card)', border: '1px solid rgba(155,89,182,0.35)', borderRadius: 'var(--radius-lg)', padding: 24, marginBottom: 24 }}>
+        <div style={{ background: 'var(--bg-card)', border: '1px solid rgba(217, 145, 59,0.35)', borderRadius: 'var(--radius-lg)', padding: 24, marginBottom: 24 }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10, marginBottom: 12 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
               <Layers size={18} color="var(--accent)" />
@@ -343,7 +343,7 @@ export default function OrderDetail() {
                   </div>
                   <div style={{ textAlign: 'right' }}>
                     <div style={{ fontSize: 16, fontWeight: 700, color: 'var(--accent)' }}>{m.amountPi} Pi</div>
-                    <span className="badge" style={{ fontSize: 11, textTransform: 'capitalize', background: m.status === 'released' ? 'rgba(34,197,94,0.16)' : 'rgba(124,58,237,0.18)', color: m.status === 'released' ? 'var(--success)' : 'var(--primary-light)' }}>
+                    <span className="badge" style={{ fontSize: 11, textTransform: 'capitalize', background: m.status === 'released' ? 'rgba(34,197,94,0.16)' : 'rgba(13, 110, 110,0.18)', color: m.status === 'released' ? 'var(--success)' : 'var(--primary-light)' }}>
                       {m.status}
                     </span>
                   </div>
@@ -387,7 +387,7 @@ export default function OrderDetail() {
             <ShieldCheck size={17} color="var(--accent)" />
             <h2 style={{ fontSize: 16 }}>Watermarked Preview Deliverable Locker</h2>
           </div>
-          <span className="badge" style={{ fontSize: 11, background: order.status === 'completed' ? 'rgba(34,197,94,0.15)' : 'rgba(245,158,11,0.15)', color: order.status === 'completed' ? 'var(--success)' : 'var(--accent)' }}>
+          <span className="badge" style={{ fontSize: 11, background: order.status === 'completed' ? 'rgba(34,197,94,0.15)' : 'rgba(217, 145, 59,0.15)', color: order.status === 'completed' ? 'var(--success)' : 'var(--accent)' }}>
             {order.status === 'completed' ? 'Originals Unlocked' : 'Originals Locked Until Escrow Release'}
           </span>
         </div>
@@ -485,7 +485,7 @@ export default function OrderDetail() {
                 <span>{order.subtotalPi ?? order.amountPi} Pi</span>
               </div>
               <div style={{ display: 'flex', justifyContent: 'space-between', paddingTop: 6, borderTop: '1px solid var(--border)', fontWeight: 700 }}>
-                <span>Total Escrow Due{Boolean(order.lockedPiUsdRate) ? ' · PiPeg USD-Locked Settlement' : ''}</span>
+                <span>Total Escrow Due{Boolean(order.lockedPiUsdRate) ? ' · PegPay USD-Locked Settlement' : ''}</span>
                 <span style={{ fontSize: 17, color: 'var(--primary-light)' }}>{order.totalPi ?? order.amountPi} Pi</span>
               </div>
               {order.subtotalUsd && order.lockedPiUsdRate && (
@@ -617,7 +617,7 @@ export default function OrderDetail() {
                   {disputeError && (
                     <p role="alert" style={{ color: 'var(--error)', fontSize: 12, marginTop: 6 }}>{disputeError}</p>
                   )}
-                  <button className="btn btn-outline" style={{ width: '100%', justifyContent: 'center', padding: '10px', marginTop: 8, color: 'var(--warning)', borderColor: 'rgba(245,158,11,0.4)' }} onClick={handleDispute} disabled={busy}>
+                  <button className="btn btn-outline" style={{ width: '100%', justifyContent: 'center', padding: '10px', marginTop: 8, color: 'var(--warning)', borderColor: 'rgba(217, 145, 59,0.4)' }} onClick={handleDispute} disabled={busy}>
                     <AlertTriangle size={15} /> Open Dispute
                   </button>
                 </>
@@ -701,7 +701,7 @@ export default function OrderDetail() {
             </span>
           </div>
           {chatRedactedNotice && (
-            <div style={{ padding: '8px 12px', borderRadius: 8, background: 'rgba(245, 158, 11, 0.12)', color: 'var(--accent)', fontSize: 12, marginBottom: 10 }}>
+            <div style={{ padding: '8px 12px', borderRadius: 8, background: 'rgba(217, 145, 59, 0.12)', color: 'var(--accent)', fontSize: 12, marginBottom: 10 }}>
               External contact info was automatically redacted — keep chat in BazaarWork until order completion.
             </div>
           )}

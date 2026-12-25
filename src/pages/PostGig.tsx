@@ -58,7 +58,7 @@ export default function PostGig() {
   if (user && user.freelancerStatus !== 'approved') {
     return (
       <div className="container" style={{ paddingTop: 64, paddingBottom: 64, maxWidth: 520, textAlign: 'center' }}>
-        <div style={{ width: 72, height: 72, borderRadius: '50%', background: 'var(--primary-glow)', border: '1px solid rgba(108,60,225,0.3)', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 20px' }}>
+        <div style={{ width: 72, height: 72, borderRadius: '50%', background: 'var(--primary-glow)', border: '1px solid rgba(13, 110, 110,0.3)', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 20px' }}>
           <ShieldAlert size={34} color="var(--primary-light)" />
         </div>
         <h1 style={{ fontSize: 24, marginBottom: 10 }}>Get verified to post gigs</h1>
@@ -330,7 +330,7 @@ const tagStyle: React.CSSProperties = {
   gap: 6,
   padding: '4px 10px',
   background: 'var(--primary-glow)',
-  border: '1px solid rgba(108,60,225,0.3)',
+  border: '1px solid rgba(13, 110, 110,0.3)',
   borderRadius: 999,
   fontSize: 13,
   color: 'var(--primary-light)',

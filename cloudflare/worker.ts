@@ -70,6 +70,8 @@ interface Env {
   PI_API_KEY?: string
   ALLOW_SIMULATED_PAYMENTS?: string
   SUPPORT_ADMIN_TOKEN?: string
+  VALIDATION_KEY_TXT?: string
+  VALADATIONKEYTXT?: string
 }
 
 const DEFAULT_APP_STUDIO_AUTH_URL =
@@ -352,6 +354,19 @@ export default {
     const method = request.method.toUpperCase()
     const piMode = env.PI_MODE === 'live' ? 'live' : 'mock'
     const secret = env.SESSION_SECRET || 'bazaarwork-cf-session-secret'
+
+    // Domain validation key: always text/plain, never the SPA HTML shell.
+    if (path === '/validation-key.txt' && (method === 'GET' || method === 'HEAD')) {
+      const key = (env.VALIDATION_KEY_TXT || env.VALADATIONKEYTXT || '').trim()
+      return new Response(method === 'HEAD' ? null : key || 'validation-key.txt not configured', {
+        status: key ? 200 : 404,
+        headers: {
+          'Content-Type': 'text/plain; charset=utf-8',
+          'Cache-Control': 'no-store',
+          'X-Content-Type-Options': 'nosniff',
+        },
+      })
+    }
 
     if (!path.startsWith('/api')) {
       const assetRes = await env.ASSETS.fetch(request)

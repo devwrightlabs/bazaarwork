@@ -45,7 +45,7 @@ export default function Saved() {
       {/* Header */}
       <div style={{ marginBottom: 28 }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 6 }}>
-          <Bookmark size={22} color="#F0C040" fill="#F0C040" />
+          <Bookmark size={22} color="#E0A458" fill="#E0A458" />
           <h1 style={{ fontSize: 24, fontWeight: 700 }}>Saved Gigs</h1>
         </div>
         <p style={{ color: 'var(--text-secondary)', fontSize: 14 }}>
@@ -88,7 +88,7 @@ export default function Saved() {
               key={i}
               style={{
                 height: 300,
-                background: '#1A1A24',
+                background: '#1C201D',
                 borderRadius: 'var(--radius-md)',
                 animation: 'pulse 1.5s ease-in-out infinite',
                 opacity: 0.6,

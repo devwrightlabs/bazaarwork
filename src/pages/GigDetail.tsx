@@ -13,6 +13,39 @@ import { usdToLockedPi } from '../../shared/piPrice'
 type Tier = 'basic' | 'standard' | 'pro'
 type MilestonePreset = 'single' | 'two' | 'three'
 
+/** Crisp initials monogram circle (no emoji / remote avatar art). */
+function SellerMonogram({ name, size }: { name: string; size: number }) {
+  const initials = name
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part[0]?.toUpperCase() ?? '')
+    .join('') || 'BW'
+  return (
+    <span
+      role="img"
+      aria-label={name}
+      style={{
+        width: size,
+        height: size,
+        borderRadius: '50%',
+        display: 'inline-grid',
+        placeItems: 'center',
+        flexShrink: 0,
+        background: 'var(--accent-soft)',
+        border: '1px solid rgba(217, 145, 59, 0.45)',
+        color: 'var(--accent-light)',
+        fontFamily: 'Space Grotesk, system-ui, sans-serif',
+        fontWeight: 700,
+        fontSize: Math.round(size * 0.36),
+        letterSpacing: 0.5,
+      }}
+    >
+      {initials}
+    </span>
+  )
+}
+
 export default function GigDetail() {
   const { id } = useParams()
   const navigate = useNavigate()
@@ -199,7 +232,7 @@ export default function GigDetail() {
 
       <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 20 }}>
         <Link to={`/seller/${gig.seller.id}`}>
-          <img src={gig.seller.avatar} alt={gig.seller.displayName} style={{ width: 44, height: 44, borderRadius: '50%' }} />
+          <SellerMonogram name={gig.seller.displayName} size={44} />
         </Link>
         <div>
           <Link to={`/seller/${gig.seller.id}`} style={{ fontWeight: 600, fontSize: 15 }}>{gig.seller.displayName}</Link>
@@ -231,7 +264,7 @@ export default function GigDetail() {
           </button>
           <button
             className="btn btn-outline"
-            style={{ padding: '7px 12px', fontSize: 12, gap: 6 }}
+            style={{ padding: '7px 12px', fontSize: 12, gap: 6, whiteSpace: 'nowrap', flexShrink: 0 }}
             onClick={() => setShowShareModal(true)}
             aria-label="Share gig"
             title="Share to Pi Fireside, X, or copy link"
@@ -300,7 +333,7 @@ export default function GigDetail() {
                       textAlign: 'left',
                       padding: 16,
                       borderRadius: 'var(--radius-md)',
-                      background: active ? 'rgba(124, 58, 237, 0.14)' : 'var(--bg-card)',
+                      background: active ? 'rgba(13, 110, 110, 0.14)' : 'var(--bg-card)',
                       border: active ? '1.5px solid var(--primary)' : '1px solid var(--border)',
                       cursor: 'pointer',
                       color: 'inherit',
@@ -335,7 +368,7 @@ export default function GigDetail() {
           <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 'var(--radius-lg)', padding: 24, marginBottom: 32 }}>
             <h2 style={{ fontSize: 20, marginBottom: 20 }}>About the Seller</h2>
             <div style={{ display: 'flex', gap: 16, alignItems: 'flex-start' }}>
-              <img src={gig.seller.avatar} alt={gig.seller.displayName} style={{ width: 64, height: 64, borderRadius: '50%' }} />
+              <SellerMonogram name={gig.seller.displayName} size={64} />
               <div style={{ flex: 1 }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 }}>
                   <h3 style={{ fontSize: 17 }}>{gig.seller.displayName}</h3>
@@ -483,7 +516,7 @@ export default function GigDetail() {
               </p>
               {gig.pricingMode === 'usd_pegged' && (
                 <div style={{ marginTop: 10, padding: '8px 10px', borderRadius: 8, background: 'rgba(16, 185, 129, 0.08)', border: '1px solid rgba(16, 185, 129, 0.2)', fontSize: 12, color: 'var(--success)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-                  <span>PiPeg USD-Locked Settlement{piPegQuoteId ? ` · ${piPegQuoteId}` : ''}</span>
+                  <span>PegPay USD-Locked Settlement{piPegQuoteId ? ` · ${piPegQuoteId}` : ''}</span>
                   {!piPegQuoteId && user && (
                     <button
                       type="button"
@@ -495,7 +528,7 @@ export default function GigDetail() {
                       }}
                       style={{ color: 'var(--accent)', fontWeight: 600, fontSize: 11 }}
                     >
-                      Lock PiPeg Quote
+                      Lock PegPay Quote
                     </button>
                   )}
                 </div>

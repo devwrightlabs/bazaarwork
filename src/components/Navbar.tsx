@@ -58,7 +58,7 @@ export default function Navbar() {
 
   return (
     <nav style={{
-      background: 'rgba(10, 11, 20, 0.95)',
+      background: 'rgba(18, 20, 18, 0.95)',
       backdropFilter: 'blur(20px)',
       borderBottom: '1px solid rgba(255,255,255,0.07)',
       position: 'sticky',
@@ -126,7 +126,7 @@ export default function Navbar() {
                   display: 'flex',
                   alignItems: 'center',
                   gap: 8,
-                  background: dropdownOpen ? 'rgba(108,60,225,0.15)' : 'transparent',
+                  background: dropdownOpen ? 'rgba(13, 110, 110,0.15)' : 'transparent',
                   border: '1px solid ' + (dropdownOpen ? 'var(--primary)' : 'var(--border)'),
                   borderRadius: 'var(--radius-sm)',
                   padding: '5px 10px 5px 5px',
@@ -160,7 +160,7 @@ export default function Navbar() {
                   overflow: 'hidden',
                 }}>
                   {/* Identity card */}
-                  <div style={{ padding: '16px', borderBottom: '1px solid var(--border)', background: 'linear-gradient(135deg, rgba(108,60,225,0.12), rgba(139,92,246,0.04))' }}>
+                  <div style={{ padding: '16px', borderBottom: '1px solid var(--border)', background: 'linear-gradient(135deg, rgba(13, 110, 110,0.12), rgba(45, 212, 191,0.04))' }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 12 }}>
                       <img src={user.avatar} alt={user.displayName} style={{ width: 44, height: 44, borderRadius: '50%', border: '2px solid var(--primary)' }} />
                       <div style={{ minWidth: 0 }}>
@@ -170,8 +170,8 @@ export default function Navbar() {
                     </div>
                     {/* Masked Pi ID — styled like a payment card chip */}
                     <div style={{
-                      background: 'linear-gradient(135deg, rgba(108,60,225,0.3), rgba(139,92,246,0.15))',
-                      border: '1px solid rgba(108,60,225,0.4)',
+                      background: 'linear-gradient(135deg, rgba(13, 110, 110,0.3), rgba(45, 212, 191,0.15))',
+                      border: '1px solid rgba(13, 110, 110,0.4)',
                       borderRadius: 8,
                       padding: '8px 12px',
                       display: 'flex',
@@ -187,7 +187,7 @@ export default function Navbar() {
                       <div style={{
                         width: 28,
                         height: 28,
-                        background: 'linear-gradient(135deg, #6C3CE1, #8B5CF6)',
+                        background: 'linear-gradient(135deg, #0D6E6E, #2DD4BF)',
                         borderRadius: '50%',
                         display: 'flex',
                         alignItems: 'center',
@@ -227,7 +227,7 @@ export default function Navbar() {
                       onMouseEnter={(e) => (e.currentTarget.style.background = 'rgba(255,255,255,0.05)')}
                       onMouseLeave={(e) => (e.currentTarget.style.background = 'none')}
                     >
-                      <Bookmark size={15} color="#F0C040" /> Saved Gigs
+                      <Bookmark size={15} color="#E0A458" /> Saved Gigs
                     </Link>
                     {!user.isFreelancer && (
                       <Link
@@ -263,7 +263,7 @@ export default function Navbar() {
         {/* Mobile menu toggle */}
         <button
           className="btn btn-ghost nav-mobile-toggle"
-          style={{ padding: '8px 10px', marginLeft: 'auto' }}
+          style={{ padding: '8px 10px', marginLeft: 'auto', minWidth: 44, minHeight: 44, justifyContent: 'center' }}
           onClick={() => setMenuOpen(!menuOpen)}
           aria-label="Toggle menu"
         >
@@ -345,7 +345,7 @@ export default function Navbar() {
       {/* Category bar */}
       <div style={{
         borderTop: '1px solid rgba(255,255,255,0.04)',
-        background: 'rgba(17, 18, 36, 0.8)',
+        background: 'rgba(25, 28, 25, 0.8)',
       }}>
         <div className="container nav-categories">
           {categories.map((cat) => (

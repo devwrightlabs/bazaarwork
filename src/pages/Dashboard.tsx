@@ -175,7 +175,7 @@ export default function Dashboard() {
 
       {/* Seller upsell banner */}
       {!isApprovedSeller && (
-        <div style={{ background: 'linear-gradient(135deg, rgba(108,60,225,0.15), rgba(139,92,246,0.05))', border: '1px solid rgba(108,60,225,0.3)', borderRadius: 'var(--radius-lg)', padding: 20, marginBottom: 28, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 16, flexWrap: 'wrap' }}>
+        <div style={{ background: 'linear-gradient(135deg, rgba(13, 110, 110,0.15), rgba(45, 212, 191,0.05))', border: '1px solid rgba(13, 110, 110,0.3)', borderRadius: 'var(--radius-lg)', padding: 20, marginBottom: 28, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 16, flexWrap: 'wrap' }}>
           <div>
             <p style={{ fontWeight: 600, marginBottom: 4 }}>Start earning Pi as a freelancer</p>
             <p style={{ color: 'var(--text-secondary)', fontSize: 13 }}>Complete your seller profile and pass vetting to publish gigs.</p>
@@ -203,7 +203,7 @@ export default function Dashboard() {
         }
         if (isApprovedSeller && myGigs.length === 0) {
           return (
-            <div style={{ marginBottom: 20, padding: '14px 16px', borderRadius: 12, background: 'rgba(245, 158, 11, 0.1)', border: '1px solid rgba(245, 158, 11, 0.3)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+            <div style={{ marginBottom: 20, padding: '14px 16px', borderRadius: 12, background: 'rgba(217, 145, 59, 0.1)', border: '1px solid rgba(217, 145, 59, 0.3)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
               <div style={{ fontSize: 13.5 }}>
                 <strong style={{ color: 'var(--accent)' }}>Next step:</strong> Publish your first service listing — freelancers keep 100% (0% seller fee).
               </div>
@@ -511,11 +511,11 @@ export default function Dashboard() {
           {tab === 'promote' && (
             <div style={{ display: 'grid', gap: 20 }}>
               {!paidUpgradesAvailable && (
-                <div style={{ padding: '12px 16px', borderRadius: 10, background: 'rgba(245, 158, 11, 0.12)', border: '1px solid rgba(245, 158, 11, 0.35)', fontSize: 13, color: '#FCD34D', lineHeight: 1.6 }}>
+                <div style={{ padding: '12px 16px', borderRadius: 10, background: 'rgba(217, 145, 59, 0.12)', border: '1px solid rgba(217, 145, 59, 0.35)', fontSize: 13, color: '#F2C98A', lineHeight: 1.6 }}>
                   <strong>Live Pi billing coming online:</strong> Paid upgrades (Gig Boosts, Verified Pioneer Pro, and Featured Bid Boosts) activate once live Pi payment verification is enabled. Active Pro boost credits can still be redeemed anytime.
                 </div>
               )}
-              <div style={{ background: 'var(--bg-card)', border: '1px solid rgba(155,89,182,0.35)', borderRadius: 'var(--radius-md)', padding: 20 }}>
+              <div style={{ background: 'var(--bg-card)', border: '1px solid rgba(217, 145, 59,0.35)', borderRadius: 'var(--radius-md)', padding: 20 }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
                   <div>
                     <h2 style={{ fontSize: 18, marginBottom: 4 }}>Verified Pioneer Pro (190 Pi / month)</h2>
@@ -754,9 +754,9 @@ function TestimonialCard({ review }: { review: UserReview }) {
         fontSize: 11,
         padding: '3px 10px',
         borderRadius: 999,
-        background: isFreelancerRole ? 'rgba(108,60,225,0.15)' : 'rgba(16,185,129,0.12)',
+        background: isFreelancerRole ? 'rgba(13, 110, 110,0.15)' : 'rgba(16,185,129,0.12)',
         color: isFreelancerRole ? 'var(--primary-light)' : 'var(--success)',
-        border: `1px solid ${isFreelancerRole ? 'rgba(108,60,225,0.3)' : 'rgba(16,185,129,0.25)'}`,
+        border: `1px solid ${isFreelancerRole ? 'rgba(13, 110, 110,0.3)' : 'rgba(16,185,129,0.25)'}`,
         fontWeight: 500,
       }}>
         {isFreelancerRole ? 'As Freelancer' : 'As Client'}
@@ -775,7 +775,7 @@ function TestimonialCard({ review }: { review: UserReview }) {
         marginBottom: 16,
         fontStyle: 'italic',
         paddingLeft: 12,
-        borderLeft: '3px solid rgba(108,60,225,0.4)',
+        borderLeft: '3px solid rgba(13, 110, 110,0.4)',
       }}>
         "{review.comment}"
       </p>
