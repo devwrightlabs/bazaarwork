@@ -234,7 +234,7 @@ export default function AdminFeatures() {
             <span
               className="badge"
               style={{
-                fontSize: 11,
+                fontSize: 12,
                 padding: '2px 8px',
                 background: flag.enabled ? 'rgba(16, 185, 129, 0.16)' : 'rgba(255, 255, 255, 0.06)',
                 color: flag.enabled ? 'var(--success)' : 'var(--text-secondary)',
@@ -243,14 +243,14 @@ export default function AdminFeatures() {
             >
               {flag.enabled ? 'ON' : 'OFF'}
             </span>
-            <span style={{ fontSize: 11, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
+            <span style={{ fontSize: 12, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
               {flag.stage}
             </span>
             {isTier2Locked && (
               <span
                 className="badge"
                 style={{
-                  fontSize: 11,
+                  fontSize: 12,
                   padding: '2px 8px',
                   background: 'rgba(217, 145, 59, 0.16)',
                   color: 'var(--accent-light)',

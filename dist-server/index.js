@@ -4295,6 +4295,20 @@ function buildApp() {
     next();
   });
   app.use(sessionMiddleware());
+  app.get("/og-image.png", (_req, res) => {
+    const candidates = [
+      path2.resolve(process.cwd(), "dist", "og-image.png"),
+      path2.resolve(process.cwd(), "public", "og-image.png")
+    ];
+    for (const file of candidates) {
+      if (fs2.existsSync(file)) {
+        res.setHeader("Content-Type", "image/png");
+        res.setHeader("Cache-Control", "public, max-age=86400");
+        return res.status(200).sendFile(file);
+      }
+    }
+    return res.status(404).end();
+  });
   app.get("/favicon.ico", (_req, res) => {
     const candidates = [
       path2.resolve(process.cwd(), "dist", "favicon.ico"),

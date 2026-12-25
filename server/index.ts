@@ -58,6 +58,22 @@ export function buildApp(): Express {
   })
 
   app.use(sessionMiddleware())
+  // Real non-Pi social card: always 200 image/png, never the SPA HTML shell.
+  app.get('/og-image.png', (_req, res) => {
+    const candidates = [
+      path.resolve(process.cwd(), 'dist', 'og-image.png'),
+      path.resolve(process.cwd(), 'public', 'og-image.png'),
+    ]
+    for (const file of candidates) {
+      if (fs.existsSync(file)) {
+        res.setHeader('Content-Type', 'image/png')
+        res.setHeader('Cache-Control', 'public, max-age=86400')
+        return res.status(200).sendFile(file)
+      }
+    }
+    return res.status(404).end()
+  })
+
   // Real non-Pi briefcase favicon.ico: always 200 image/x-icon, never SPA HTML.
   app.get('/favicon.ico', (_req, res) => {
     const candidates = [

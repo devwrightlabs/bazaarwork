@@ -384,7 +384,7 @@ export default function Dashboard() {
                       {portfolioItems.map((item, idx) => (
                         <div key={item.id ?? idx} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, padding: 12, borderRadius: 10, background: 'var(--bg-surface)', border: '1px solid var(--border)' }}>
                           <div>
-                            <div style={{ fontWeight: 600, fontSize: 14 }}>{item.title} {item.category ? <span className="badge badge-primary" style={{ marginLeft: 6, fontSize: 11 }}>{item.category}</span> : null}</div>
+                            <div style={{ fontWeight: 600, fontSize: 14 }}>{item.title} {item.category ? <span className="badge badge-primary" style={{ marginLeft: 6, fontSize: 12 }}>{item.category}</span> : null}</div>
                             {item.description && <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 2 }}>{item.description}</div>}
                           </div>
                           <button type="button" className="btn btn-ghost" style={{ color: 'var(--error)', padding: '6px 8px' }} onClick={() => setPortfolioItems((prev) => prev.filter((_, i) => i !== idx))}>
@@ -643,7 +643,7 @@ export default function Dashboard() {
                     <div key={src} style={{ padding: 12, borderRadius: 10, background: 'var(--bg-surface)', border: '1px solid var(--border)' }}>
                       <div style={{ fontSize: 12, color: 'var(--text-muted)', textTransform: 'capitalize' }}>{src.replace(/_/g, ' ')}</div>
                       <div style={{ fontSize: 18, fontWeight: 700, color: 'var(--primary-light)', marginTop: 4 }}>{s.revenuePi} Pi</div>
-                      <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>{s.count} collected tx</div>
+                      <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>{s.count} collected tx</div>
                     </div>
                   ))}
                 </div>
@@ -751,7 +751,7 @@ function TestimonialCard({ review }: { review: UserReview }) {
         position: 'absolute',
         top: 16,
         right: 16,
-        fontSize: 11,
+        fontSize: 12,
         padding: '3px 10px',
         borderRadius: 999,
         background: isFreelancerRole ? 'rgba(13, 110, 110,0.15)' : 'rgba(16,185,129,0.12)',

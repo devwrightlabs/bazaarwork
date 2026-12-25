@@ -87,7 +87,7 @@ export default function Profile() {
             <div style={{ display: 'flex', gap: 6, justifyContent: 'center', flexWrap: 'wrap', marginBottom: 12 }}>
               <span className="badge badge-gold">{user.level}</span>
               {user.foundingFreelancer && (
-                <span className="badge" style={{ background: 'rgba(245,166,35,0.18)', color: 'var(--accent)', border: '1px solid rgba(245,166,35,0.45)', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                <span className="badge founding-badge" style={{ background: 'rgba(245,166,35,0.18)', color: 'var(--accent)', border: '1px solid rgba(245,166,35,0.45)', display: 'inline-flex', alignItems: 'center', gap: 4, whiteSpace: 'nowrap', flexShrink: 0 }}>
                   <Award size={12} /> Founding Freelancer
                 </span>
               )}
@@ -208,7 +208,7 @@ export default function Profile() {
                     )}
                     <div style={{ padding: 14, flex: 1, display: 'flex', flexDirection: 'column', gap: 6 }}>
                       {item.category && (
-                        <span className="badge badge-primary" style={{ alignSelf: 'flex-start', fontSize: 11 }}>{item.category}</span>
+                        <span className="badge badge-primary" style={{ alignSelf: 'flex-start', fontSize: 12 }}>{item.category}</span>
                       )}
                       <h3 style={{ fontSize: 15, fontWeight: 700 }}>{item.title}</h3>
                       {item.description && (
@@ -251,7 +251,7 @@ export default function Profile() {
                       <div>
                         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                           <p style={{ fontSize: 14, fontWeight: 600 }}>{review.authorName}</p>
-                          <span className="badge" style={{ fontSize: 11, background: 'var(--bg-hover)' }}>
+                          <span className="badge" style={{ fontSize: 12, background: 'var(--bg-hover)' }}>
                             {review.role === 'freelancer' ? 'As Seller' : 'As Client'}
                           </span>
                         </div>

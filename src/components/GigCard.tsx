@@ -153,6 +153,7 @@ export default function GigCard({ gig, isSaved = false, onToggleSave }: Props) {
       </Link>
           {/* Bookmark button */}
           <button
+            type="button"
             aria-label={isSaved ? 'Remove bookmark' : 'Bookmark this gig'}
             style={{
               position: 'absolute',

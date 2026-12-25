@@ -67,7 +67,7 @@ export default function Navbar() {
     }}>
       <div className="container navbar-inner">
         {/* Logo */}
-        <Link to="/" style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
+        <Link to="/" aria-label="BazaarWork home" style={{ display: 'inline-flex', alignItems: 'center', gap: 8, flexShrink: 0, minHeight: 44, minWidth: 44 }}>
           <BrandMark size={34} />
           <span style={{ fontFamily: 'Space Grotesk', fontWeight: 700, fontSize: 18, color: 'var(--text-primary)' }}>
             Bazaar<span style={{ color: 'var(--primary-light)' }}>Work</span>

@@ -1250,6 +1250,13 @@ console.log('\n[v] Wave 2 Gap Scanner (/gig 404, /favicon.ico, real HTTP 404, OG
     const missingGig = await fetch(baseUrl + '/api/gigs/does-not-exist')
     assert('GET /api/gigs/does-not-exist → 404', missingGig.status === 404)
 
+    const ogRes = await fetch(baseUrl + '/og-image.png')
+    assert('GET /og-image.png → 200', ogRes.status === 200)
+    const ogCt = (ogRes.headers.get('content-type') || '').toLowerCase()
+    assert('GET /og-image.png → Content-Type: image/png', ogCt.includes('image/png'))
+    const ogBuf = new Uint8Array(await ogRes.arrayBuffer())
+    assert('GET /og-image.png → PNG magic 89 50 4E 47', ogBuf.length > 100 && ogBuf[0] === 0x89 && ogBuf[1] === 0x50 && ogBuf[2] === 0x4e && ogBuf[3] === 0x47)
+
     // 2. /favicon.ico -> 200 image/x-icon with real ICO magic bytes
     const favRes = await fetch(baseUrl + '/favicon.ico')
     assert('GET /favicon.ico → 200', favRes.status === 200)
@@ -1271,6 +1278,7 @@ console.log('\n[v] Wave 2 Gap Scanner (/gig 404, /favicon.ico, real HTTP 404, OG
     const homeHtml = await homeRes.text()
     assert('index.html → includes Open Graph meta tags', homeHtml.includes('property="og:title"') && homeHtml.includes('property="og:description"') && homeHtml.includes('property="og:type"') && homeHtml.includes('property="og:url"') && homeHtml.includes('property="og:site_name"'))
     assert('index.html → includes Twitter Card meta tags', homeHtml.includes('name="twitter:card"') && homeHtml.includes('name="twitter:title"'))
+    assert('index.html → includes og:image and twitter:image', homeHtml.includes('property="og:image"') && homeHtml.includes('og-image.png') && homeHtml.includes('property="og:image:width"') && homeHtml.includes('property="og:image:height"') && homeHtml.includes('property="og:image:alt"') && homeHtml.includes('name="twitter:image"'))
 
     // Every valid app route returns 200
     for (const okPath of ['/browse', '/browse/development', '/gig/does-not-exist', '/orders', '/orders/test-1', '/dashboard', '/briefs', '/support', '/login', '/terms', '/privacy', '/refund', '/admin/features', '/admin/flags']) {

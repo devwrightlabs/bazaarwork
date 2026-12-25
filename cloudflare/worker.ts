@@ -423,6 +423,15 @@ export default {
       headers.set('referrer-policy', 'strict-origin-when-cross-origin')
       headers.set('permissions-policy', PERMISSIONS_POLICY_HEADER)
       headers.set('content-security-policy', CSP_HEADER)
+      if (path === '/og-image.png') {
+        const ct = (headers.get('content-type') || '').toLowerCase()
+        if (assetRes.status === 200 && !ct.includes('text/html')) {
+          headers.set('content-type', 'image/png')
+          headers.set('cache-control', 'public, max-age=86400')
+          return new Response(assetRes.body, { status: 200, headers })
+        }
+        return new Response(null, { status: 404, headers })
+      }
       if (path === '/favicon.ico') {
         const ct = (headers.get('content-type') || '').toLowerCase()
         if (assetRes.status === 200 && !ct.includes('text/html')) {

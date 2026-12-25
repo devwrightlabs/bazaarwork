@@ -343,7 +343,7 @@ export default function OrderDetail() {
                   </div>
                   <div style={{ textAlign: 'right' }}>
                     <div style={{ fontSize: 16, fontWeight: 700, color: 'var(--accent)' }}>{m.amountPi} Pi</div>
-                    <span className="badge" style={{ fontSize: 11, textTransform: 'capitalize', background: m.status === 'released' ? 'rgba(34,197,94,0.16)' : 'rgba(13, 110, 110,0.18)', color: m.status === 'released' ? 'var(--success)' : 'var(--primary-light)' }}>
+                    <span className="badge" style={{ fontSize: 12, textTransform: 'capitalize', background: m.status === 'released' ? 'rgba(34,197,94,0.16)' : 'rgba(13, 110, 110,0.18)', color: m.status === 'released' ? 'var(--success)' : 'var(--primary-light)' }}>
                       {m.status}
                     </span>
                   </div>
@@ -387,7 +387,7 @@ export default function OrderDetail() {
             <ShieldCheck size={17} color="var(--accent)" />
             <h2 style={{ fontSize: 16 }}>Watermarked Preview Deliverable Locker</h2>
           </div>
-          <span className="badge" style={{ fontSize: 11, background: order.status === 'completed' ? 'rgba(34,197,94,0.15)' : 'rgba(217, 145, 59,0.15)', color: order.status === 'completed' ? 'var(--success)' : 'var(--accent)' }}>
+          <span className="badge" style={{ fontSize: 12, background: order.status === 'completed' ? 'rgba(34,197,94,0.15)' : 'rgba(217, 145, 59,0.15)', color: order.status === 'completed' ? 'var(--success)' : 'var(--accent)' }}>
             {order.status === 'completed' ? 'Originals Unlocked' : 'Originals Locked Until Escrow Release'}
           </span>
         </div>
@@ -418,7 +418,7 @@ export default function OrderDetail() {
               <div key={d.id} style={{ padding: 12, borderRadius: 10, background: 'var(--bg-surface)', border: '1px solid var(--border)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
                 <div>
                   <div style={{ fontSize: 14, fontWeight: 600 }}>{d.filename}</div>
-                  <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>{d.mimeType} · {Math.max(1, Math.round(d.sizeBytes / 1024))} KB · {d.locked ? 'Watermarked Preview Only' : 'Original Unlocked'}</div>
+                  <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>{d.mimeType} · {Math.max(1, Math.round(d.sizeBytes / 1024))} KB · {d.locked ? 'Watermarked Preview Only' : 'Original Unlocked'}</div>
                 </div>
                 <div style={{ display: 'flex', gap: 8 }}>
                   <a href={d.previewWatermarkedUrl} target="_blank" rel="noopener noreferrer" className="btn btn-outline" style={{ padding: '6px 10px', fontSize: 12, textDecoration: 'none' }}>
@@ -489,7 +489,7 @@ export default function OrderDetail() {
                 <span style={{ fontSize: 17, color: 'var(--primary-light)' }}>{order.totalPi ?? order.amountPi} Pi</span>
               </div>
               {order.subtotalUsd && order.lockedPiUsdRate && (
-                <div style={{ fontSize: 11, color: 'var(--accent)', marginTop: 2 }}>
+                <div style={{ fontSize: 12, color: 'var(--accent)', marginTop: 2 }}>
                   USD-Pegged: ${order.subtotalUsd.toFixed(2)} USD locked at ${order.lockedPiUsdRate.toFixed(4)}/Pi
                 </div>
               )}
@@ -696,7 +696,7 @@ export default function OrderDetail() {
         <div className="card" style={{ padding: 20, marginTop: 20 }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
             <h3 style={{ fontSize: 16 }}>In-App Order Chat</h3>
-            <span className="badge badge-primary" style={{ fontSize: 11 }}>
+            <span className="badge badge-primary" style={{ fontSize: 12 }}>
               {order.status === 'completed' ? 'Unlocked (Order Completed)' : 'Contact Redaction Active'}
             </span>
           </div>
@@ -712,7 +712,7 @@ export default function OrderDetail() {
               orderMessages.map((m) => (
                 <div key={m.id} style={{ padding: '8px 12px', borderRadius: 8, background: 'var(--bg-surface)', border: '1px solid var(--border)', fontSize: 13 }}>
                   <p style={{ color: 'var(--text-primary)' }}>{m.body}</p>
-                  {m.contactRedacted && <span style={{ fontSize: 11, color: 'var(--accent)' }}>Contact info redacted</span>}
+                  {m.contactRedacted && <span style={{ fontSize: 12, color: 'var(--accent)' }}>Contact info redacted</span>}
                 </div>
               ))
             )}
@@ -748,7 +748,7 @@ export default function OrderDetail() {
               ) : (
                 disputeEvents.map((ev) => (
                   <div key={ev.id} style={{ padding: '10px 12px', borderRadius: 8, background: 'var(--bg-surface)', borderLeft: '3px solid var(--primary)', fontSize: 13 }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, color: 'var(--text-muted)', marginBottom: 4 }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, color: 'var(--text-muted)', marginBottom: 4 }}>
                       <strong>{ev.actorRole.toUpperCase()} · {ev.eventType.replace('_', ' ')}</strong>
                       <span>{formatDate(ev.createdAt)}</span>
                     </div>

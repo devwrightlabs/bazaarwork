@@ -417,7 +417,7 @@ img {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-height: 40px;
+  min-height: 44px;
   padding: 8px 14px;
   border-radius: 999px;
   border: 1px solid var(--border-light);
@@ -722,4 +722,40 @@ img {
     margin-top: 24px;
   }
   .home-hero-gig { min-height: 64px; padding: 12px 16px; }
+}
+
+/* Wave 3 tap targets: interactive controls are at least 44px. */
+a,
+button,
+select,
+summary,
+[role="button"],
+[role="switch"],
+[role="tab"],
+input[type="search"],
+input[type="text"],
+input[type="email"],
+input[type="password"],
+input[type="number"],
+textarea {
+  min-height: 44px;
+}
+a,
+button,
+select,
+[role="button"],
+[role="switch"] {
+  min-width: 44px;
+}
+a {
+  display: inline-flex;
+  align-items: center;
+}
+.browse-chip {
+  min-height: 44px;
+}
+.founding-badge {
+  white-space: nowrap;
+  flex-shrink: 0;
+  font-size: 12px;
 }

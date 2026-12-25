@@ -412,6 +412,7 @@ export default function Browse() {
               <span style={{ fontSize: 13, color: 'var(--text-muted)' }}>Sort by:</span>
               <div style={{ position: 'relative' }}>
                 <select
+                  aria-label="Sort gigs"
                   value={sort}
                   onChange={(e) => setSort(e.target.value as GigSort | 'relevance')}
                   style={{
@@ -424,6 +425,7 @@ export default function Browse() {
                     cursor: 'pointer',
                     outline: 'none',
                     appearance: 'none',
+                    minHeight: 44,
                   }}
                 >
                   {SORT_OPTIONS.map((o) => (
@@ -455,16 +457,22 @@ export default function Browse() {
                 </Link>
               )}
               <button
+                type="button"
+                aria-label="Grid view"
+                aria-pressed={view === 'grid'}
                 onClick={() => setView('grid')}
                 className="btn btn-ghost"
-                style={{ padding: '6px 8px', color: view === 'grid' ? '#E0A458' : 'var(--text-muted)' }}
+                style={{ padding: '6px 8px', minWidth: 44, minHeight: 44, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', color: view === 'grid' ? '#E0A458' : 'var(--text-muted)' }}
               >
                 <Grid size={16} />
               </button>
               <button
+                type="button"
+                aria-label="List view"
+                aria-pressed={view === 'list'}
                 onClick={() => setView('list')}
                 className="btn btn-ghost"
-                style={{ padding: '6px 8px', color: view === 'list' ? '#E0A458' : 'var(--text-muted)' }}
+                style={{ padding: '6px 8px', minWidth: 44, minHeight: 44, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', color: view === 'list' ? '#E0A458' : 'var(--text-muted)' }}
               >
                 <List size={16} />
               </button>

@@ -238,9 +238,9 @@ export default function GigDetail() {
         ← Back to Gigs
       </Link>
       <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 6, marginBottom: 24, fontSize: 13, color: 'var(--text-muted)' }}>
-        <Link to="/" style={{ color: 'var(--text-muted)' }}>Home</Link>
+        <Link to="/" style={{ color: 'var(--text-muted)', minHeight: 44, minWidth: 44, display: 'inline-flex', alignItems: 'center' }}>Home</Link>
         <ChevronRight size={12} />
-        <Link to="/browse" style={{ color: 'var(--text-muted)' }}>Browse</Link>
+        <Link to="/browse" style={{ color: 'var(--text-muted)', minHeight: 44, minWidth: 44, display: 'inline-flex', alignItems: 'center' }}>Browse</Link>
         <ChevronRight size={12} />
         <span className="gig-breadcrumb-title" style={{ color: 'var(--text-primary)', minWidth: 0, overflowWrap: 'anywhere' }}>{gig.title}</span>
       </div>
@@ -252,11 +252,11 @@ export default function GigDetail() {
           <SellerMonogram name={gig.seller.displayName} size={44} />
         </Link>
         <div>
-          <Link to={`/seller/${gig.seller.id}`} style={{ fontWeight: 600, fontSize: 15 }}>{gig.seller.displayName}</Link>
+          <Link to={`/seller/${gig.seller.id}`} style={{ fontWeight: 600, fontSize: 15, minHeight: 44, display: 'inline-flex', alignItems: 'center' }}>{gig.seller.displayName}</Link>
           <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 6, marginTop: 3 }}>
             <span className="badge badge-gold" style={{ fontSize: 12 }}>{gig.seller.level}</span>
             {gig.seller.foundingFreelancer && (
-              <span className="badge" style={{ fontSize: 12, background: 'rgba(245,166,35,0.16)', color: 'var(--accent)', border: '1px solid rgba(245,166,35,0.38)', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+              <span className="badge founding-badge" style={{ fontSize: 12, background: 'rgba(245,166,35,0.16)', color: 'var(--accent)', border: '1px solid rgba(245,166,35,0.38)', display: 'inline-flex', alignItems: 'center', gap: 4, whiteSpace: 'nowrap', flexShrink: 0 }}>
                 <Award size={11} /> Founding Freelancer
               </span>
             )}
@@ -271,7 +271,7 @@ export default function GigDetail() {
         <div style={{ marginLeft: 'auto', display: 'flex', gap: 8, alignItems: 'center' }}>
           <button
             className="btn btn-ghost"
-            style={{ padding: '8px', color: saved ? 'var(--error)' : undefined }}
+            style={{ padding: '8px', minWidth: 44, minHeight: 44, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', color: saved ? 'var(--error)' : undefined }}
             onClick={toggleSave}
             disabled={saveBusy}
             aria-label={saved ? 'Remove from saved gigs' : 'Save gig'}
@@ -281,7 +281,7 @@ export default function GigDetail() {
           </button>
           <button
             className="btn btn-outline"
-            style={{ padding: '7px 12px', fontSize: 12, gap: 6, whiteSpace: 'nowrap', flexShrink: 0 }}
+            style={{ padding: '7px 12px', fontSize: 12, gap: 6, whiteSpace: 'nowrap', flexShrink: 0, minHeight: 44, minWidth: 44 }}
             onClick={() => setShowShareModal(true)}
             aria-label="Share gig"
             title="Share to Pi Fireside, X, or copy link"
@@ -554,7 +554,7 @@ export default function GigDetail() {
                 <button
                   type="button"
                   className="btn btn-ghost"
-                  style={{ width: '100%', justifyContent: 'center', marginTop: 8, fontSize: 13 }}
+                  style={{ width: '100%', justifyContent: 'center', marginTop: 8, fontSize: 13, minHeight: 44 }}
                   disabled={retainerLoading}
                   onClick={async () => {
                     if (!user) {
@@ -577,7 +577,7 @@ export default function GigDetail() {
                 <button
                   type="button"
                   onClick={openContactSeller}
-                  style={{ width: '100%', textAlign: 'center', marginTop: 8, fontSize: 13, color: 'var(--text-secondary)', textDecoration: 'underline', padding: '6px 0' }}
+                  style={{ width: '100%', textAlign: 'center', marginTop: 8, fontSize: 13, color: 'var(--text-secondary)', textDecoration: 'underline', padding: '6px 0', minHeight: 44, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}
                 >
                   Message @{gig.seller.username} first
                 </button>
@@ -585,7 +585,7 @@ export default function GigDetail() {
               <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: 6, marginTop: 10 }}>
                 <Shield size={13} color="var(--text-muted)" />
                 <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-                  <Link to="/terms#buyer-protection" style={{ color: 'var(--text-secondary)', textDecoration: 'underline' }}>Buyer Protection</Link> · Escrow &amp; refund guarantee
+                  <Link to="/terms#buyer-protection" style={{ color: 'var(--text-secondary)', textDecoration: 'underline', display: 'inline-flex', alignItems: 'center', minHeight: 44 }}>Buyer Protection</Link> · Escrow &amp; refund guarantee
                 </span>
               </div>
             </div>
@@ -652,7 +652,7 @@ export default function GigDetail() {
             <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: 6, marginTop: 14 }}>
               <Shield size={13} color="var(--text-muted)" />
               <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-                Protected by <Link to="/terms#buyer-protection" style={{ color: 'var(--primary-light)', textDecoration: 'underline' }}>Buyer Protection</Link> ·{' '}
+                Protected by <Link to="/terms#buyer-protection" style={{ color: 'var(--primary-light)', textDecoration: 'underline', display: 'inline-flex', alignItems: 'center', minHeight: 44 }}>Buyer Protection</Link> ·{' '}
                 <Link to="/terms" style={{ color: 'var(--text-secondary)', textDecoration: 'underline' }}>Terms</Link> &amp;{' '}
                 <Link to="/privacy" style={{ color: 'var(--text-secondary)', textDecoration: 'underline' }}>Privacy</Link>
               </span>
@@ -666,7 +666,7 @@ export default function GigDetail() {
             <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>Total incl. 5% fee</div>
             <div style={{ fontSize: 18, fontWeight: 800, color: 'var(--accent)' }}>{feeBreakdown.totalPi} Pi</div>
           </div>
-          <button type="button" className="btn btn-primary" style={{ padding: '12px 20px', fontSize: 14, fontWeight: 700, flexShrink: 0 }} onClick={startOrder}>
+          <button type="button" className="btn btn-primary" style={{ padding: '12px 20px', fontSize: 14, fontWeight: 700, flexShrink: 0, minHeight: 44 }} onClick={startOrder}>
             Order for {feeBreakdown.totalPi} Pi
           </button>
         </div>

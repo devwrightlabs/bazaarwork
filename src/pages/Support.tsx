@@ -263,7 +263,7 @@ export default function Support() {
                   }}
                 >
                   <div style={{ fontSize: 13, fontWeight: 600 }}>{opt.label}</div>
-                  <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>{opt.sub}</div>
+                  <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>{opt.sub}</div>
                 </button>
               ))}
             </div>
