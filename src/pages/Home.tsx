@@ -2,7 +2,10 @@ import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ArrowRight, Shield, Zap, Globe, TrendingUp, ChevronRight } from 'lucide-react'
 import GigCard from '../components/GigCard'
+import { GigGridSkeleton, EmptyState, ErrorState } from '../components/ScreenStates'
 import { api } from '../lib/api'
+import { useAuth } from '../context/AuthContext'
+import BrandMark from '../components/BrandMark'
 import type { Category, Gig } from '../types'
 
 // Honesty rule: BazaarWork does not fabricate reviews, ratings, or user
@@ -10,15 +13,30 @@ import type { Category, Gig } from '../types'
 // (sourced from completed escrow transactions), never as placeholder copy.
 
 export default function Home() {
+  const { user } = useAuth()
   const [featuredGigs, setFeaturedGigs] = useState<Gig[]>([])
+  const [liveGigCount, setLiveGigCount] = useState<number | null>(null)
   const [categories, setCategories] = useState<Category[]>([])
+  const [loading, setLoading] = useState(true)
+  const [loadError, setLoadError] = useState(false)
+
+  const loadHome = () => {
+    setLoading(true)
+    setLoadError(false)
+    Promise.all([
+      api.gigs().then((gigs) => {
+        const featured = gigs.filter((g) => g.featured || g.isSponsored)
+        setFeaturedGigs((featured.length ? featured : gigs).slice(0, 8))
+        setLiveGigCount(gigs.length)
+      }),
+      api.categories().then(setCategories).catch(() => {}),
+    ])
+      .catch(() => setLoadError(true))
+      .finally(() => setLoading(false))
+  }
 
   useEffect(() => {
-    api.gigs().then((gigs) => {
-      const featured = gigs.filter((g) => g.featured)
-      setFeaturedGigs((featured.length ? featured : gigs).slice(0, 8))
-    }).catch(() => {})
-    api.categories().then(setCategories).catch(() => {})
+    loadHome()
   }, [])
 
   return (
@@ -44,32 +62,62 @@ export default function Home() {
         }} />
 
         <div className="container" style={{ textAlign: 'center', position: 'relative' }}>
-          <div className="badge badge-primary" style={{ marginBottom: 24, display: 'inline-flex' }}>
-            <span className="pi-symbol" style={{ marginRight: 4 }}>π</span> Built on Pi Network
+          <div className="badge badge-gold" style={{ marginBottom: 20, display: 'inline-flex' }}>
+            Escrow-Protected Freelance Marketplace · 0% Freelancer Fee
           </div>
 
-          <h1 style={{ fontSize: 'clamp(36px, 6vw, 64px)', fontWeight: 700, marginBottom: 20, lineHeight: 1.15 }}>
-            Hire Top Talent,<br />
+          <h1 style={{ fontSize: 'clamp(28px, 5.2vw, 52px)', fontWeight: 700, marginBottom: 16, lineHeight: 1.15, maxWidth: 760, marginLeft: 'auto', marginRight: 'auto' }}>
+            Hiring in Pi shouldn&apos;t mean{' '}
             <span style={{
-              background: 'linear-gradient(135deg, #8B5CF6, #6C3CE1)',
+              background: 'linear-gradient(135deg, #F59E0B, #8B5CF6)',
               WebkitBackgroundClip: 'text',
               WebkitTextFillColor: 'transparent',
             }}>
-              Pay in Pi
+              trusting a stranger upfront
             </span>
           </h1>
 
-          <p style={{ fontSize: 18, color: 'var(--text-secondary)', maxWidth: 560, margin: '0 auto 36px', lineHeight: 1.7 }}>
-            The first freelance marketplace powered by Pi Network. Connect with skilled professionals and transact securely using Pi cryptocurrency.
+          <p style={{ fontSize: 16, color: 'var(--text-secondary)', maxWidth: 580, margin: '0 auto 28px', lineHeight: 1.7 }}>
+            BazaarWork holds every Pi milestone in escrow, previews deliverables behind a watermark until you approve, and takes 0% commission from freelancers.
           </p>
 
           <div style={{ display: 'flex', gap: 12, justifyContent: 'center', flexWrap: 'wrap' }}>
-            <Link to="/browse" className="btn btn-primary" style={{ fontSize: 15, padding: '12px 28px' }}>
-              Find Talent <ArrowRight size={16} />
+            <Link to="/browse" className="btn btn-primary" style={{ fontSize: 15, padding: '12px 24px' }}>
+              Explore Gigs <ArrowRight size={16} />
             </Link>
-            <Link to="/onboarding" className="btn btn-outline" style={{ fontSize: 15, padding: '12px 28px' }}>
-              Start Selling
-            </Link>
+            {user ? (
+              <Link to="/dashboard" className="btn btn-outline" style={{ fontSize: 15, padding: '12px 24px' }}>
+                Open Dashboard
+              </Link>
+            ) : (
+              <Link to="/login" className="btn btn-outline" style={{ fontSize: 15, padding: '12px 24px' }}>
+                Sign in with Pi
+              </Link>
+            )}
+          </div>
+
+          <div style={{ display: 'flex', justifyContent: 'center', gap: 8, marginTop: 24, flexWrap: 'wrap' }}>
+            {[
+              { label: 'Need a Pi app built?', to: '/browse/development' },
+              { label: 'Need design or branding?', to: '/browse/design' },
+              { label: 'How escrow protects you', to: '/refund' },
+              { label: 'Request a feature', to: '/support' },
+            ].map((chip) => (
+              <Link
+                key={chip.label}
+                to={chip.to}
+                style={{
+                  padding: '8px 14px',
+                  borderRadius: 999,
+                  background: 'var(--bg-card)',
+                  border: '1px solid var(--border-light)',
+                  fontSize: 12.5,
+                  color: 'var(--text-secondary)',
+                }}
+              >
+                {chip.label} →
+              </Link>
+            ))}
           </div>
 
           <div style={{ display: 'flex', justifyContent: 'center', gap: 12, marginTop: 56, flexWrap: 'wrap' }}>
@@ -140,7 +188,7 @@ export default function Home() {
               >
                 <div style={{ fontSize: 28, marginBottom: 8 }}>{cat.icon}</div>
                 <p style={{ fontSize: 14, fontWeight: 600, marginBottom: 4 }}>{cat.name}</p>
-                <p style={{ fontSize: 12, color: 'var(--text-muted)' }}>{cat.gigCount.toLocaleString()} gigs</p>
+                <p style={{ fontSize: 12, color: 'var(--text-muted)' }}>{cat.gigCount.toLocaleString()} {cat.gigCount === 1 ? 'gig' : 'gigs'}</p>
               </Link>
             ))}
           </div>
@@ -160,11 +208,27 @@ export default function Home() {
             </Link>
           </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: 20 }}>
-            {featuredGigs.map((gig) => (
-              <GigCard key={gig.id} gig={gig} />
-            ))}
-          </div>
+          {loading ? (
+            <GigGridSkeleton count={4} />
+          ) : loadError ? (
+            <ErrorState
+              title="Couldn't load featured services"
+              description="Check your connection and try again. Marketplace listings are safe."
+              onRetry={loadHome}
+            />
+          ) : featuredGigs.length === 0 ? (
+            <EmptyState
+              title="No services listed yet"
+              description="Be the first verified Pioneer freelancer to publish a Pi service on BazaarWork."
+              action={<Link to="/onboarding" className="btn btn-primary">Start Selling</Link>}
+            />
+          ) : (
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 260px), 1fr))', gap: 20 }}>
+              {featuredGigs.map((gig) => (
+                <GigCard key={gig.id} gig={gig} />
+              ))}
+            </div>
+          )}
         </div>
       </section>
 
@@ -178,7 +242,7 @@ export default function Home() {
 
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 24 }}>
             {[
-              { step: '01', title: 'Sign in with Pi', desc: 'Use your Pi identity to access the marketplace as both a buyer and a seller.', icon: <span className="pi-symbol" style={{ fontSize: 28, color: 'var(--primary-light)' }}>π</span> },
+              { step: '01', title: 'Sign in with Pi', desc: 'Use your Pi identity to access the marketplace as both a buyer and a seller.', icon: <BrandMark size={28} /> },
               { step: '02', title: 'Find & Hire', desc: 'Browse vetted gigs, message sellers, and place your order with escrow protection.', icon: <Globe size={28} color="var(--primary-light)" /> },
               { step: '03', title: 'Pay in Pi', desc: 'Funds held in escrow, released on delivery approval. Safe for both sides.', icon: <Shield size={28} color="var(--primary-light)" /> },
             ].map((step) => (
@@ -224,7 +288,7 @@ export default function Home() {
               </div>
             </div>
             <div style={{ background: 'linear-gradient(135deg, rgba(108,60,225,0.15), rgba(139,92,246,0.05))', border: '1px solid rgba(108,60,225,0.2)', borderRadius: 'var(--radius-xl)', padding: 40, textAlign: 'center' }}>
-              <div style={{ width: 100, height: 100, background: 'linear-gradient(135deg, #6C3CE1, #8B5CF6)', borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 24px', fontSize: 52, fontFamily: 'Georgia, serif', fontStyle: 'italic', color: 'white', fontWeight: 'bold', boxShadow: '0 0 60px rgba(108,60,225,0.4)' }}>π</div>
+              <div style={{ display: 'flex', justifyContent: 'center', margin: '0 auto 24px' }}><BrandMark size={72} /></div>
               <h3 style={{ fontSize: 22, marginBottom: 8 }}>Pi Network</h3>
               <p style={{ color: 'var(--text-secondary)', fontSize: 14, marginBottom: 24 }}>
                 The world's most inclusive cryptocurrency, built for everyday people
@@ -232,7 +296,7 @@ export default function Home() {
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
                 {[
                   { label: 'Categories', value: categories.length ? String(categories.length) : '—' },
-                  { label: 'Live Gigs', value: featuredGigs.length ? `${featuredGigs.length}+` : '—' },
+                  { label: liveGigCount === 1 ? 'Live Gig' : 'Live Gigs', value: liveGigCount === null ? '—' : String(liveGigCount) },
                   { label: 'Currency', value: 'Pi only' },
                   { label: 'Escrow', value: 'Built-in' },
                 ].map((stat) => (

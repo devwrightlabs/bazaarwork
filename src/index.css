@@ -35,6 +35,8 @@
 
 html {
   scroll-behavior: smooth;
+  overflow-x: hidden;
+  width: 100%;
 }
 
 body {
@@ -44,6 +46,14 @@ body {
   line-height: 1.6;
   -webkit-font-smoothing: antialiased;
   min-height: 100vh;
+  overflow-x: hidden;
+  width: 100%;
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+#root {
+  width: 100%;
+  overflow-x: hidden;
 }
 
 h1, h2, h3, h4, h5 {
@@ -74,9 +84,12 @@ img {
 }
 
 .container {
-  max-width: 1280px;
-  margin: 0 auto;
-  padding: 0 24px;
+  width: 100%;
+  max-width: 1152px;
+  margin-left: auto;
+  margin-right: auto;
+  padding-left: 24px;
+  padding-right: 24px;
 }
 
 .btn {
@@ -293,4 +306,105 @@ img {
 
 @media (max-width: 420px) {
   .grid-stats-4 { grid-template-columns: 1fr; }
+}
+
+.btn-accent {
+  background: var(--accent);
+  color: #0B0D17;
+  font-weight: 700;
+}
+.btn-accent:hover {
+  background: var(--accent-light);
+  transform: translateY(-1px);
+  box-shadow: 0 4px 18px rgba(245, 158, 11, 0.35);
+}
+
+.input {
+  width: 100%;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-sm);
+  color: var(--text-primary);
+  padding: 10px 12px;
+  font-size: 14px;
+  outline: none;
+  min-width: 0;
+}
+.input:focus {
+  border-color: var(--primary);
+}
+
+.layout-browse > *,
+.layout-gig > *,
+.layout-profile > *,
+.grid-two > *,
+.grid-stats-4 > *,
+.grid-price-3 > *,
+.grid-earnings-2 > * {
+  min-width: 0;
+}
+
+.break-anywhere {
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+@keyframes skeletonPulse {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+
+.skeleton-shimmer {
+  background: linear-gradient(90deg, rgba(255,255,255,0.04) 25%, rgba(255,255,255,0.09) 50%, rgba(255,255,255,0.04) 75%);
+  background-size: 200% 100%;
+  animation: skeletonPulse 1.5s ease-in-out infinite;
+}
+
+.mobile-thumb-cta {
+  display: none;
+}
+
+/* Inline desktop order CTA: visible on desktop, hidden on mobile where the sticky thumb-zone CTA is shown. */
+.desktop-inline-order-cta {
+  display: flex;
+}
+
+@media (max-width: 640px) {
+  .container {
+    max-width: 430px;
+    width: 100%;
+    margin-left: auto;
+    margin-right: auto;
+    padding-left: 16px;
+    padding-right: 16px;
+  }
+  .mobile-thumb-cta {
+    display: flex;
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 900;
+    background: rgba(17, 18, 36, 0.96);
+    backdrop-filter: blur(12px);
+    border-top: 1px solid var(--border-light);
+    padding: 12px 16px calc(12px + env(safe-area-inset-bottom, 0px));
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+  .desktop-inline-order-cta {
+    display: none !important;
+  }
+}
+
+/* Mobile gig detail: package tier selector + itemized price summary appear right under the title,
+   above description, seller card, and reviews. */
+@media (max-width: 960px) {
+  .layout-gig {
+    display: flex;
+    flex-direction: column;
+    gap: 24px;
+  }
+  .layout-gig > .gig-order-col { order: -1; }
 }

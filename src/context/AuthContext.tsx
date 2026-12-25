@@ -1,13 +1,13 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import type { PiMode, SessionUser } from '../types'
 import { api } from '../lib/api'
-import { getLoginPayload, PI_MODE } from '../lib/pi'
+import { authenticateWithPi, isPiBrowserEnvironment } from '../lib/pi'
 
 interface AuthContextValue {
   user: SessionUser | null
   loading: boolean
   piMode: PiMode
-  signIn: (mockUsername?: string) => Promise<SessionUser>
+  signIn: () => Promise<SessionUser>
   signOut: () => Promise<void>
   refresh: () => Promise<SessionUser | null>
   setUser: (user: SessionUser) => void
@@ -18,7 +18,7 @@ const AuthContext = createContext<AuthContextValue | null>(null)
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUserState] = useState<SessionUser | null>(null)
   const [loading, setLoading] = useState(true)
-  const [piMode, setPiMode] = useState<PiMode>(PI_MODE)
+  const [piMode, setPiMode] = useState<PiMode>('live')
 
   const refresh = useCallback(async () => {
     try {
@@ -32,9 +32,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, [])
 
-  const signIn = useCallback(async (mockUsername?: string) => {
-    const payload = await getLoginPayload(mockUsername)
-    const res = await api.login(payload)
+  const signIn = useCallback(async () => {
+    const { accessToken } = await authenticateWithPi()
+    const res = await api.loginPi(accessToken)
     setUserState(res.user)
     setPiMode(res.piMode)
     return res.user
@@ -44,14 +44,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     let cancelled = false
     ;(async () => {
       const existing = await refresh()
-      // In live mode, automatically prompt Pi authentication on load when there is
-      // no active session. Failures are swallowed so the user can retry with the
-      // manual "Sign in with Pi" button.
-      if (!cancelled && !existing && PI_MODE === 'live') {
+      // Auto-authenticate on load when running inside Pi Browser / PiNet if not already signed in.
+      // Never blocks normal browser viewing if opened outside Pi Browser.
+      if (!cancelled && !existing && isPiBrowserEnvironment()) {
         try {
           await signIn()
         } catch {
-          /* user can trigger sign-in manually */
+          /* user can tap Sign in with Pi manually */
         }
       }
       if (!cancelled) setLoading(false)

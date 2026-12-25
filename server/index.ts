@@ -1,8 +1,9 @@
 import express, { type Express, type NextFunction, type Request, type Response } from 'express'
 import { ZodError } from 'zod'
-import { initDb, dbKind, db } from './db'
+import { initDb, db } from './db'
 import { sessionMiddleware } from './auth'
 import { createApiRouter } from './routes'
+import { isPaidRailConfigured } from '../shared/paymentRail'
 import { setupVite, serveStatic } from './vite'
 import { PI_MODE } from './pi'
 import { gigs } from '../shared/schema'
@@ -17,31 +18,21 @@ export function buildApp(): Express {
   app.set('trust proxy', 1)
   app.use(express.json({ limit: '1mb' }))
 
-  // Security + Pi Browser compatibility headers.
+  // Security + Pi Browser / PiNet compatibility headers (never set X-Frame-Options).
   app.use((_req, res, next) => {
+    res.removeHeader('X-Frame-Options')
     res.setHeader('X-Content-Type-Options', 'nosniff')
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin')
-    // The Pi SDK is loaded from sdk.minepi.com and the app runs inside the Pi Browser,
-    // so the CSP must allow that origin while keeping the rest locked down.
-    const isDev = process.env.NODE_ENV !== 'production'
-    // In dev, Vite serves HMR over a websocket; allow it so live reload works.
-    const connectSrc = ["'self'", 'https://api.minepi.com', 'https://sdk.minepi.com']
-    if (isDev) connectSrc.push('ws:', 'wss:')
-    // 'unsafe-eval' is only required by Vite's dev/HMR runtime; drop it in production.
-    const scriptSrc = isDev
-      ? "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://sdk.minepi.com"
-      : "script-src 'self' 'unsafe-inline' https://sdk.minepi.com"
     res.setHeader(
       'Content-Security-Policy',
       [
         "default-src 'self'",
-        scriptSrc,
+        "script-src 'self' https://sdk.minepi.com",
         "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
         "font-src 'self' https://fonts.gstatic.com data:",
         "img-src 'self' data: https:",
-        `connect-src ${connectSrc.join(' ')}`,
-        "frame-src 'self' https://sdk.minepi.com",
-        "frame-ancestors 'self' https://*.pi https://*.minepi.com https://*.replit.dev https://*.replit.app https://*.repl.co",
+        "connect-src 'self' https://socialchain.app",
+        "frame-ancestors 'self' https://*.pinet.com https://*.minepi.com",
       ].join('; '),
     )
     next()
@@ -56,13 +47,13 @@ export function buildApp(): Express {
       res.setHeader('Vary', 'Origin')
     }
     res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PATCH,DELETE,OPTIONS')
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type')
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization')
     if (req.method === 'OPTIONS') return res.sendStatus(204)
     next()
   })
 
   app.use(sessionMiddleware())
-  app.use('/api/health', (_req, res) => res.json({ ok: true, piMode: PI_MODE }))
+  app.use('/api/health', (_req, res) => res.json({ ok: true, piMode: PI_MODE, paidUpgradesAvailable: isPaidRailConfigured(process.env) }))
   app.use('/api', createApiRouter())
 
   // API error handler.
@@ -85,7 +76,7 @@ async function main() {
   // Auto-seed demo data on an empty local (pglite) DB so zero-setup previews
   // (StackBlitz / Replit / local dev) show a populated marketplace. Never runs
   // in production, and only when the DB is actually empty — idempotent + safe.
-  if (!isProd && dbKind !== 'pg') {
+  if (process.env.AUTO_SEED !== 'false') {
     try {
       const [row] = await db.select({ count: sql<number>`count(*)::int` }).from(gigs)
       if (!row || !row.count) {

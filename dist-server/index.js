@@ -17,34 +17,55 @@ var __export = (target, all) => {
 var schema_exports = {};
 __export(schema_exports, {
   applicationSchema: () => applicationSchema,
+  briefProposals: () => briefProposals,
+  consumedPiPayments: () => consumedPiPayments,
   createOrderSchema: () => createOrderSchema,
+  disputeEvents: () => disputeEvents,
   escrow: () => escrow,
   escrowStatusEnum: () => escrowStatusEnum,
   freelancerApplications: () => freelancerApplications,
   freelancerStatusEnum: () => freelancerStatusEnum,
+  gigBoosts: () => gigBoosts,
   gigPackageSchema: () => gigPackageSchema,
   gigSortEnum: () => gigSortEnum,
   gigs: () => gigs,
   gigsQuerySchema: () => gigsQuerySchema,
   gigsRelations: () => gigsRelations,
+  inquiries: () => inquiries,
+  inquiryMessages: () => inquiryMessages,
   insertGigSchema: () => insertGigSchema,
+  jobBriefs: () => jobBriefs,
+  milestoneStatusEnum: () => milestoneStatusEnum,
+  orderDeliverables: () => orderDeliverables,
+  orderMessages: () => orderMessages,
+  orderMilestoneInputSchema: () => orderMilestoneInputSchema,
+  orderMilestones: () => orderMilestones,
   orderStatusEnum: () => orderStatusEnum,
   orders: () => orders,
   ordersRelations: () => ordersRelations,
+  platformFeeLedger: () => platformFeeLedger,
+  proSubscriptions: () => proSubscriptions,
+  retainers: () => retainers,
   reviewRoleEnum: () => reviewRoleEnum,
   reviewSchema: () => reviewSchema,
+  reviewerRoleEnum: () => reviewerRoleEnum,
   reviews: () => reviews,
   savedGigs: () => savedGigs,
   savedGigsRelations: () => savedGigsRelations,
+  supportItems: () => supportItems,
+  supportKindEnum: () => supportKindEnum,
+  supportStatusEnum: () => supportStatusEnum,
+  supportUpvotes: () => supportUpvotes,
+  supportVisibilityEnum: () => supportVisibilityEnum,
   users: () => users,
   usersRelations: () => usersRelations
 });
-import { pgTable, text, integer, boolean, timestamp, jsonb, doublePrecision, uniqueIndex } from "drizzle-orm/pg-core";
+import { pgTable, text, integer, bigint, boolean, timestamp, real, jsonb, doublePrecision, uniqueIndex } from "drizzle-orm/pg-core";
 import { relations } from "drizzle-orm";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 import { nanoid } from "nanoid";
-var id, freelancerStatusEnum, orderStatusEnum, escrowStatusEnum, reviewRoleEnum, gigSortEnum, users, gigs, savedGigs, orders, escrow, reviews, freelancerApplications, usersRelations, gigsRelations, savedGigsRelations, ordersRelations, gigPackageSchema, insertGigSchema, applicationSchema, createOrderSchema, reviewSchema, gigsQuerySchema;
+var id, freelancerStatusEnum, orderStatusEnum, escrowStatusEnum, milestoneStatusEnum, reviewerRoleEnum, reviewRoleEnum, gigSortEnum, users, gigs, savedGigs, orders, escrow, reviews, orderMilestones, inquiries, inquiryMessages, freelancerApplications, platformFeeLedger, orderDeliverables, gigBoosts, proSubscriptions, jobBriefs, briefProposals, retainers, disputeEvents, orderMessages, usersRelations, gigsRelations, savedGigsRelations, ordersRelations, gigPackageSchema, insertGigSchema, applicationSchema, orderMilestoneInputSchema, createOrderSchema, reviewSchema, gigsQuerySchema, supportKindEnum, supportVisibilityEnum, supportStatusEnum, supportItems, supportUpvotes, consumedPiPayments;
 var init_schema = __esm({
   "shared/schema.ts"() {
     id = () => text("id").primaryKey().$defaultFn(() => nanoid());
@@ -54,12 +75,15 @@ var init_schema = __esm({
       "funded",
       "in_progress",
       "delivered",
+      "revision_requested",
       "completed",
       "disputed",
       "refunded",
       "cancelled"
     ];
     escrowStatusEnum = ["awaiting_funding", "held", "released", "refunded"];
+    milestoneStatusEnum = ["pending", "funded", "submitted", "approved", "released"];
+    reviewerRoleEnum = ["buyer", "seller"];
     reviewRoleEnum = ["client", "freelancer"];
     gigSortEnum = ["newest", "budget_asc", "budget_desc", "rating"];
     users = pgTable("users", {
@@ -74,7 +98,9 @@ var init_schema = __esm({
       isFreelancer: boolean("is_freelancer").notNull().default(false),
       freelancerStatus: text("freelancer_status", { enum: freelancerStatusEnum }).notNull().default("none"),
       shopName: text("shop_name"),
+      foundingFreelancer: boolean("founding_freelancer").notNull().default(false),
       skills: jsonb("skills").$type().notNull().default([]),
+      verifiedSkills: jsonb("verified_skills").$type().notNull().default([]),
       portfolio: jsonb("portfolio").$type().notNull().default([]),
       responseTime: text("response_time").notNull().default("1 hour"),
       level: text("level").notNull().default("New"),
@@ -93,6 +119,7 @@ var init_schema = __esm({
       category: text("category").notNull(),
       image: text("image").notNull(),
       tags: jsonb("tags").$type().notNull().default([]),
+      pricingMode: text("pricing_mode").notNull().default("pi_fixed"),
       packages: jsonb("packages").$type().notNull(),
       deliveryDays: integer("delivery_days").notNull().default(3),
       active: boolean("active").notNull().default(true),
@@ -117,14 +144,27 @@ var init_schema = __esm({
       packageTier: text("package_tier").notNull(),
       title: text("title").notNull(),
       amountPi: doublePrecision("amount_pi").notNull(),
+      subtotalPi: doublePrecision("subtotal_pi"),
+      feeBps: integer("fee_bps").notNull().default(500),
+      platformFeePi: doublePrecision("platform_fee_pi").notNull().default(0),
+      totalPi: doublePrecision("total_pi"),
+      subtotalUsd: doublePrecision("subtotal_usd"),
+      lockedPiUsdRate: doublePrecision("locked_pi_usd_rate"),
+      rateLockedAt: timestamp("rate_locked_at"),
+      rateLockExpiresAt: timestamp("rate_lock_expires_at"),
       deliveryDays: integer("delivery_days").notNull(),
       requirements: text("requirements").notNull().default(""),
       status: text("status", { enum: orderStatusEnum }).notNull().default("created"),
       deliveryNote: text("delivery_note"),
       disputeReason: text("dispute_reason"),
+      revisionCount: integer("revision_count").notNull().default(0),
+      maxRevisions: integer("max_revisions").notNull().default(2),
+      revisionNote: text("revision_note"),
+      revisionRequestedAt: timestamp("revision_requested_at"),
       createdAt: timestamp("created_at").notNull().defaultNow(),
       fundedAt: timestamp("funded_at"),
       deliveredAt: timestamp("delivered_at"),
+      disputedAt: timestamp("disputed_at"),
       completedAt: timestamp("completed_at")
     });
     escrow = pgTable("escrow", {
@@ -145,12 +185,44 @@ var init_schema = __esm({
       authorId: text("author_id").notNull().references(() => users.id, { onDelete: "cascade" }),
       targetId: text("target_id").notNull().references(() => users.id, { onDelete: "cascade" }),
       role: text("role", { enum: reviewRoleEnum }).notNull(),
+      reviewerRole: text("reviewer_role", { enum: reviewerRoleEnum }).notNull().default("buyer"),
       rating: integer("rating").notNull(),
       comment: text("comment").notNull().default(""),
       createdAt: timestamp("created_at").notNull().defaultNow()
     }, (t) => ({
       uniqueAuthorOrder: uniqueIndex("reviews_order_author_unique").on(t.orderId, t.authorId)
     }));
+    orderMilestones = pgTable("order_milestones", {
+      id: id(),
+      orderId: text("order_id").notNull().references(() => orders.id, { onDelete: "cascade" }),
+      position: integer("position").notNull(),
+      title: text("title").notNull(),
+      description: text("description").notNull().default(""),
+      amountPi: doublePrecision("amount_pi").notNull(),
+      dueDays: integer("due_days").notNull().default(2),
+      status: text("status", { enum: milestoneStatusEnum }).notNull().default("pending"),
+      deliverableNote: text("deliverable_note"),
+      submittedAt: timestamp("submitted_at"),
+      approvedAt: timestamp("approved_at"),
+      releasedAt: timestamp("released_at"),
+      createdAt: timestamp("created_at").notNull().defaultNow()
+    });
+    inquiries = pgTable("inquiries", {
+      id: id(),
+      gigId: text("gig_id").references(() => gigs.id, { onDelete: "set null" }),
+      buyerId: text("buyer_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+      sellerId: text("seller_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+      createdAt: timestamp("created_at").notNull().defaultNow(),
+      updatedAt: timestamp("updated_at").notNull().defaultNow()
+    });
+    inquiryMessages = pgTable("inquiry_messages", {
+      id: id(),
+      inquiryId: text("inquiry_id").notNull().references(() => inquiries.id, { onDelete: "cascade" }),
+      senderId: text("sender_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+      body: text("body").notNull(),
+      attachments: jsonb("attachments").$type().notNull().default([]),
+      createdAt: timestamp("created_at").notNull().defaultNow()
+    });
     freelancerApplications = pgTable("freelancer_applications", {
       id: id(),
       userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
@@ -161,6 +233,118 @@ var init_schema = __esm({
       status: text("status", { enum: freelancerStatusEnum }).notNull().default("pending"),
       submittedAt: timestamp("submitted_at").notNull().defaultNow(),
       reviewedAt: timestamp("reviewed_at")
+    });
+    platformFeeLedger = pgTable("platform_fee_ledger", {
+      id: id(),
+      orderId: text("order_id").references(() => orders.id, { onDelete: "set null" }),
+      buyerId: text("buyer_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+      freelancerId: text("freelancer_id").references(() => users.id, { onDelete: "set null" }),
+      revenueSource: text("revenue_source").notNull(),
+      subtotalMicroPi: bigint("subtotal_micro_pi", { mode: "number" }).notNull().default(0),
+      feeBps: integer("fee_bps").notNull().default(500),
+      feeMicroPi: bigint("fee_micro_pi", { mode: "number" }).notNull().default(0),
+      totalMicroPi: bigint("total_micro_pi", { mode: "number" }).notNull().default(0),
+      subtotalPi: doublePrecision("subtotal_pi").notNull().default(0),
+      feePi: doublePrecision("fee_pi").notNull().default(0),
+      totalPi: doublePrecision("total_pi").notNull().default(0),
+      status: text("status").notNull().default("pending"),
+      metadata: jsonb("metadata").$type().notNull().default({}),
+      createdAt: timestamp("created_at").notNull().defaultNow()
+    });
+    orderDeliverables = pgTable("order_deliverables", {
+      id: id(),
+      orderId: text("order_id").notNull().references(() => orders.id, { onDelete: "cascade" }),
+      sellerId: text("seller_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+      filename: text("filename").notNull(),
+      mimeType: text("mime_type").notNull(),
+      sizeBytes: integer("size_bytes").notNull().default(0),
+      previewWatermarkedUrl: text("preview_watermarked_url").notNull(),
+      originalFileData: text("original_file_data").notNull(),
+      watermarkText: text("watermark_text").notNull(),
+      unlockedAt: timestamp("unlocked_at"),
+      createdAt: timestamp("created_at").notNull().defaultNow()
+    });
+    gigBoosts = pgTable("gig_boosts", {
+      id: id(),
+      gigId: text("gig_id").notNull().references(() => gigs.id, { onDelete: "cascade" }),
+      sellerId: text("seller_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+      placement: text("placement").notNull(),
+      pricePi: doublePrecision("price_pi").notNull(),
+      impressions: integer("impressions").notNull().default(0),
+      clicks: integer("clicks").notNull().default(0),
+      startsAt: timestamp("starts_at").notNull().defaultNow(),
+      expiresAt: timestamp("expires_at").notNull(),
+      status: text("status").notNull().default("active"),
+      createdAt: timestamp("created_at").notNull().defaultNow()
+    });
+    proSubscriptions = pgTable("pro_subscriptions", {
+      id: id(),
+      userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+      plan: text("plan").notNull().default("verified_pioneer_pro"),
+      pricePi: doublePrecision("price_pi").notNull().default(190),
+      boostCreditsRemaining: integer("boost_credits_remaining").notNull().default(2),
+      startsAt: timestamp("starts_at").notNull().defaultNow(),
+      expiresAt: timestamp("expires_at").notNull(),
+      status: text("status").notNull().default("active"),
+      createdAt: timestamp("created_at").notNull().defaultNow()
+    });
+    jobBriefs = pgTable("job_briefs", {
+      id: id(),
+      buyerId: text("buyer_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+      title: text("title").notNull(),
+      description: text("description").notNull(),
+      category: text("category").notNull(),
+      budgetPi: doublePrecision("budget_pi").notNull(),
+      budgetUsd: doublePrecision("budget_usd"),
+      status: text("status").notNull().default("open"),
+      createdAt: timestamp("created_at").notNull().defaultNow()
+    });
+    briefProposals = pgTable("brief_proposals", {
+      id: id(),
+      briefId: text("brief_id").notNull().references(() => jobBriefs.id, { onDelete: "cascade" }),
+      freelancerId: text("freelancer_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+      coverLetter: text("cover_letter").notNull(),
+      bidPi: doublePrecision("bid_pi").notNull(),
+      deliveryDays: integer("delivery_days").notNull().default(5),
+      featured: boolean("featured").notNull().default(false),
+      boostedAt: timestamp("boosted_at"),
+      createdAt: timestamp("created_at").notNull().defaultNow()
+    });
+    retainers = pgTable("retainers", {
+      id: id(),
+      gigId: text("gig_id").notNull().references(() => gigs.id, { onDelete: "cascade" }),
+      buyerId: text("buyer_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+      sellerId: text("seller_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+      title: text("title").notNull(),
+      monthlySubtotalPi: doublePrecision("monthly_subtotal_pi").notNull(),
+      feeBps: integer("fee_bps").notNull().default(500),
+      platformFeePi: doublePrecision("platform_fee_pi").notNull().default(0),
+      totalMonthlyPi: doublePrecision("total_monthly_pi").notNull(),
+      billingCycleDays: integer("billing_cycle_days").notNull().default(30),
+      cyclesCompleted: integer("cycles_completed").notNull().default(1),
+      status: text("status").notNull().default("active"),
+      nextBillingAt: timestamp("next_billing_at").notNull(),
+      createdAt: timestamp("created_at").notNull().defaultNow(),
+      updatedAt: timestamp("updated_at").notNull().defaultNow()
+    });
+    disputeEvents = pgTable("dispute_events", {
+      id: id(),
+      orderId: text("order_id").notNull().references(() => orders.id, { onDelete: "cascade" }),
+      actorId: text("actor_id").references(() => users.id, { onDelete: "set null" }),
+      actorRole: text("actor_role").notNull(),
+      eventType: text("event_type").notNull(),
+      summary: text("summary").notNull(),
+      evidenceUrl: text("evidence_url"),
+      evidenceHash: text("evidence_hash"),
+      createdAt: timestamp("created_at").notNull().defaultNow()
+    });
+    orderMessages = pgTable("order_messages", {
+      id: id(),
+      orderId: text("order_id").notNull().references(() => orders.id, { onDelete: "cascade" }),
+      senderId: text("sender_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+      body: text("body").notNull(),
+      contactRedacted: boolean("contact_redacted").notNull().default(false),
+      createdAt: timestamp("created_at").notNull().defaultNow()
     });
     usersRelations = relations(users, ({ many }) => ({
       gigs: many(gigs)
@@ -182,12 +366,18 @@ var init_schema = __esm({
       name: z.string().min(1),
       description: z.string().default(""),
       price: z.number().positive(),
+      priceUsd: z.number().positive().optional(),
       deliveryDays: z.number().int().positive(),
       revisions: z.number().int().min(0),
       features: z.array(z.string()).default([])
     });
     insertGigSchema = createInsertSchema(gigs, {
-      packages: z.object({ basic: gigPackageSchema, standard: gigPackageSchema, premium: gigPackageSchema }),
+      packages: z.object({
+        basic: gigPackageSchema,
+        standard: gigPackageSchema,
+        pro: gigPackageSchema.optional(),
+        premium: gigPackageSchema.optional()
+      }).refine((p) => Boolean(p.pro || p.premium), { message: "Pro package tier is required." }),
       tags: z.array(z.string()).default([])
     }).omit({ id: true, sellerId: true, rating: true, reviewCount: true, createdAt: true, active: true, featured: true });
     applicationSchema = z.object({
@@ -196,10 +386,18 @@ var init_schema = __esm({
       skills: z.array(z.string().min(1)).min(1).max(15),
       portfolio: z.array(z.object({ title: z.string().min(1), url: z.string().url() })).max(8).default([])
     });
+    orderMilestoneInputSchema = z.object({
+      title: z.string().min(2).max(120),
+      description: z.string().max(600).default(""),
+      amountPi: z.number().positive(),
+      dueDays: z.number().int().positive().default(2)
+    });
     createOrderSchema = z.object({
       gigId: z.string().min(1),
-      packageTier: z.enum(["basic", "standard", "premium"]),
-      requirements: z.string().max(2e3).default("")
+      packageTier: z.enum(["basic", "standard", "pro", "premium"]),
+      requirements: z.string().max(2e3).default(""),
+      milestones: z.array(orderMilestoneInputSchema).max(6).optional(),
+      lockedPiUsdRate: z.number().positive().optional()
     });
     reviewSchema = z.object({
       orderId: z.string().min(1),
@@ -212,6 +410,40 @@ var init_schema = __esm({
       minBudget: z.coerce.number().positive().optional(),
       maxBudget: z.coerce.number().positive().optional(),
       sort: z.enum(gigSortEnum).optional()
+    });
+    supportKindEnum = ["bug", "feature", "ticket"];
+    supportVisibilityEnum = ["public", "private"];
+    supportStatusEnum = ["open", "triaged", "in_progress", "resolved", "closed"];
+    supportItems = pgTable("support_items", {
+      id: id(),
+      kind: text("kind", { enum: supportKindEnum }).notNull(),
+      visibility: text("visibility", { enum: supportVisibilityEnum }).notNull().default("public"),
+      title: text("title").notNull(),
+      description: text("description").notNull(),
+      category: text("category").notNull().default("general"),
+      status: text("status", { enum: supportStatusEnum }).notNull().default("open"),
+      authorId: text("author_id").references(() => users.id, { onDelete: "set null" }),
+      authorUsername: text("author_username").notNull().default("Anonymous Pioneer"),
+      contactEmail: text("contact_email"),
+      upvoteCount: integer("upvote_count").notNull().default(0),
+      adminNote: text("admin_note"),
+      createdAt: timestamp("created_at").notNull().defaultNow(),
+      updatedAt: timestamp("updated_at").notNull().defaultNow()
+    });
+    supportUpvotes = pgTable("support_upvotes", {
+      id: id(),
+      itemId: text("item_id").notNull().references(() => supportItems.id, { onDelete: "cascade" }),
+      voterKey: text("voter_key").notNull(),
+      createdAt: timestamp("created_at").notNull().defaultNow()
+    }, (t) => ({
+      itemVoterUnique: uniqueIndex("support_upvotes_item_voter_idx").on(t.itemId, t.voterKey)
+    }));
+    consumedPiPayments = pgTable("consumed_pi_payments", {
+      piPaymentId: text("pi_payment_id").primaryKey(),
+      userId: text("user_id").notNull(),
+      purpose: text("purpose").notNull(),
+      amountPi: real("amount_pi").notNull(),
+      createdAt: timestamp("created_at").notNull().defaultNow()
     });
   }
 });
@@ -228,6 +460,7 @@ async function initDb() {
     const p = new pg.Pool({ connectionString: _url });
     pool = p;
     db = drizzle(p, { schema: schema_exports });
+    await ensureSchema();
   } else {
     const { PGlite } = await import("@electric-sql/pglite");
     const { drizzle } = await import("drizzle-orm/pglite");
@@ -251,7 +484,6 @@ async function initDb() {
   }
 }
 async function ensureSchema() {
-  if (dbKind !== "pglite") return;
   const __dir = dirname(fileURLToPath(import.meta.url));
   const migrationsDir = join(__dir, "..", "drizzle");
   let files;
@@ -278,7 +510,7 @@ async function ensureSchema() {
       }
     }
   }
-  console.log("[db] Schema ensured via pglite migration.");
+  console.log(`[db] Schema ensured via ${dbKind} migration.`);
 }
 var _url, dbKind, db, pool;
 var init_db = __esm({
@@ -316,13 +548,13 @@ function mkPackages(base, days) {
       revisions: 3,
       features: ["Everything in Basic", "Source files", "Priority support", "3 revisions"]
     },
-    premium: {
-      name: "Premium",
-      description: "The complete end-to-end solution.",
+    pro: {
+      name: "Pro",
+      description: "The complete end-to-end solution with priority turnaround.",
       price: Math.round(base * 3),
       deliveryDays: days + 4,
       revisions: 10,
-      features: ["Everything in Standard", "Full ownership", "Unlimited revisions", "Post-delivery support"]
+      features: ["Everything in Standard", "Full source & IP ownership", "Priority turnaround", "10 revisions + post-delivery support"]
     }
   };
 }
@@ -344,7 +576,10 @@ async function runSeed() {
       isFreelancer: true,
       freelancerStatus: "approved",
       shopName: s.shopName,
+      foundingFreelancer: s.foundingFreelancer,
       skills: s.skills,
+      verifiedSkills: s.verifiedSkills,
+      portfolio: s.portfolio,
       responseTime: s.responseTime,
       level: s.level,
       sellerRating: s.rating,
@@ -383,77 +618,105 @@ var init_seed = __esm({
         username: "alexrivera",
         displayName: "Alex Rivera",
         avatar: "https://api.dicebear.com/7.x/avataaars/svg?seed=Alex",
-        level: "Top Rated",
+        level: "New",
         country: "Philippines",
         bio: "Full-stack developer with 5+ years building Web3 and blockchain apps. Pi Network enthusiast since Day 1.",
-        completedOrders: 342,
+        completedOrders: 0,
         responseTime: "1 hour",
         skills: ["React", "Node.js", "Solidity", "TypeScript"],
-        rating: 4.9,
+        foundingFreelancer: true,
+        verifiedSkills: ["Pi SDK Auth & Payments", "React & TypeScript", "Node.js & PostgreSQL"],
+        portfolio: [
+          { id: "pf_alex_1", title: "PiSwap Decentralized Exchange", description: "Non-custodial Pi token swap with instant Pi Browser authentication and live pool analytics.", category: "Development", imageUrl: "https://images.unsplash.com/photo-1639762681485-074b7f938ba0?w=800&q=80", linkUrl: "https://bazaarwork-app.pages.dev" },
+          { id: "pf_alex_2", title: "Pioneer Escrow Checkout SDK", description: "Drop-in milestone escrow widget used by 14 Pi ecosystem storefronts.", category: "Development", imageUrl: "https://images.unsplash.com/photo-1551288049-bebda4e38f71?w=800&q=80", linkUrl: "https://bazaarwork-app.pages.dev" }
+        ],
+        rating: 0,
         shopName: "Rivera Web3 Studio"
       },
       {
         username: "priyasharma",
         displayName: "Priya Sharma",
         avatar: "https://api.dicebear.com/7.x/avataaars/svg?seed=Priya",
-        level: "Pro",
+        level: "New",
         country: "India",
         bio: "UI/UX designer crafting clean, modern interfaces for crypto and fintech products.",
-        completedOrders: 218,
+        completedOrders: 0,
         responseTime: "2 hours",
         skills: ["Figma", "Webflow", "Branding", "UI/UX"],
-        rating: 4.8,
+        foundingFreelancer: true,
+        verifiedSkills: ["Figma Design Systems", "Crypto Wallet UX", "Brand Identity"],
+        portfolio: [
+          { id: "pf_priya_1", title: "Lumina Pi Mobile Wallet Redesign", description: "End-to-end mobile UX refresh increasing checkout conversion by 34%.", category: "Design", imageUrl: "https://images.unsplash.com/photo-1611974789855-9c2a0a7236a3?w=800&q=80", linkUrl: "https://bazaarwork-app.pages.dev" },
+          { id: "pf_priya_2", title: "Pi Bazaar Brand System", description: "Logo, color tokens, typography scale, and component library for Web3 commerce.", category: "Design", imageUrl: "https://images.unsplash.com/photo-1561070791-2526d30994b5?w=800&q=80", linkUrl: "https://bazaarwork-app.pages.dev" }
+        ],
+        rating: 0,
         shopName: "Pixel & Pi Design"
       },
       {
         username: "marcochen",
         displayName: "Marco Chen",
         avatar: "https://api.dicebear.com/7.x/avataaars/svg?seed=Marco",
-        level: "Rising",
+        level: "New",
         country: "Taiwan",
         bio: "Smart contract auditor and DeFi developer. Building secure blockchain apps.",
-        completedOrders: 87,
+        completedOrders: 0,
         responseTime: "3 hours",
         skills: ["Solidity", "Rust", "Audit", "DeFi"],
-        rating: 4.7,
+        foundingFreelancer: false,
+        verifiedSkills: ["Smart Contract Security Audit", "DeFi Tokenomics", "Rust & Solidity"],
+        portfolio: [
+          { id: "pf_marco_1", title: "VaultPi Escrow Audit Report", description: "Comprehensive formal review uncovering 3 critical reentrancy edge cases before mainnet launch.", category: "Security", imageUrl: "https://images.unsplash.com/photo-1558494949-ef010cbdcc31?w=800&q=80", linkUrl: "https://bazaarwork-app.pages.dev" }
+        ],
+        rating: 0,
         shopName: "ChainGuard Audits"
       },
       {
         username: "fatimaalrashid",
         displayName: "Fatima Al-Rashid",
         avatar: "https://api.dicebear.com/7.x/avataaars/svg?seed=Fatima",
-        level: "Top Rated",
+        level: "New",
         country: "UAE",
         bio: "Content strategist and crypto copywriter. I make complex ideas simple and compelling.",
-        completedOrders: 456,
+        completedOrders: 0,
         responseTime: "30 min",
         skills: ["Copywriting", "SEO", "Content Strategy", "Web3"],
-        rating: 5,
+        foundingFreelancer: true,
+        verifiedSkills: ["Web3 Whitepapers", "Pi Ecosystem Growth", "Technical Copywriting"],
+        portfolio: [
+          { id: "pf_fatima_1", title: "Pi Merchant Onboarding Playbook", description: "Conversion-focused landing copy and 12-part Fireside launch series.", category: "Writing", imageUrl: "https://images.unsplash.com/photo-1471107340929-a87cd0f5b5f3?w=800&q=80", linkUrl: "https://bazaarwork-app.pages.dev" },
+          { id: "pf_fatima_2", title: "DeFi Protocol Launch Campaign", description: "Grew Pioneer community from 400 to 12,000 active members in 6 weeks.", category: "Marketing", imageUrl: "https://images.unsplash.com/photo-1460925895917-afdab827c52f?w=800&q=80", linkUrl: "https://bazaarwork-app.pages.dev" }
+        ],
+        rating: 0,
         shopName: "Clarity Crypto Content"
       },
       {
         username: "jamesokonkwo",
         displayName: "James Okonkwo",
         avatar: "https://api.dicebear.com/7.x/avataaars/svg?seed=James",
-        level: "Rising",
+        level: "New",
         country: "Nigeria",
         bio: "Mobile developer specializing in Pi apps and cross-platform solutions with Flutter.",
-        completedOrders: 134,
+        completedOrders: 0,
         responseTime: "2 hours",
         skills: ["Flutter", "Dart", "React Native", "iOS", "Android"],
-        rating: 4.6,
+        foundingFreelancer: false,
+        verifiedSkills: ["Flutter Cross-Platform", "Pi Browser WebView", "Mobile Performance"],
+        portfolio: [
+          { id: "pf_james_1", title: "PiPay Local Merchant App", description: "Cross-platform Flutter point-of-sale app supporting instant QR Pi payments.", category: "Mobile", imageUrl: "https://images.unsplash.com/photo-1512941937669-90a1b58e7e9c?w=800&q=80", linkUrl: "https://bazaarwork-app.pages.dev" }
+        ],
+        rating: 0,
         shopName: "Okonkwo Mobile Labs"
       }
     ];
     gigSeeds = [
-      { sellerIdx: 0, title: "Build a Full-Stack Pi Network dApp with React & Node.js", description: "I will develop a complete decentralized application on Pi Network, including wallet integration, Pi SDK authentication, and custom smart contract interactions.", category: "development", price: 50, rating: 4.9, reviewCount: 128, deliveryDays: 7, tags: ["Pi Network", "React", "Node.js", "Web3"], image: "https://images.unsplash.com/photo-1639762681485-074b7f938ba0?w=600&q=80", featured: true },
-      { sellerIdx: 1, title: "Design a Modern Crypto Wallet UI/UX in Figma", description: "Professional UI/UX design for your Pi wallet or crypto app. Includes wireframes, full hi-fi mockups, and developer handoff.", category: "design", price: 30, rating: 4.8, reviewCount: 94, deliveryDays: 4, tags: ["UI Design", "Figma", "Crypto", "Wallet"], image: "https://images.unsplash.com/photo-1611974789855-9c2a0a7236a3?w=600&q=80", featured: true },
-      { sellerIdx: 2, title: "Smart Contract Audit & Security Review", description: "Thorough security audit of your Solidity or Rust smart contracts. I will identify vulnerabilities, gas optimizations, and provide a detailed report.", category: "development", price: 80, rating: 4.7, reviewCount: 41, deliveryDays: 5, tags: ["Smart Contract", "Security", "Solidity", "Audit"], image: "https://images.unsplash.com/photo-1558494949-ef010cbdcc31?w=600&q=80", featured: false },
-      { sellerIdx: 3, title: "Write Compelling Web3 & Crypto Content", description: "SEO-optimized blog posts, whitepapers, and landing page copy for your blockchain project. 100% original, no AI fluff.", category: "writing", price: 15, rating: 5, reviewCount: 203, deliveryDays: 2, tags: ["Content Writing", "Web3", "SEO", "Crypto"], image: "https://images.unsplash.com/photo-1471107340929-a87cd0f5b5f3?w=600&q=80", featured: true },
-      { sellerIdx: 4, title: "Build a Cross-Platform Pi App with Flutter", description: "Native-feel mobile app for Pi Network using Flutter. iOS, Android, and web from a single codebase with Pi SDK integration.", category: "development", price: 60, rating: 4.6, reviewCount: 67, deliveryDays: 10, tags: ["Flutter", "Mobile", "Pi Network", "Cross-Platform"], image: "https://images.unsplash.com/photo-1512941937669-90a1b58e7e9c?w=600&q=80", featured: false },
-      { sellerIdx: 1, title: "Brand Identity Design for Your Pi Project", description: "Complete branding package: logo, color palette, typography, and brand guidelines. Built for the Web3 era.", category: "design", price: 45, rating: 4.9, reviewCount: 112, deliveryDays: 5, tags: ["Branding", "Logo", "Identity", "Design"], image: "https://images.unsplash.com/photo-1561070791-2526d30994b5?w=600&q=80", featured: false },
-      { sellerIdx: 3, title: "Pi Network Marketing Strategy & Community Growth", description: "Full marketing playbook for your Pi project: social media strategy, community management, and growth hacking tactics.", category: "marketing", price: 25, rating: 4.8, reviewCount: 88, deliveryDays: 3, tags: ["Marketing", "Social Media", "Community", "Growth"], image: "https://images.unsplash.com/photo-1460925895917-afdab827c52f?w=600&q=80", featured: false },
-      { sellerIdx: 2, title: "DeFi Protocol Architecture & Technical Consulting", description: "Expert consulting for your DeFi project on Pi Network. Architecture review, tokenomics, and implementation roadmap.", category: "development", price: 120, rating: 4.7, reviewCount: 29, deliveryDays: 3, tags: ["DeFi", "Consulting", "Architecture", "Tokenomics"], image: "https://images.unsplash.com/photo-1551288049-bebda4e38f71?w=600&q=80", featured: false }
+      { sellerIdx: 0, title: "Build a Full-Stack Pi Network dApp with React & Node.js", description: "I will develop a complete decentralized application on Pi Network, including wallet integration, Pi SDK authentication, and custom smart contract interactions.", category: "development", price: 50, rating: 0, reviewCount: 0, deliveryDays: 7, tags: ["Pi Network", "React", "Node.js", "Web3"], image: "https://images.unsplash.com/photo-1639762681485-074b7f938ba0?w=600&q=80", featured: true },
+      { sellerIdx: 1, title: "Design a Modern Crypto Wallet UI/UX in Figma", description: "Professional UI/UX design for your Pi wallet or crypto app. Includes wireframes, full hi-fi mockups, and developer handoff.", category: "design", price: 30, rating: 0, reviewCount: 0, deliveryDays: 4, tags: ["UI Design", "Figma", "Crypto", "Wallet"], image: "https://images.unsplash.com/photo-1611974789855-9c2a0a7236a3?w=600&q=80", featured: true },
+      { sellerIdx: 2, title: "Smart Contract Audit & Security Review", description: "Thorough security audit of your Solidity or Rust smart contracts. I will identify vulnerabilities, gas optimizations, and provide a detailed report.", category: "development", price: 80, rating: 0, reviewCount: 0, deliveryDays: 5, tags: ["Smart Contract", "Security", "Solidity", "Audit"], image: "https://images.unsplash.com/photo-1558494949-ef010cbdcc31?w=600&q=80", featured: false },
+      { sellerIdx: 3, title: "Write Compelling Web3 & Crypto Content", description: "SEO-optimized blog posts, whitepapers, and landing page copy for your blockchain project. 100% original, no AI fluff.", category: "writing", price: 15, rating: 0, reviewCount: 0, deliveryDays: 2, tags: ["Content Writing", "Web3", "SEO", "Crypto"], image: "https://images.unsplash.com/photo-1471107340929-a87cd0f5b5f3?w=600&q=80", featured: true },
+      { sellerIdx: 4, title: "Build a Cross-Platform Pi App with Flutter", description: "Native-feel mobile app for Pi Network using Flutter. iOS, Android, and web from a single codebase with Pi SDK integration.", category: "development", price: 60, rating: 0, reviewCount: 0, deliveryDays: 10, tags: ["Flutter", "Mobile", "Pi Network", "Cross-Platform"], image: "https://images.unsplash.com/photo-1512941937669-90a1b58e7e9c?w=600&q=80", featured: false },
+      { sellerIdx: 1, title: "Brand Identity Design for Your Pi Project", description: "Complete branding package: logo, color palette, typography, and brand guidelines. Built for the Web3 era.", category: "design", price: 45, rating: 0, reviewCount: 0, deliveryDays: 5, tags: ["Branding", "Logo", "Identity", "Design"], image: "https://images.unsplash.com/photo-1561070791-2526d30994b5?w=600&q=80", featured: false },
+      { sellerIdx: 3, title: "Pi Network Marketing Strategy & Community Growth", description: "Full marketing playbook for your Pi project: social media strategy, community management, and growth hacking tactics.", category: "marketing", price: 25, rating: 0, reviewCount: 0, deliveryDays: 3, tags: ["Marketing", "Social Media", "Community", "Growth"], image: "https://images.unsplash.com/photo-1460925895917-afdab827c52f?w=600&q=80", featured: false },
+      { sellerIdx: 2, title: "DeFi Protocol Architecture & Technical Consulting", description: "Expert consulting for your DeFi project on Pi Network. Architecture review, tokenomics, and implementation roadmap.", category: "development", price: 120, rating: 0, reviewCount: 0, deliveryDays: 3, tags: ["DeFi", "Consulting", "Architecture", "Tokenomics"], image: "https://images.unsplash.com/photo-1551288049-bebda4e38f71?w=600&q=80", featured: false }
     ];
     if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
       initDb().then(runSeed).then(async () => {
@@ -475,6 +738,7 @@ import { ZodError } from "zod";
 
 // server/auth.ts
 init_db();
+import crypto from "node:crypto";
 import session from "express-session";
 import connectPgSimple from "connect-pg-simple";
 
@@ -626,6 +890,14 @@ var storage = {
       where: and(eq(reviews.orderId, orderId), eq(reviews.authorId, authorId))
     });
   },
+  /** Raw rows used to compute honest on-platform reputation stats. */
+  async reputationRows() {
+    const [reviewRows, completed] = await Promise.all([
+      db.select({ gigId: reviews.gigId, targetId: reviews.targetId, role: reviews.role, rating: reviews.rating }).from(reviews),
+      db.select({ sellerId: orders.sellerId }).from(orders).where(eq(orders.status, "completed"))
+    ]);
+    return { reviewRows, completed };
+  },
   async listReviewsForUser(targetId) {
     return db.select({
       id: reviews.id,
@@ -662,6 +934,172 @@ var storage = {
     const [agg] = await db.select({ avg: sql2`coalesce(avg(${reviews.rating}), 0)`, count: sql2`count(*)` }).from(reviews).where(and(eq(reviews.gigId, gigId), eq(reviews.role, "freelancer")));
     await db.update(gigs).set({ rating: Number(agg?.avg ?? 0), reviewCount: Number(agg?.count ?? 0) }).where(eq(gigs.id, gigId));
   },
+  // ---------- Order Milestones ----------
+  async createMilestones(rows) {
+    if (!rows.length) return [];
+    return db.insert(orderMilestones).values(rows).returning();
+  },
+  async listMilestones(orderId) {
+    return db.select().from(orderMilestones).where(eq(orderMilestones.orderId, orderId)).orderBy(asc(orderMilestones.position));
+  },
+  async getMilestone(id2) {
+    return db.query.orderMilestones.findFirst({ where: eq(orderMilestones.id, id2) });
+  },
+  async updateMilestone(id2, patch) {
+    const [row] = await db.update(orderMilestones).set(patch).where(eq(orderMilestones.id, id2)).returning();
+    return row;
+  },
+  async fundAllPendingMilestones(orderId) {
+    return db.update(orderMilestones).set({ status: "funded" }).where(and(eq(orderMilestones.orderId, orderId), eq(orderMilestones.status, "pending"))).returning();
+  },
+  // ---------- Pre-booking Inquiries ----------
+  async findOrCreateInquiry(args) {
+    const conds = [eq(inquiries.buyerId, args.buyerId), eq(inquiries.sellerId, args.sellerId)];
+    if (args.gigId) conds.push(eq(inquiries.gigId, args.gigId));
+    const existing = await db.select().from(inquiries).where(and(...conds)).orderBy(desc(inquiries.updatedAt)).limit(1);
+    if (existing[0]) return existing[0];
+    const [created] = await db.insert(inquiries).values({ gigId: args.gigId, buyerId: args.buyerId, sellerId: args.sellerId }).returning();
+    return created;
+  },
+  async getInquiry(id2) {
+    const rows = await db.select().from(inquiries).where(eq(inquiries.id, id2)).limit(1);
+    return rows[0];
+  },
+  async listInquiriesForUser(userId) {
+    return db.select().from(inquiries).where(or(eq(inquiries.buyerId, userId), eq(inquiries.sellerId, userId))).orderBy(desc(inquiries.updatedAt));
+  },
+  async addInquiryMessage(data) {
+    const [msg] = await db.insert(inquiryMessages).values(data).returning();
+    await db.update(inquiries).set({ updatedAt: /* @__PURE__ */ new Date() }).where(eq(inquiries.id, data.inquiryId));
+    return msg;
+  },
+  async listInquiryMessages(inquiryId) {
+    return db.select().from(inquiryMessages).where(eq(inquiryMessages.inquiryId, inquiryId)).orderBy(asc(inquiryMessages.createdAt));
+  },
+  async listSellerDeliveredOrders(sellerId) {
+    return db.select({
+      fundedAt: orders.fundedAt,
+      deliveredAt: orders.deliveredAt,
+      deliveryDays: orders.deliveryDays
+    }).from(orders).where(eq(orders.sellerId, sellerId));
+  },
+  // ---------- Platform Fee Ledger ----------
+  async createLedgerEntry(data) {
+    const [row] = await db.insert(platformFeeLedger).values(data).returning();
+    return row;
+  },
+  async updateLedgerStatusByOrder(orderId, status) {
+    return db.update(platformFeeLedger).set({ status }).where(and(eq(platformFeeLedger.orderId, orderId), eq(platformFeeLedger.revenueSource, "buyer_service_fee"))).returning();
+  },
+  async listLedgerEntries(limit = 100) {
+    return db.select().from(platformFeeLedger).orderBy(desc(platformFeeLedger.createdAt)).limit(limit);
+  },
+  // ---------- Order Deliverables (Watermarked Locker) ----------
+  async createDeliverable(data) {
+    const [row] = await db.insert(orderDeliverables).values(data).returning();
+    return row;
+  },
+  async listDeliverables(orderId) {
+    return db.select().from(orderDeliverables).where(eq(orderDeliverables.orderId, orderId)).orderBy(desc(orderDeliverables.createdAt));
+  },
+  async getDeliverable(id2) {
+    const rows = await db.select().from(orderDeliverables).where(eq(orderDeliverables.id, id2)).limit(1);
+    return rows[0];
+  },
+  async unlockOrderDeliverables(orderId) {
+    return db.update(orderDeliverables).set({ unlockedAt: /* @__PURE__ */ new Date() }).where(eq(orderDeliverables.orderId, orderId)).returning();
+  },
+  // ---------- Gig Boosts & Pro Subscriptions ----------
+  async createGigBoost(data) {
+    const [row] = await db.insert(gigBoosts).values(data).returning();
+    return row;
+  },
+  async listActiveGigBoosts() {
+    const all = await db.select().from(gigBoosts).where(eq(gigBoosts.status, "active")).orderBy(desc(gigBoosts.createdAt));
+    const now = Date.now();
+    return all.filter((b) => new Date(b.expiresAt).getTime() > now);
+  },
+  async listSellerGigBoosts(sellerId) {
+    return db.select().from(gigBoosts).where(eq(gigBoosts.sellerId, sellerId)).orderBy(desc(gigBoosts.createdAt));
+  },
+  async incrementBoostMetric(boostId, field) {
+    const col = field === "impressions" ? gigBoosts.impressions : gigBoosts.clicks;
+    const [row] = await db.update(gigBoosts).set(field === "impressions" ? { impressions: sql2`${col} + 1` } : { clicks: sql2`${col} + 1` }).where(eq(gigBoosts.id, boostId)).returning();
+    return row;
+  },
+  async createProSubscription(data) {
+    const [row] = await db.insert(proSubscriptions).values(data).returning();
+    return row;
+  },
+  async getActiveProSubscription(userId) {
+    const rows = await db.select().from(proSubscriptions).where(and(eq(proSubscriptions.userId, userId), eq(proSubscriptions.status, "active"))).orderBy(desc(proSubscriptions.expiresAt)).limit(1);
+    const sub = rows[0];
+    if (!sub) return null;
+    return new Date(sub.expiresAt).getTime() > Date.now() ? sub : null;
+  },
+  async decrementProBoostCredit(subId) {
+    const [row] = await db.update(proSubscriptions).set({ boostCreditsRemaining: sql2`GREATEST(${proSubscriptions.boostCreditsRemaining} - 1, 0)` }).where(eq(proSubscriptions.id, subId)).returning();
+    return row;
+  },
+  // ---------- Job Briefs & Featured Proposals ----------
+  async createJobBrief(data) {
+    const [row] = await db.insert(jobBriefs).values(data).returning();
+    return row;
+  },
+  async listJobBriefs() {
+    return db.select().from(jobBriefs).orderBy(desc(jobBriefs.createdAt));
+  },
+  async getJobBrief(id2) {
+    const rows = await db.select().from(jobBriefs).where(eq(jobBriefs.id, id2)).limit(1);
+    return rows[0];
+  },
+  async createBriefProposal(data) {
+    const [row] = await db.insert(briefProposals).values(data).returning();
+    return row;
+  },
+  async getBriefProposal(id2) {
+    const rows = await db.select().from(briefProposals).where(eq(briefProposals.id, id2)).limit(1);
+    return rows[0];
+  },
+  async listBriefProposals(briefId) {
+    return db.select().from(briefProposals).where(eq(briefProposals.briefId, briefId)).orderBy(desc(briefProposals.featured), desc(briefProposals.boostedAt), desc(briefProposals.createdAt));
+  },
+  async markProposalFeatured(proposalId) {
+    const [row] = await db.update(briefProposals).set({ featured: true, boostedAt: /* @__PURE__ */ new Date() }).where(eq(briefProposals.id, proposalId)).returning();
+    return row;
+  },
+  // ---------- Monthly Recurring Retainers ----------
+  async createRetainer(data) {
+    const [row] = await db.insert(retainers).values(data).returning();
+    return row;
+  },
+  async getRetainer(id2) {
+    const rows = await db.select().from(retainers).where(eq(retainers.id, id2)).limit(1);
+    return rows[0];
+  },
+  async listRetainersForUser(userId) {
+    return db.select().from(retainers).where(or(eq(retainers.buyerId, userId), eq(retainers.sellerId, userId))).orderBy(desc(retainers.createdAt));
+  },
+  async updateRetainer(id2, patch) {
+    const [row] = await db.update(retainers).set({ ...patch, updatedAt: /* @__PURE__ */ new Date() }).where(eq(retainers.id, id2)).returning();
+    return row;
+  },
+  // ---------- Dispute Evidence Timeline ----------
+  async createDisputeEvent(data) {
+    const [row] = await db.insert(disputeEvents).values(data).returning();
+    return row;
+  },
+  async listDisputeEvents(orderId) {
+    return db.select().from(disputeEvents).where(eq(disputeEvents.orderId, orderId)).orderBy(asc(disputeEvents.createdAt));
+  },
+  // ---------- In-App Order Chat Messages ----------
+  async createOrderMessage(data) {
+    const [row] = await db.insert(orderMessages).values(data).returning();
+    return row;
+  },
+  async listOrderMessages(orderId) {
+    return db.select().from(orderMessages).where(eq(orderMessages.orderId, orderId)).orderBy(asc(orderMessages.createdAt));
+  },
   // ---------- Freelancer applications ----------
   async createApplication(data) {
     const [row] = await db.insert(freelancerApplications).values(data).returning();
@@ -672,17 +1110,85 @@ var storage = {
       where: eq(freelancerApplications.userId, userId),
       orderBy: [desc(freelancerApplications.submittedAt)]
     });
+  },
+  // ---------- Portable Support & Feedback Hub ----------
+  async listSupportItems(opts = {}) {
+    if (opts.includeAllPrivate) {
+      return db.select().from(supportItems).orderBy(desc(supportItems.createdAt));
+    }
+    const cond = opts.viewerId ? or(eq(supportItems.visibility, "public"), eq(supportItems.authorId, opts.viewerId)) : eq(supportItems.visibility, "public");
+    return db.select().from(supportItems).where(cond).orderBy(desc(supportItems.upvoteCount), desc(supportItems.createdAt));
+  },
+  async getSupportItem(id2) {
+    return db.query.supportItems.findFirst({ where: eq(supportItems.id, id2) });
+  },
+  async createSupportItem(data) {
+    const [row] = await db.insert(supportItems).values(data).returning();
+    return row;
+  },
+  async upvoteSupportItem(itemId, voterKey) {
+    const existing = await db.query.supportUpvotes.findFirst({
+      where: and(eq(supportUpvotes.itemId, itemId), eq(supportUpvotes.voterKey, voterKey))
+    });
+    if (existing) {
+      const item = await db.query.supportItems.findFirst({ where: eq(supportItems.id, itemId) });
+      return { item: item ?? null, alreadyVoted: true };
+    }
+    await db.insert(supportUpvotes).values({ itemId, voterKey });
+    const [updated] = await db.update(supportItems).set({ upvoteCount: sql2`${supportItems.upvoteCount} + 1`, updatedAt: /* @__PURE__ */ new Date() }).where(eq(supportItems.id, itemId)).returning();
+    return { item: updated ?? null, alreadyVoted: false };
+  },
+  async updateSupportItemAdmin(id2, patch) {
+    const [row] = await db.update(supportItems).set({ ...patch, updatedAt: /* @__PURE__ */ new Date() }).where(eq(supportItems.id, id2)).returning();
+    return row ?? null;
+  },
+  /**
+   * Atomic replay guard for live Pi payments. Returns true only on the first
+   * successful insert of pi_payment_id; false if it was already consumed.
+   */
+  async consumePiPayment(entry) {
+    try {
+      const inserted = await db.insert(consumedPiPayments).values({
+        piPaymentId: entry.piPaymentId,
+        userId: entry.userId,
+        purpose: entry.purpose,
+        amountPi: entry.amountPi
+      }).onConflictDoNothing({ target: consumedPiPayments.piPaymentId }).returning({ piPaymentId: consumedPiPayments.piPaymentId });
+      return inserted.length === 1;
+    } catch (err) {
+      const msg = String(err) + (err instanceof Error && err.cause ? " " + String(err.cause) : "");
+      if (/duplicate key|unique/i.test(msg)) return false;
+      throw err;
+    }
   }
 };
 
 // server/auth.ts
 var PgStore = connectPgSimple(session);
-function sessionMiddleware() {
+function getSessionSecret() {
   const isProd2 = process.env.NODE_ENV === "production";
   if (isProd2 && !process.env.SESSION_SECRET) {
     throw new Error("SESSION_SECRET must be set in production for secure session signing.");
   }
-  const secret = process.env.SESSION_SECRET || "bazaarwork-dev-secret-change-me";
+  return process.env.SESSION_SECRET || "bazaarwork-dev-secret-change-me";
+}
+function signSessionToken(userId) {
+  const sig = crypto.createHmac("sha256", getSessionSecret()).update(userId).digest("hex");
+  return `${userId}.${sig}`;
+}
+function verifySessionToken(token) {
+  const dot = token.lastIndexOf(".");
+  if (dot <= 0) return null;
+  const userId = token.slice(0, dot);
+  const expected = signSessionToken(userId);
+  const a = Buffer.from(token);
+  const b = Buffer.from(expected);
+  if (a.length !== b.length) return null;
+  return crypto.timingSafeEqual(a, b) ? userId : null;
+}
+function sessionMiddleware() {
+  const isProd2 = process.env.NODE_ENV === "production";
+  const secret = getSessionSecret();
   const store = dbKind === "pg" && pool != null ? new PgStore({ pool, tableName: "user_sessions", createTableIfMissing: true }) : void 0;
   return session({
     store,
@@ -691,17 +1197,27 @@ function sessionMiddleware() {
     saveUninitialized: false,
     cookie: {
       httpOnly: true,
-      sameSite: "lax",
-      secure: process.env.NODE_ENV === "production",
+      sameSite: isProd2 ? "none" : "lax",
+      secure: isProd2,
       maxAge: 1e3 * 60 * 60 * 24 * 30
     }
   });
 }
 var attachUser = async (req, _res, next) => {
-  if (req.session.userId) {
-    const user = await storage.getUser(req.session.userId);
+  let userId;
+  const authHeader = req.headers.authorization;
+  if (typeof authHeader === "string" && authHeader.startsWith("Bearer ")) {
+    const token = authHeader.slice(7).trim();
+    const verified = verifySessionToken(token);
+    if (verified) userId = verified;
+  }
+  if (!userId && req.session.userId) {
+    userId = req.session.userId;
+  }
+  if (userId) {
+    const user = await storage.getUser(userId);
     if (user) req.currentUser = user;
-    else req.session.userId = void 0;
+    else if (req.session.userId) req.session.userId = void 0;
   }
   next();
 };
@@ -723,17 +1239,6 @@ import { z as z2 } from "zod";
 
 // server/pi/mock.ts
 import { nanoid as nanoid2 } from "nanoid";
-var mockAuth = {
-  mode: "mock",
-  async verify(payload) {
-    const p = payload ?? {};
-    const username = (p.username || "").trim().toLowerCase().replace(/[^a-z0-9_]/g, "");
-    if (!username || username.length < 3) {
-      throw new Error("A username of at least 3 characters is required for mock sign-in.");
-    }
-    return { piUid: `mock_${username}`, username };
-  }
-};
 var mockPayments = {
   mode: "mock",
   async approve() {
@@ -749,29 +1254,53 @@ var mockPayments = {
 };
 
 // server/pi/live.ts
+var DEFAULT_APP_STUDIO_AUTH_URL = "https://backend.appstudio-u7cm9zhmha0ruwv8.piappengine.com/pi/auth/v1/login";
 var PI_API_BASE = process.env.PI_API_BASE || "https://api.minepi.com";
+function getAppStudioAuthUrl() {
+  return process.env.PI_APP_STUDIO_AUTH_URL || DEFAULT_APP_STUDIO_AUTH_URL;
+}
+var PiAuthError = class extends Error {
+  status;
+  constructor(message, status = 401) {
+    super(message);
+    this.status = status;
+  }
+};
+async function exchangePiAccessToken(accessToken, authUrl = getAppStudioAuthUrl()) {
+  const token = typeof accessToken === "string" ? accessToken.trim() : "";
+  if (!token) {
+    throw new PiAuthError("Pi authentication requires a valid accessToken.", 401);
+  }
+  let res;
+  try {
+    res = await fetch(authUrl, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ accessToken: token })
+    });
+  } catch {
+    throw new PiAuthError("Pi App Studio authentication service is unreachable.", 401);
+  }
+  if (res.status !== 200) {
+    throw new PiAuthError(`Pi App Studio authentication failed (${res.status}).`, 401);
+  }
+  const data = await res.json().catch(() => null);
+  const uid = typeof data?.user?.uid === "string" ? data.user.uid.trim() : "";
+  const username = typeof data?.user?.username === "string" ? data.user.username.trim() : "";
+  if (!uid || !username) {
+    throw new PiAuthError("Pi App Studio returned an invalid user identity.", 401);
+  }
+  return { piUid: uid, username };
+}
 function requireApiKey() {
   const key = process.env.PI_API_KEY;
   if (!key) {
     throw new Error(
-      "Live Pi mode requires PI_API_KEY (from the Pi Developer Portal). Set it as a secret or switch PI_MODE=mock."
+      "Live Pi payments require PI_API_KEY (from the Pi Developer Portal). Set it as a secret or keep payments in mock mode."
     );
   }
   return key;
 }
-var liveAuth = {
-  mode: "live",
-  async verify(payload) {
-    const p = payload ?? {};
-    if (!p.accessToken) throw new Error("Live sign-in requires a Pi accessToken from the Pi SDK.");
-    const res = await fetch(`${PI_API_BASE}/v2/me`, {
-      headers: { Authorization: `Bearer ${p.accessToken}` }
-    });
-    if (!res.ok) throw new Error(`Pi /me verification failed (${res.status}).`);
-    const me = await res.json();
-    return { piUid: me.uid, username: me.username };
-  }
-};
 async function piFetch(path2, init) {
   const res = await fetch(`${PI_API_BASE}${path2}`, {
     ...init,
@@ -810,11 +1339,758 @@ var livePayments = {
 
 // server/pi/index.ts
 var PI_MODE = process.env.PI_MODE === "live" ? "live" : "mock";
-var piAuth = PI_MODE === "live" ? liveAuth : mockAuth;
 var piPayments = PI_MODE === "live" ? livePayments : mockPayments;
+
+// shared/buyerProtection.ts
+var DISPUTE_REVIEW_WINDOW_HOURS = 48;
+var MS_PER_HOUR = 60 * 60 * 1e3;
+var MS_PER_DAY = 24 * MS_PER_HOUR;
+function toValidDate(val) {
+  if (!val) return null;
+  const d = new Date(val);
+  return Number.isNaN(d.getTime()) ? null : d;
+}
+function getBuyerProtectionStatus(order, now = /* @__PURE__ */ new Date()) {
+  const fundedDate = toValidDate(order.fundedAt);
+  const deliveredDate = toValidDate(order.deliveredAt);
+  const disputedDate = toValidDate(order.disputedAt);
+  const deadlineDate = fundedDate ? new Date(fundedDate.getTime() + Math.max(1, order.deliveryDays) * MS_PER_DAY) : null;
+  const deadlineAt = deadlineDate ? deadlineDate.toISOString() : null;
+  const isActiveUndelivered = (order.status === "funded" || order.status === "in_progress" || order.status === "revision_requested") && deliveredDate === null;
+  const isOverdue = isActiveUndelivered && deadlineDate !== null && now.getTime() >= deadlineDate.getTime();
+  if (order.status === "created") {
+    return {
+      eligibleForBuyerRefund: false,
+      canCancelUnfunded: true,
+      canOpenDispute: false,
+      isOverdue: false,
+      inReviewWindow: false,
+      deadlineAt: null,
+      reviewWindowEndsAt: null,
+      reason: null,
+      summary: "Escrow has not been funded yet. You may cancel this order at no cost."
+    };
+  }
+  if (isOverdue) {
+    return {
+      eligibleForBuyerRefund: true,
+      canCancelUnfunded: false,
+      canOpenDispute: true,
+      isOverdue: true,
+      inReviewWindow: false,
+      deadlineAt,
+      reviewWindowEndsAt: null,
+      reason: "overdue_non_delivery",
+      summary: "Delivery deadline has passed without delivery. You are eligible for an immediate 100% Buyer-Protection escrow refund."
+    };
+  }
+  if (order.status === "disputed") {
+    if (deliveredDate !== null) {
+      const reviewStart = disputedDate ?? now;
+      const reviewEnd = new Date(reviewStart.getTime() + DISPUTE_REVIEW_WINDOW_HOURS * MS_PER_HOUR);
+      const reviewWindowEndsAt = reviewEnd.toISOString();
+      if (now.getTime() < reviewEnd.getTime()) {
+        return {
+          eligibleForBuyerRefund: false,
+          canCancelUnfunded: false,
+          canOpenDispute: false,
+          isOverdue: false,
+          inReviewWindow: true,
+          deadlineAt,
+          reviewWindowEndsAt,
+          reason: "dispute_review_window",
+          summary: `Delivered orders under dispute require a ${DISPUTE_REVIEW_WINDOW_HOURS}-hour seller-response and review window before buyer self-refund unlocks (unlocks ${reviewWindowEndsAt}).`
+        };
+      }
+      return {
+        eligibleForBuyerRefund: true,
+        canCancelUnfunded: false,
+        canOpenDispute: false,
+        isOverdue: false,
+        inReviewWindow: false,
+        deadlineAt,
+        reviewWindowEndsAt,
+        reason: "disputed_order",
+        summary: "The 48-hour dispute review window has elapsed without resolution. You may now claim a full Buyer-Protection escrow refund."
+      };
+    }
+    return {
+      eligibleForBuyerRefund: true,
+      canCancelUnfunded: false,
+      canOpenDispute: false,
+      isOverdue: false,
+      inReviewWindow: false,
+      deadlineAt,
+      reviewWindowEndsAt: null,
+      reason: "disputed_order",
+      summary: "This undelivered order is under dispute. Under BazaarWork Buyer Protection, you may claim a full escrow refund."
+    };
+  }
+  if (isActiveUndelivered) {
+    return {
+      eligibleForBuyerRefund: false,
+      canCancelUnfunded: false,
+      canOpenDispute: true,
+      isOverdue: false,
+      inReviewWindow: false,
+      deadlineAt,
+      reviewWindowEndsAt: null,
+      reason: null,
+      summary: "Your Pi is held in escrow. If the seller misses the delivery deadline or fails to meet requirements, you can open a dispute or claim an automatic overdue refund."
+    };
+  }
+  if (order.status === "delivered") {
+    return {
+      eligibleForBuyerRefund: false,
+      canCancelUnfunded: false,
+      canOpenDispute: true,
+      isOverdue: false,
+      inReviewWindow: false,
+      deadlineAt,
+      reviewWindowEndsAt: null,
+      reason: null,
+      summary: `Review the delivery before releasing escrow. If the delivery does not match your order, open a dispute (subject to a ${DISPUTE_REVIEW_WINDOW_HOURS}-hour seller-response review window).`
+    };
+  }
+  return {
+    eligibleForBuyerRefund: false,
+    canCancelUnfunded: false,
+    canOpenDispute: false,
+    isOverdue: false,
+    inReviewWindow: false,
+    deadlineAt,
+    reviewWindowEndsAt: null,
+    reason: null,
+    summary: order.status === "refunded" ? "Escrow has been refunded to the buyer." : order.status === "cancelled" ? "This order was cancelled before funding." : "This order is completed and escrow has been released."
+  };
+}
+
+// shared/fees.ts
+var MICRO_PI_SCALE = 1e6;
+var DEFAULT_PLATFORM_FEE_BPS = 500;
+var DEFAULT_PLATFORM_FEE_MIN_PI = 0.5;
+var GIG_BOOST_PRICES_PI = {
+  category_pin: 38,
+  homepage_spotlight: 95
+};
+var GIG_BOOST_DURATION_DAYS = 7;
+var PRO_SUBSCRIPTION_PRICE_PI = 190;
+var PRO_SUBSCRIPTION_DURATION_DAYS = 30;
+var PRO_SUBSCRIPTION_INCLUDED_BOOST_CREDITS = 2;
+var BID_BOOST_PRICE_PI = 15;
+function getConfiguredFeeBps(raw) {
+  if (raw === void 0 || raw === null || raw === "") return DEFAULT_PLATFORM_FEE_BPS;
+  const n = typeof raw === "number" ? raw : Number.parseInt(String(raw).trim(), 10);
+  if (!Number.isFinite(n) || n < 0 || n > 5e3) return DEFAULT_PLATFORM_FEE_BPS;
+  return Math.trunc(n);
+}
+function getConfiguredFeeMinPi(raw) {
+  if (raw === void 0 || raw === null || raw === "") return DEFAULT_PLATFORM_FEE_MIN_PI;
+  const n = typeof raw === "number" ? raw : Number.parseFloat(String(raw).trim());
+  if (!Number.isFinite(n) || n < 0 || n > 100) return DEFAULT_PLATFORM_FEE_MIN_PI;
+  return n;
+}
+function toMicroPi(piAmount) {
+  if (!Number.isFinite(piAmount) || piAmount < 0) {
+    throw new Error(`Invalid Pi amount: ${piAmount}`);
+  }
+  const fixed = piAmount.toFixed(8);
+  const [wholeStr, fracStr = ""] = fixed.split(".");
+  const microStr = fracStr.slice(0, 6).padEnd(6, "0");
+  const roundDigit = Number(fracStr[6] ?? "0");
+  let micro = BigInt(wholeStr) * BigInt(MICRO_PI_SCALE) + BigInt(microStr);
+  if (roundDigit >= 5) micro += 1n;
+  return Number(micro);
+}
+function fromMicroPi(microPi) {
+  const safe = Math.round(microPi);
+  return Number((safe / MICRO_PI_SCALE).toFixed(6));
+}
+function calculateBuyerFee(subtotalPi, feeBps = DEFAULT_PLATFORM_FEE_BPS, minFeePi = DEFAULT_PLATFORM_FEE_MIN_PI) {
+  const bps = getConfiguredFeeBps(feeBps);
+  const safeMinFeePi = getConfiguredFeeMinPi(minFeePi);
+  const subtotalMicro = BigInt(toMicroPi(subtotalPi));
+  const rawFeeMicro = (subtotalMicro * BigInt(bps) + 5000n) / 10000n;
+  const minFeeMicro = BigInt(toMicroPi(safeMinFeePi));
+  const feeFloorApplied = subtotalMicro > 0n && minFeeMicro > rawFeeMicro;
+  const feeMicro = subtotalMicro > 0n ? feeFloorApplied ? minFeeMicro : rawFeeMicro : 0n;
+  const totalMicro = subtotalMicro + feeMicro;
+  const subtotalMicroPi = Number(subtotalMicro);
+  const feeMicroPi = Number(feeMicro);
+  const totalMicroPi = Number(totalMicro);
+  const exactSubtotalPi = fromMicroPi(subtotalMicroPi);
+  return {
+    subtotalMicroPi,
+    feeBps: bps,
+    minFeePi: fromMicroPi(Number(minFeeMicro)),
+    feeFloorApplied,
+    feeMicroPi,
+    totalMicroPi,
+    subtotalPi: exactSubtotalPi,
+    feePi: fromMicroPi(feeMicroPi),
+    totalPi: fromMicroPi(totalMicroPi),
+    freelancerPayoutPi: exactSubtotalPi,
+    freelancerCommissionBps: 0
+  };
+}
+function sumMicroPiToPi(microAmounts) {
+  let total = 0n;
+  for (const m of microAmounts) {
+    total += BigInt(Math.round(m));
+  }
+  return fromMicroPi(Number(total));
+}
+
+// shared/piPrice.ts
+var DEFAULT_PI_USD_RATE = 0.0526;
+var RATE_LOCK_WINDOW_MS = 15 * 60 * 1e3;
+var cachedQuote = null;
+var testRateOverride = null;
+function buildRateQuote(piUsdRate, source) {
+  const safeRate = Number.isFinite(piUsdRate) && piUsdRate > 0 ? Number(piUsdRate.toFixed(6)) : DEFAULT_PI_USD_RATE;
+  return {
+    piUsdRate: safeRate,
+    usdPerPi: safeRate,
+    piPerUsd: Number((1 / safeRate).toFixed(4)),
+    source,
+    fetchedAt: (/* @__PURE__ */ new Date()).toISOString(),
+    lockWindowMinutes: Math.round(RATE_LOCK_WINDOW_MS / 6e4)
+  };
+}
+function usdToLockedPi(usdAmount, piUsdRate) {
+  if (!Number.isFinite(usdAmount) || usdAmount <= 0) {
+    throw new Error(`Invalid USD amount: ${usdAmount}`);
+  }
+  if (!Number.isFinite(piUsdRate) || piUsdRate <= 0) {
+    throw new Error(`Invalid Pi/USD rate: ${piUsdRate}`);
+  }
+  const usdMicro = BigInt(Math.round(usdAmount * 1e6));
+  const rateMicro = BigInt(Math.round(piUsdRate * 1e6));
+  const centiPi = (usdMicro * 100n + rateMicro / 2n) / rateMicro;
+  const microPi = Number(centiPi * 10000n);
+  return fromMicroPi(microPi);
+}
+async function getPiUsdRate(options) {
+  if (testRateOverride !== null) {
+    return buildRateQuote(testRateOverride, "test_override");
+  }
+  const now = Date.now();
+  if (cachedQuote && cachedQuote.expiresAtMs > now) {
+    return cachedQuote.quote;
+  }
+  const envFallback = options?.fallbackRate !== void 0 && options?.fallbackRate !== null && options?.fallbackRate !== "" ? Number(options.fallbackRate) : DEFAULT_PI_USD_RATE;
+  const safeFallback = Number.isFinite(envFallback) && envFallback > 0 ? envFallback : DEFAULT_PI_USD_RATE;
+  if (!options?.disableLiveFetch) {
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 3e3);
+      try {
+        const res = await fetch(
+          "https://api.coingecko.com/api/v3/simple/price?ids=pi-network&vs_currencies=usd",
+          { signal: controller.signal, headers: { Accept: "application/json" } }
+        );
+        if (res.ok) {
+          const data = await res.json();
+          const usd = data?.["pi-network"]?.usd;
+          if (typeof usd === "number" && Number.isFinite(usd) && usd > 0) {
+            const quote = buildRateQuote(usd, "live_coingecko");
+            cachedQuote = { quote, expiresAtMs: now + 6e4 };
+            return quote;
+          }
+        }
+      } finally {
+        clearTimeout(timer);
+      }
+    } catch {
+    }
+  }
+  const fallbackQuote = buildRateQuote(safeFallback, "configured_fallback");
+  cachedQuote = { quote: fallbackQuote, expiresAtMs: now + 3e4 };
+  return fallbackQuote;
+}
+
+// shared/watermark.ts
+function escapeXml(text2) {
+  return text2.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+}
+function toBase64Utf8(str) {
+  const bytes = new TextEncoder().encode(str);
+  let bin = "";
+  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+  return btoa(bin);
+}
+function generateWatermarkedPreview(args) {
+  const shortOrder = args.orderId.slice(0, 12).toUpperCase();
+  const watermarkText = `BAZAARWORK ESCROW PREVIEW \u2022 ORDER ${shortOrder} \u2022 UNLOCKS ON COMPLETION`;
+  if (args.mimeType.startsWith("image/")) {
+    const safeFile = escapeXml(args.filename.slice(0, 48));
+    const safeWm = escapeXml(watermarkText);
+    const svg = [
+      '<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360" viewBox="0 0 640 360">',
+      '<defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#1a1230"/><stop offset="100%" stop-color="#0f0b1c"/></linearGradient></defs>',
+      '<rect width="640" height="360" fill="url(#bg)"/>',
+      '<rect x="16" y="16" width="608" height="328" rx="14" fill="none" stroke="#7c3aed" stroke-opacity="0.45" stroke-width="2" stroke-dasharray="8 6"/>',
+      `<g opacity="0.22" transform="rotate(-24 320 180)" fill="#f5a623" font-family="sans-serif" font-size="16" font-weight="700">`,
+      `<text x="40" y="90">${safeWm}</text>`,
+      `<text x="10" y="185">${safeWm}</text>`,
+      `<text x="40" y="280">${safeWm}</text>`,
+      "</g>",
+      '<text x="320" y="155" text-anchor="middle" fill="#ffffff" font-family="sans-serif" font-size="20" font-weight="700">Watermarked Image Preview</text>',
+      `<text x="320" y="186" text-anchor="middle" fill="#c4b5fd" font-family="sans-serif" font-size="14">${safeFile}</text>`,
+      '<text x="320" y="220" text-anchor="middle" fill="#f5a623" font-family="sans-serif" font-size="12">Original full-resolution asset unlocks immediately after Escrow Approval</text>',
+      "</svg>"
+    ].join("");
+    return {
+      previewUrl: `data:image/svg+xml;base64,${toBase64Utf8(svg)}`,
+      watermarkText
+    };
+  }
+  let rawExcerpt = args.originalData;
+  if (rawExcerpt.startsWith("data:")) {
+    const comma = rawExcerpt.indexOf(",");
+    if (comma > 0) {
+      const meta = rawExcerpt.slice(0, comma);
+      const payload = rawExcerpt.slice(comma + 1);
+      if (meta.includes(";base64")) {
+        try {
+          rawExcerpt = atob(payload).slice(0, 280);
+        } catch {
+          rawExcerpt = "[Binary document attached \u2014 watermarked preview only]";
+        }
+      } else {
+        rawExcerpt = decodeURIComponent(payload).slice(0, 280);
+      }
+    }
+  } else {
+    rawExcerpt = rawExcerpt.slice(0, 280);
+  }
+  const previewText = [
+    `=== ${watermarkText} ===`,
+    `File: ${args.filename} (${args.mimeType})`,
+    "------------------------------------------------------------",
+    rawExcerpt,
+    rawExcerpt.length >= 280 ? "... [TRUNCATED \u2014 FULL ORIGINAL UNLOCKS ON ESCROW RELEASE]" : "",
+    "=== END WATERMARKED PREVIEW ==="
+  ].filter(Boolean).join("\n");
+  return {
+    previewUrl: `data:text/plain;charset=utf-8,${encodeURIComponent(previewText)}`,
+    watermarkText
+  };
+}
+
+// shared/redaction.ts
+var REDACTION_PLACEHOLDER = "[redacted \u2014 keep chat in BazaarWork until order completion]";
+var ALLOWED_HOST_PATTERNS = [
+  /bazaarwork-app\.pages\.dev/i,
+  /bazaarwork\.devwrightlabs\.workers\.dev/i
+];
+function redactContactInfo(input) {
+  if (!input || typeof input !== "string") {
+    return { text: "", redacted: false, redactionCount: 0, matchedTypes: [] };
+  }
+  let text2 = input;
+  let count = 0;
+  const matched = /* @__PURE__ */ new Set();
+  const replaceWith = (regex, kind, filter) => {
+    text2 = text2.replace(regex, (match) => {
+      if (filter && !filter(match)) return match;
+      count++;
+      matched.add(kind);
+      return REDACTION_PLACEHOLDER;
+    });
+  };
+  replaceWith(/\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi, "email");
+  replaceWith(/(?:https?:\/\/)?(?:www\.)?(?:t\.me|telegram\.me|wa\.me|api\.whatsapp\.com|discord\.gg|discord\.com\/invite|signal\.me|join\.skype\.com)\/[^\s<>"']+/gi, "messenger_link");
+  replaceWith(/\b(?:telegram|tg|whatsapp|wa|discord|signal|skype|instagram|ig|dm\s+me\s+(?:at|on))\s*[:\-@]?\s*@?[A-Za-z0-9_.]{3,32}\b/gi, "messenger_handle");
+  replaceWith(/\bhttps?:\/\/[^\s<>"']+/gi, "external_url", (m) => !ALLOWED_HOST_PATTERNS.some((p) => p.test(m)));
+  replaceWith(/\bwww\.[A-Za-z0-9.-]+\.[A-Za-z]{2,}(?:\/[^\s<>"']*)?/gi, "external_url", (m) => !ALLOWED_HOST_PATTERNS.some((p) => p.test(m)));
+  replaceWith(/(?:\+?\d{1,3}[\s.-]?)?(?:\(\d{2,4}\)[\s.-]?)?\d{3,4}[\s.-]\d{3,4}(?:[\s.-]\d{2,4})?\b/g, "phone", (m) => {
+    const digits = m.replace(/\D/g, "");
+    return digits.length >= 7 && digits.length <= 15;
+  });
+  return {
+    text: text2,
+    redacted: count > 0,
+    redactionCount: count,
+    matchedTypes: Array.from(matched)
+  };
+}
+
+// shared/piPeg.ts
+function isPiPegLive(cfg) {
+  return Boolean(cfg?.apiUrl && cfg?.apiKey);
+}
+function fnv1aHex(input) {
+  let h2 = 2166136261;
+  for (let i = 0; i < input.length; i++) {
+    h2 ^= input.charCodeAt(i);
+    h2 = Math.imul(h2, 16777619);
+  }
+  return (h2 >>> 0).toString(16).padStart(8, "0");
+}
+async function createPiPegQuote(req, cfg) {
+  const expiresAt = new Date(Date.now() + 15 * 6e4).toISOString();
+  if (isPiPegLive(cfg)) {
+    try {
+      const baseUrl = String(cfg.apiUrl).replace(/\/$/, "");
+      const res = await fetch(baseUrl + "/v1/quotes", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: "Bearer " + cfg.apiKey
+        },
+        body: JSON.stringify(req)
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (data.quoteId) {
+          return {
+            quoteId: data.quoteId,
+            provider: "pipeg",
+            mode: "live",
+            orderId: req.orderId ?? null,
+            subtotalUsd: req.subtotalUsd,
+            lockedPiUsdRate: req.lockedPiUsdRate,
+            subtotalPi: req.subtotalPi,
+            feePi: req.feePi,
+            totalPi: req.totalPi,
+            expiresAt: data.expiresAt ?? expiresAt,
+            signature: data.signature ?? "live_" + fnv1aHex(data.quoteId)
+          };
+        }
+      }
+    } catch {
+    }
+  }
+  const seed = [req.orderId ?? "checkout", req.subtotalUsd, req.lockedPiUsdRate, req.totalPi].join("|");
+  const digest = fnv1aHex(seed);
+  const quoteId = "pipeg_" + digest + "_" + Date.now().toString(36);
+  return {
+    quoteId,
+    provider: "pipeg",
+    mode: "simulated",
+    orderId: req.orderId ?? null,
+    subtotalUsd: req.subtotalUsd,
+    lockedPiUsdRate: req.lockedPiUsdRate,
+    subtotalPi: req.subtotalPi,
+    feePi: req.feePi,
+    totalPi: req.totalPi,
+    expiresAt,
+    signature: "sim_sig_" + fnv1aHex(quoteId + ":" + req.totalPi)
+  };
+}
+async function verifyPiPegSettlement(input, cfg) {
+  const verifiedAt = (/* @__PURE__ */ new Date()).toISOString();
+  if (isPiPegLive(cfg)) {
+    try {
+      const baseUrl = String(cfg.apiUrl).replace(/\/$/, "");
+      const res = await fetch(baseUrl + "/v1/quotes/" + encodeURIComponent(input.quoteId) + "/verify", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: "Bearer " + cfg.apiKey
+        },
+        body: JSON.stringify({ txid: input.txid, totalPi: input.totalPi })
+      });
+      if (res.ok) {
+        const data = await res.json();
+        return {
+          quoteId: input.quoteId,
+          provider: "pipeg",
+          mode: "live",
+          verified: Boolean(data.verified),
+          settledPi: input.totalPi,
+          verifiedAt
+        };
+      }
+    } catch {
+    }
+  }
+  if (cfg?.allowSimulated === false) {
+    return {
+      quoteId: input.quoteId,
+      provider: "pipeg",
+      mode: "simulated",
+      verified: false,
+      unconfigured: true,
+      settledPi: 0,
+      verifiedAt
+    };
+  }
+  const validFormat = input.quoteId.startsWith("pipeg_") && input.totalPi > 0;
+  return {
+    quoteId: input.quoteId,
+    provider: "pipeg",
+    mode: "simulated",
+    verified: validFormat,
+    settledPi: input.totalPi,
+    verifiedAt
+  };
+}
+
+// shared/paymentRail.ts
+var PAYMENT_RAIL_UNCONFIGURED_ERROR = "Live Pi payment rail is not configured. Paid upgrades are unavailable until live billing is enabled.";
+function isPaidRailConfigured(env) {
+  return Boolean(env.PI_API_KEY?.trim()) || env.ALLOW_SIMULATED_PAYMENTS === "true";
+}
+async function assertPaidRailReady(env, opts) {
+  if (opts.usingCredit) {
+    return { ok: true, mode: "credit" };
+  }
+  if (env.ALLOW_SIMULATED_PAYMENTS === "true" && !opts.piPaymentId?.trim()) {
+    return { ok: true, mode: "simulated" };
+  }
+  const apiKey = env.PI_API_KEY?.trim();
+  if (apiKey) {
+    const pid = opts.piPaymentId?.trim();
+    if (!pid) {
+      return {
+        ok: false,
+        status: 400,
+        error: "A verified Pi payment ID (piPaymentId) is required for live paid upgrades.",
+        code: "PI_PAYMENT_REQUIRED"
+      };
+    }
+    try {
+      const doFetch = opts.fetchImpl ?? fetch;
+      const res = await doFetch(`https://api.minepi.com/v2/payments/${encodeURIComponent(pid)}`, {
+        headers: { Authorization: `Key ${apiKey}` }
+      });
+      if (!res.ok) {
+        return {
+          ok: false,
+          status: 402,
+          error: "Could not verify Pi payment with Pi Network.",
+          code: "PI_PAYMENT_VERIFICATION_FAILED"
+        };
+      }
+      const data = await res.json();
+      if (data.status?.cancelled || data.status?.user_cancelled) {
+        return { ok: false, status: 402, error: "Pi payment was cancelled.", code: "PI_PAYMENT_CANCELLED" };
+      }
+      if (!Boolean(data.status?.transaction_verified || data.status?.developer_completed)) {
+        return {
+          ok: false,
+          status: 402,
+          error: "Pi payment has not been completed and verified on-chain.",
+          code: "PI_PAYMENT_NOT_COMPLETED"
+        };
+      }
+      if (typeof data.amount !== "number" || !Number.isFinite(data.amount) || data.amount + 1e-6 < opts.expectedAmountPi) {
+        return {
+          ok: false,
+          status: 402,
+          error: `Pi payment amount is missing, non-numeric, or less than the required upgrade price (${opts.expectedAmountPi} Pi).`,
+          code: "PI_PAYMENT_UNDERPAID"
+        };
+      }
+      if (opts.expectedPiUid && typeof data.user_uid === "string" && data.user_uid.length > 0 && data.user_uid !== opts.expectedPiUid) {
+        return {
+          ok: false,
+          status: 403,
+          error: "Pi payment belongs to a different Pioneer account.",
+          code: "PI_PAYMENT_USER_MISMATCH"
+        };
+      }
+      if (opts.consumePayment) {
+        const consumed = await opts.consumePayment(pid);
+        if (!consumed) {
+          return {
+            ok: false,
+            status: 409,
+            error: "This Pi payment ID has already been used for an upgrade.",
+            code: "PI_PAYMENT_ALREADY_USED"
+          };
+        }
+      }
+      return { ok: true, mode: "live" };
+    } catch {
+      return {
+        ok: false,
+        status: 502,
+        error: "Pi payment verification service unreachable.",
+        code: "PI_PAYMENT_UPSTREAM_ERROR"
+      };
+    }
+  }
+  if (env.ALLOW_SIMULATED_PAYMENTS === "true") {
+    return { ok: true, mode: "simulated" };
+  }
+  return {
+    ok: false,
+    status: 503,
+    error: PAYMENT_RAIL_UNCONFIGURED_ERROR,
+    code: "PAYMENT_RAIL_UNCONFIGURED"
+  };
+}
+function constantTimeEqual(a, b) {
+  const enc = new TextEncoder();
+  const ba = enc.encode(a);
+  const bb = enc.encode(b);
+  const len = Math.max(ba.length, bb.length);
+  let diff = ba.length ^ bb.length;
+  for (let i = 0; i < len; i++) {
+    diff |= (ba[i] ?? 0) ^ (bb[i] ?? 0);
+  }
+  return diff === 0;
+}
+function checkSupportAdminToken(envToken, headerToken, authHeader) {
+  const expected = envToken?.trim();
+  if (!expected) return "unconfigured";
+  let provided = headerToken?.trim() ?? "";
+  if (!provided && authHeader?.toLowerCase().startsWith("bearer ")) {
+    provided = authHeader.slice(7).trim();
+  }
+  if (!provided) return "invalid";
+  return constantTimeEqual(provided, expected) ? "valid" : "invalid";
+}
+
+// shared/marketplace.ts
+function normalizeTierKey(tier) {
+  if (tier === "basic") return "basic";
+  if (tier === "standard") return "standard";
+  return "pro";
+}
+function normalizeGigPackages(raw) {
+  const fallback = {
+    name: "Basic",
+    description: "",
+    price: 10,
+    deliveryDays: 3,
+    revisions: 2,
+    features: []
+  };
+  const basic = { ...fallback, ...raw?.basic ?? {}, name: raw?.basic?.name || "Basic" };
+  const standard = {
+    ...fallback,
+    ...raw?.standard ?? basic,
+    name: raw?.standard?.name || "Standard"
+  };
+  const proSource = raw?.pro ?? raw?.premium ?? standard;
+  const pro = {
+    ...fallback,
+    ...proSource,
+    name: proSource?.name && proSource.name !== "Premium" ? proSource.name : "Pro"
+  };
+  return { basic, standard, pro, premium: pro };
+}
+function getPackageForTier(raw, tier) {
+  const pkgs = normalizeGigPackages(raw);
+  const key = normalizeTierKey(tier);
+  return pkgs[key];
+}
+var MS_PER_DAY2 = 24 * 60 * 60 * 1e3;
+function computeOnTimeScore(sellerOrders, historicalCompletedOrders = 0) {
+  let onTime = 0;
+  let delivered = 0;
+  for (const o of sellerOrders) {
+    if (!o.deliveredAt || !o.fundedAt) continue;
+    delivered++;
+    const fundedMs = new Date(o.fundedAt).getTime();
+    const deliveredMs = new Date(o.deliveredAt).getTime();
+    const deadlineMs = fundedMs + Math.max(1, o.deliveryDays) * MS_PER_DAY2;
+    if (!Number.isNaN(fundedMs) && !Number.isNaN(deliveredMs) && deliveredMs <= deadlineMs) {
+      onTime++;
+    }
+  }
+  if (delivered === 0) {
+    void historicalCompletedOrders;
+    return {
+      onTimeDeliveryScore: 100,
+      onTimeOrders: 0,
+      totalDeliveredOrders: 0
+    };
+  }
+  const score = Math.round(onTime / delivered * 100);
+  return {
+    onTimeDeliveryScore: Math.max(0, Math.min(100, score)),
+    onTimeOrders: onTime,
+    totalDeliveredOrders: delivered
+  };
+}
+function escapeHtmlAttr(val) {
+  return val.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+function injectGigMetaTags(html, gig, origin) {
+  const safeTitle = escapeHtmlAttr(`${gig.title} \u2014 ${gig.pricePi} Pi on BazaarWork`);
+  const safeDesc = escapeHtmlAttr(
+    `Hire ${gig.sellerName} on BazaarWork (Pi Network): ${gig.description.slice(0, 150)}`
+  );
+  const safeImage = escapeHtmlAttr(gig.image);
+  const safeUrl = escapeHtmlAttr(`${origin}/gig/${gig.id}`);
+  const metaTags = [
+    `<meta property="og:type" content="website" />`,
+    `<meta property="og:site_name" content="BazaarWork" />`,
+    `<meta property="og:title" content="${safeTitle}" />`,
+    `<meta property="og:description" content="${safeDesc}" />`,
+    `<meta property="og:image" content="${safeImage}" />`,
+    `<meta property="og:url" content="${safeUrl}" />`,
+    `<meta name="twitter:card" content="summary_large_image" />`,
+    `<meta name="twitter:title" content="${safeTitle}" />`,
+    `<meta name="twitter:description" content="${safeDesc}" />`,
+    `<meta name="twitter:image" content="${safeImage}" />`
+  ].join("\n    ");
+  return html.replace("</head>", `    ${metaTags}
+  </head>`);
+}
 
 // server/routes.ts
 init_schema();
+
+// shared/reputation.ts
+function addRating(map, key, rating) {
+  const cur = map.get(key) ?? { rating: 0, count: 0 };
+  map.set(key, { rating: cur.rating + rating, count: cur.count + 1 });
+}
+function finalize(map) {
+  for (const [k, v] of map) {
+    map.set(k, { rating: v.count ? Math.round(v.rating / v.count * 10) / 10 : 0, count: v.count });
+  }
+}
+function buildReputationIndex(reviewRows, completedOrders) {
+  const idx = {
+    gigReviews: /* @__PURE__ */ new Map(),
+    sellerReviews: /* @__PURE__ */ new Map(),
+    clientReviews: /* @__PURE__ */ new Map(),
+    sellerCompleted: /* @__PURE__ */ new Map()
+  };
+  for (const r of reviewRows) {
+    if (r.role === "freelancer") {
+      if (r.gigId) addRating(idx.gigReviews, r.gigId, r.rating);
+      addRating(idx.sellerReviews, r.targetId, r.rating);
+    } else if (r.role === "client") {
+      addRating(idx.clientReviews, r.targetId, r.rating);
+    }
+  }
+  finalize(idx.gigReviews);
+  finalize(idx.sellerReviews);
+  finalize(idx.clientReviews);
+  for (const o of completedOrders) {
+    idx.sellerCompleted.set(o.sellerId, (idx.sellerCompleted.get(o.sellerId) ?? 0) + 1);
+  }
+  return idx;
+}
+function honestGigStats(idx, gigId) {
+  const agg = idx.gigReviews.get(gigId);
+  return { rating: agg?.rating ?? 0, reviewCount: agg?.count ?? 0 };
+}
+function honestUserStats(idx, userId) {
+  const s = idx.sellerReviews.get(userId);
+  const c = idx.clientReviews.get(userId);
+  return {
+    sellerRating: s?.rating ?? 0,
+    sellerReviewCount: s?.count ?? 0,
+    clientRating: c?.rating ?? 0,
+    clientReviewCount: c?.count ?? 0,
+    completedOrders: idx.sellerCompleted.get(userId) ?? 0
+  };
+}
+function honestSellerLevel(level, stats) {
+  if (stats.sellerReviewCount === 0 && stats.completedOrders === 0) return "New";
+  return level;
+}
+
+// server/routes.ts
 var CATEGORIES = [
   { id: "1", name: "Development", icon: "\u{1F4BB}", slug: "development" },
   { id: "2", name: "Design", icon: "\u{1F3A8}", slug: "design" },
@@ -828,7 +2104,9 @@ var CATEGORIES = [
 function h(fn) {
   return (req, res, next) => fn(req, res).catch(next);
 }
-function publicUser(u) {
+function publicUser(u, onTime, rep) {
+  const stats = onTime ?? computeOnTimeScore([], 0);
+  const honest = rep ? honestUserStats(rep, u.id) : null;
   return {
     id: u.id,
     username: u.username,
@@ -839,33 +2117,61 @@ function publicUser(u) {
     isFreelancer: u.isFreelancer,
     freelancerStatus: u.freelancerStatus,
     shopName: u.shopName,
+    foundingFreelancer: Boolean(u.foundingFreelancer),
     skills: u.skills,
-    level: u.level,
+    verifiedSkills: u.verifiedSkills ?? [],
+    portfolio: u.portfolio ?? [],
+    level: honest ? honestSellerLevel(u.level, honest) : u.level,
     responseTime: u.responseTime,
-    sellerRating: u.sellerRating,
-    sellerReviewCount: u.sellerReviewCount,
-    clientRating: u.clientRating,
-    clientReviewCount: u.clientReviewCount,
-    completedOrders: u.completedOrders
+    sellerRating: honest ? honest.sellerRating : u.sellerRating,
+    sellerReviewCount: honest ? honest.sellerReviewCount : u.sellerReviewCount,
+    clientRating: honest ? honest.clientRating : u.clientRating,
+    clientReviewCount: honest ? honest.clientReviewCount : u.clientReviewCount,
+    completedOrders: honest ? honest.completedOrders : u.completedOrders,
+    onTimeDeliveryScore: stats.onTimeDeliveryScore,
+    onTimeOrders: stats.onTimeOrders,
+    totalDeliveredOrders: stats.totalDeliveredOrders
   };
+}
+async function loadReputation() {
+  const { reviewRows, completed } = await storage.reputationRows();
+  return buildReputationIndex(reviewRows, completed);
 }
 function createApiRouter() {
   const router = Router();
   router.use(attachUser);
-  router.post(
-    "/auth/login",
-    h(async (req, res) => {
-      const identity = await piAuth.verify(req.body?.payload ?? req.body);
+  const handlePiAuth = h(async (req, res) => {
+    const rawBody = req.body;
+    const accessToken = typeof rawBody?.accessToken === "string" ? rawBody.accessToken : typeof rawBody?.payload?.accessToken === "string" ? rawBody.payload.accessToken : "";
+    if (!accessToken.trim()) {
+      return res.status(401).json({ error: "Pi sign-in requires a valid Pi accessToken." });
+    }
+    try {
+      const identity = await exchangePiAccessToken(accessToken);
       let user = await storage.getUserByPiUid(identity.piUid);
-      if (!user) user = await storage.createUserFromPi(identity.piUid, identity.username);
+      if (!user) {
+        user = await storage.createUserFromPi(identity.piUid, identity.username);
+      } else if (user.username !== identity.username) {
+        user = await storage.updateUser(user.id, { username: identity.username });
+      }
       req.session.userId = user.id;
-      res.json({ user, piMode: PI_MODE });
-    })
-  );
+      const sessionToken = signSessionToken(user.id);
+      return res.json({ user, sessionToken, piMode: "live" });
+    } catch (err) {
+      const status = err instanceof PiAuthError ? err.status : 401;
+      const message = err instanceof Error ? err.message : "Pi authentication failed.";
+      return res.status(status).json({ error: message });
+    }
+  });
+  router.post("/auth/pi", handlePiAuth);
+  router.post("/auth/login", handlePiAuth);
   router.get(
     "/auth/me",
     h(async (req, res) => {
-      res.json({ user: req.currentUser ?? null, piMode: PI_MODE });
+      if (!req.currentUser) return res.json({ user: null, piMode: "live" });
+      const rep = await loadReputation();
+      const honest = honestUserStats(rep, req.currentUser.id);
+      res.json({ user: { ...req.currentUser, ...honest, level: honestSellerLevel(req.currentUser.level, honest) }, piMode: "live" });
     })
   );
   router.post(
@@ -875,22 +2181,33 @@ function createApiRouter() {
       res.json({ ok: true });
     })
   );
+  const portfolioItemSchema = z2.object({
+    id: z2.string().optional(),
+    title: z2.string().min(1).max(120),
+    description: z2.string().max(600).optional(),
+    category: z2.string().max(60).optional(),
+    imageUrl: z2.string().max(1e3).optional(),
+    linkUrl: z2.string().max(1e3).optional(),
+    url: z2.string().max(1e3).optional()
+  });
   const profilePatch = z2.object({
     displayName: z2.string().min(2).max(60).optional(),
     bio: z2.string().max(1e3).optional(),
     country: z2.string().max(60).optional(),
     avatar: z2.string().url().optional(),
+    shopName: z2.string().min(2).max(60).optional(),
+    skills: z2.array(z2.string().min(1).max(40)).max(20).optional(),
+    verifiedSkills: z2.array(z2.string().min(1).max(40)).max(15).optional(),
+    portfolio: z2.array(portfolioItemSchema).max(12).optional(),
     isClient: z2.boolean().optional()
   });
-  router.patch(
-    "/me",
-    requireAuth,
-    h(async (req, res) => {
-      const patch = profilePatch.parse(req.body);
-      const user = await storage.updateUser(req.currentUser.id, patch);
-      res.json({ user });
-    })
-  );
+  const handleProfileUpdate = h(async (req, res) => {
+    const patch = profilePatch.parse(req.body);
+    const user = await storage.updateUser(req.currentUser.id, patch);
+    res.json({ user });
+  });
+  router.patch("/me", requireAuth, handleProfileUpdate);
+  router.put("/me/profile", requireAuth, handleProfileUpdate);
   router.post(
     "/freelancer/apply",
     requireAuth,
@@ -942,17 +2259,61 @@ function createApiRouter() {
         maxBudget: req.query.maxBudget,
         sort: req.query.sort
       });
-      const gigs2 = await storage.listGigs(params);
-      res.json(gigs2.map((g) => ({ ...g, seller: publicUser(g.seller) })));
+      const [gigs2, activeBoosts] = await Promise.all([
+        storage.listGigs(params),
+        storage.listActiveGigBoosts()
+      ]);
+      const boostByGig = /* @__PURE__ */ new Map();
+      for (const b of activeBoosts) {
+        const prev = boostByGig.get(b.gigId);
+        if (!prev || b.placement === "homepage_spotlight" && prev.placement !== "homepage_spotlight") {
+          boostByGig.set(b.gigId, b);
+        }
+      }
+      const sellerOnTimeMap = /* @__PURE__ */ new Map();
+      const rep = await loadReputation();
+      const uniqueSellers = new Map(gigs2.map((g) => [g.seller.id, g.seller]));
+      await Promise.all(
+        Array.from(uniqueSellers.values()).map(async (s) => {
+          const ord = await storage.listSellerDeliveredOrders(s.id);
+          sellerOnTimeMap.set(s.id, computeOnTimeScore(ord, 0));
+        })
+      );
+      const mapped = gigs2.map((g) => {
+        const boost = boostByGig.get(g.id);
+        return {
+          ...g,
+          ...honestGigStats(rep, g.id),
+          packages: normalizeGigPackages(g.packages),
+          seller: publicUser(g.seller, sellerOnTimeMap.get(g.seller.id), rep),
+          isSponsored: Boolean(boost),
+          sponsoredPlacement: boost?.placement ?? null,
+          boostId: boost?.id ?? null,
+          boostImpressions: boost?.impressions ?? 0,
+          boostClicks: boost?.clicks ?? 0
+        };
+      });
+      const placementRank = (p) => p === "homepage_spotlight" ? 2 : p === "category_pin" ? 1 : 0;
+      mapped.sort((a, b) => placementRank(b.sponsoredPlacement) - placementRank(a.sponsoredPlacement));
+      res.json(mapped);
     })
   );
   router.get(
     "/gigs/:id",
     h(async (req, res) => {
+      const rep = await loadReputation();
       const gig = await storage.getGig(String(req.params.id));
       if (!gig) return res.status(404).json({ error: "Gig not found." });
       const reviews2 = await storage.listReviewsForGig(gig.id);
-      res.json({ ...gig, seller: publicUser(gig.seller), reviews: reviews2 });
+      const sellerOrders = await storage.listSellerDeliveredOrders(gig.seller.id);
+      const onTime = computeOnTimeScore(sellerOrders, 0);
+      res.json({
+        ...gig,
+        ...honestGigStats(rep, gig.id),
+        packages: normalizeGigPackages(gig.packages),
+        seller: publicUser(gig.seller, onTime, rep),
+        reviews: reviews2
+      });
     })
   );
   router.post(
@@ -960,32 +2321,36 @@ function createApiRouter() {
     requireApprovedFreelancer,
     h(async (req, res) => {
       const data = insertGigSchema.parse(req.body);
+      const normalizedPkgs = normalizeGigPackages(data.packages);
       const gig = await storage.createGig(req.currentUser.id, {
         title: data.title,
         description: data.description,
         category: data.category,
         image: data.image,
         tags: data.tags ?? [],
-        packages: data.packages,
-        deliveryDays: data.deliveryDays ?? 3
+        pricingMode: data.pricingMode ?? "pi_fixed",
+        packages: normalizedPkgs,
+        deliveryDays: data.deliveryDays ?? normalizedPkgs.basic.deliveryDays
       });
-      res.status(201).json({ gig });
+      res.status(201).json({ gig: { ...gig, packages: normalizedPkgs } });
     })
   );
   router.get(
     "/me/gigs",
     requireAuth,
     h(async (req, res) => {
+      const rep = await loadReputation();
       const gigs2 = await storage.listGigs({ sellerId: req.currentUser.id, activeOnly: false });
-      res.json(gigs2.map((g) => ({ ...g, seller: publicUser(g.seller) })));
+      res.json(gigs2.map((g) => ({ ...g, ...honestGigStats(rep, g.id), packages: normalizeGigPackages(g.packages), seller: publicUser(g.seller, void 0, rep) })));
     })
   );
   router.get(
     "/me/saved",
     requireAuth,
     h(async (req, res) => {
+      const rep = await loadReputation();
       const gigs2 = await storage.listSavedGigs(req.currentUser.id);
-      res.json(gigs2.map((g) => ({ ...g, seller: publicUser(g.seller) })));
+      res.json(gigs2.map((g) => ({ ...g, ...honestGigStats(rep, g.id), seller: publicUser(g.seller, void 0, rep) })));
     })
   );
   router.get(
@@ -1016,20 +2381,29 @@ function createApiRouter() {
       res.json({ saved: false, gigId });
     })
   );
-  router.get(
-    "/users/:id",
-    h(async (req, res) => {
-      const user = await storage.getUser(String(req.params.id));
-      if (!user) return res.status(404).json({ error: "User not found." });
-      const gigs2 = await storage.listGigs({ sellerId: user.id });
-      const reviews2 = await storage.listReviewsForUser(user.id);
-      res.json({
-        user: publicUser(user),
-        gigs: gigs2.map((g) => ({ ...g, seller: publicUser(g.seller) })),
-        reviews: reviews2
-      });
-    })
-  );
+  const handlePublicProfile = h(async (req, res) => {
+    const rep = await loadReputation();
+    const user = await storage.getUser(String(req.params.id));
+    if (!user) return res.status(404).json({ error: "User not found." });
+    const [userGigs, reviews2, sellerOrders] = await Promise.all([
+      storage.listGigs({ sellerId: user.id }),
+      storage.listReviewsForUser(user.id),
+      storage.listSellerDeliveredOrders(user.id)
+    ]);
+    const onTime = computeOnTimeScore(sellerOrders, 0);
+    res.json({
+      user: publicUser(user, onTime, rep),
+      gigs: userGigs.map((g) => ({
+        ...g,
+        ...honestGigStats(rep, g.id),
+        packages: normalizeGigPackages(g.packages),
+        seller: publicUser(g.seller, onTime, rep)
+      })),
+      reviews: reviews2
+    });
+  });
+  router.get("/users/:id", handlePublicProfile);
+  router.get("/sellers/:id", handlePublicProfile);
   router.get(
     "/orders",
     requireAuth,
@@ -1050,7 +2424,8 @@ function createApiRouter() {
       if (order.buyerId !== req.currentUser.id && order.sellerId !== req.currentUser.id) {
         return res.status(403).json({ error: "You do not have access to this order." });
       }
-      res.json({ order });
+      const milestones = await storage.listMilestones(order.id);
+      res.json({ order: { ...order, milestones, buyerProtection: getBuyerProtectionStatus(order) } });
     })
   );
   router.post(
@@ -1063,25 +2438,87 @@ function createApiRouter() {
       if (gig.sellerId === req.currentUser.id) {
         return res.status(400).json({ error: "You cannot order your own gig." });
       }
-      const pkg = gig.packages[data.packageTier];
+      const tierKey = normalizeTierKey(data.packageTier);
+      const pkg = getPackageForTier(gig.packages, tierKey);
+      let subtotalPi = pkg.price;
+      let subtotalUsd = null;
+      let lockedPiUsdRate = null;
+      let rateLockedAt = null;
+      let rateLockExpiresAt = null;
+      if (gig.pricingMode === "usd_pegged" && typeof pkg.priceUsd === "number" && pkg.priceUsd > 0) {
+        const quote = await getPiUsdRate({
+          fallbackRate: process.env.PI_USD_RATE,
+          disableLiveFetch: process.env.NODE_ENV === "test"
+        });
+        lockedPiUsdRate = quote.piUsdRate;
+        subtotalUsd = pkg.priceUsd;
+        subtotalPi = usdToLockedPi(pkg.priceUsd, lockedPiUsdRate);
+        rateLockedAt = /* @__PURE__ */ new Date();
+        rateLockExpiresAt = new Date(rateLockedAt.getTime() + RATE_LOCK_WINDOW_MS);
+      }
+      if (data.milestones && data.milestones.length > 0) {
+        const sum = data.milestones.reduce((acc, m) => acc + m.amountPi, 0);
+        if (Math.abs(sum - subtotalPi) > 0.01) {
+          return res.status(400).json({ error: `Milestone amounts (${sum} Pi) must sum to the package price (${subtotalPi} Pi).` });
+        }
+      }
+      const feeBps = getConfiguredFeeBps(process.env.PLATFORM_FEE_BPS);
+      const feeMinPi = getConfiguredFeeMinPi(process.env.PLATFORM_FEE_MIN_PI);
+      const fee = calculateBuyerFee(subtotalPi, feeBps, feeMinPi);
+      const maxRevisions = pkg.revisions > 0 ? Math.min(pkg.revisions, 99) : 2;
       const order = await storage.createOrder({
         gigId: gig.id,
         buyerId: req.currentUser.id,
         sellerId: gig.sellerId,
-        packageTier: data.packageTier,
+        packageTier: tierKey,
         title: gig.title,
-        amountPi: pkg.price,
+        amountPi: fee.subtotalPi,
+        subtotalPi: fee.subtotalPi,
+        feeBps: fee.feeBps,
+        platformFeePi: fee.feePi,
+        totalPi: fee.totalPi,
+        subtotalUsd,
+        lockedPiUsdRate,
+        rateLockedAt,
+        rateLockExpiresAt,
         deliveryDays: pkg.deliveryDays,
         requirements: data.requirements,
+        maxRevisions,
         status: "created"
       });
       await storage.createEscrow({
         orderId: order.id,
         provider: PI_MODE,
-        amountPi: pkg.price,
+        amountPi: fee.totalPi,
         status: "awaiting_funding"
       });
-      res.status(201).json({ order, piMode: PI_MODE });
+      await storage.createLedgerEntry({
+        orderId: order.id,
+        buyerId: req.currentUser.id,
+        freelancerId: gig.sellerId,
+        revenueSource: "buyer_service_fee",
+        subtotalMicroPi: fee.subtotalMicroPi,
+        feeBps: fee.feeBps,
+        feeMicroPi: fee.feeMicroPi,
+        totalMicroPi: fee.totalMicroPi,
+        subtotalPi: fee.subtotalPi,
+        feePi: fee.feePi,
+        totalPi: fee.totalPi,
+        status: "pending",
+        metadata: { gigId: gig.id, packageTier: tierKey, pricingMode: gig.pricingMode, subtotalUsd, lockedPiUsdRate }
+      });
+      const createdMilestones = data.milestones && data.milestones.length > 0 ? await storage.createMilestones(
+        data.milestones.map((m, idx) => ({
+          orderId: order.id,
+          position: idx + 1,
+          title: m.title,
+          description: m.description,
+          amountPi: m.amountPi,
+          dueDays: m.dueDays,
+          status: "pending"
+        }))
+      ) : [];
+      res.status(201).json({ order: { ...order, milestones: createdMilestones }, piMode: PI_MODE });
     })
   );
   async function loadOrderForParty(req, res, party) {
@@ -1134,8 +2571,11 @@ function createApiRouter() {
         await storage.updateEscrow(order.id, { providerPaymentId: paymentId });
       }
       await storage.updateEscrow(order.id, { status: "held", fundedAt: /* @__PURE__ */ new Date() });
+      await storage.fundAllPendingMilestones(order.id);
+      await storage.updateLedgerStatusByOrder(order.id, "collected");
       const updated = await storage.updateOrder(order.id, { status: "in_progress", fundedAt: /* @__PURE__ */ new Date() });
-      res.json({ order: updated });
+      const milestones = await storage.listMilestones(order.id);
+      res.json({ order: { ...updated, milestones } });
     })
   );
   router.post(
@@ -1144,7 +2584,7 @@ function createApiRouter() {
     h(async (req, res) => {
       const order = await loadOrderForParty(req, res, "seller");
       if (!order) return;
-      if (!["funded", "in_progress"].includes(order.status)) {
+      if (!["funded", "in_progress", "revision_requested"].includes(order.status)) {
         return res.status(400).json({ error: "Order must be funded and in progress to deliver." });
       }
       const note = z2.string().max(2e3).default("").parse(req.body?.deliveryNote ?? "");
@@ -1173,8 +2613,23 @@ function createApiRouter() {
         metadata: { orderId: order.id }
       });
       await storage.updateEscrow(order.id, { status: "released", releasedAt: /* @__PURE__ */ new Date() });
+      await storage.unlockOrderDeliverables(order.id);
+      await storage.updateLedgerStatusByOrder(order.id, "collected");
       const updated = await storage.updateOrder(order.id, { status: "completed", completedAt: /* @__PURE__ */ new Date() });
       await storage.updateUser(order.sellerId, { completedOrders: (seller.completedOrders ?? 0) + 1 });
+      res.json({ order: updated });
+    })
+  );
+  router.post(
+    "/orders/:id/cancel",
+    requireAuth,
+    h(async (req, res) => {
+      const order = await loadOrderForParty(req, res, "buyer");
+      if (!order) return;
+      if (order.status !== "created") {
+        return res.status(400).json({ error: "Only unfunded orders can be cancelled." });
+      }
+      const updated = await storage.updateOrder(order.id, { status: "cancelled" });
       res.json({ order: updated });
     })
   );
@@ -1184,36 +2639,59 @@ function createApiRouter() {
     h(async (req, res) => {
       const order = await loadOrderForParty(req, res, "any");
       if (!order) return;
-      if (!["in_progress", "delivered"].includes(order.status)) {
+      if (!["funded", "in_progress", "delivered", "revision_requested"].includes(order.status)) {
         return res.status(400).json({ error: "Only active orders can be disputed." });
       }
       const reason = z2.string().min(4).max(1e3).parse(req.body?.reason ?? "");
-      const updated = await storage.updateOrder(order.id, { status: "disputed", disputeReason: reason });
+      const updated = await storage.updateOrder(order.id, { status: "disputed", disputeReason: reason, disputedAt: /* @__PURE__ */ new Date() });
+      await storage.createDisputeEvent({
+        orderId: order.id,
+        actorId: req.currentUser.id,
+        actorRole: order.buyerId === req.currentUser.id ? "buyer" : "seller",
+        eventType: "dispute_opened",
+        summary: reason
+      });
       res.json({ order: updated });
     })
   );
   router.post(
     "/orders/:id/refund",
     requireAuth,
-    // Refunds are seller-initiated only: the seller may voluntarily return escrow to
-    // the buyer (e.g. they cannot deliver, or to resolve a dispute). Buyers must not be
-    // able to unilaterally reclaim funded escrow while work is in progress or delivered.
+    // Refunds support both seller voluntary refunds AND Buyer-Protection refunds:
+    // - Sellers may voluntarily refund funded/in_progress/delivered/disputed orders.
+    // - Buyers may claim a direct 100% Buyer-Protection escrow refund when:
+    //   (1) the order is funded/in_progress and past its delivery deadline (overdue non-delivery), or
+    //   (2) the order is in 'disputed' status (so buyers are never trapped by an unresponsive seller).
     h(async (req, res) => {
-      const order = await loadOrderForParty(req, res, "seller");
+      const order = await loadOrderForParty(req, res, "any");
       if (!order) return;
-      if (!["in_progress", "delivered", "disputed"].includes(order.status)) {
+      if (!["funded", "in_progress", "delivered", "revision_requested", "disputed"].includes(order.status)) {
         return res.status(400).json({ error: "This order cannot be refunded." });
       }
+      const isSeller = order.sellerId === req.currentUser.id;
+      const protection = getBuyerProtectionStatus(order);
+      if (!isSeller && !protection.eligibleForBuyerRefund) {
+        return res.status(400).json({
+          error: protection.inReviewWindow ? protection.summary : order.status === "delivered" ? "Open a dispute first to initiate the 48-hour seller-response and review window." : "Buyer-Protection refund is available once the delivery deadline passes or after opening a dispute.",
+          reviewWindowEndsAt: protection.reviewWindowEndsAt
+        });
+      }
+      const refundInitiator = isSeller ? "seller" : "buyer_protection";
+      const reasonText = typeof req.body?.reason === "string" ? req.body.reason.trim().slice(0, 1e3) : "";
       const buyer = await storage.getUser(order.buyerId);
       await piPayments.refund({
         uid: buyer.piUid,
         amountPi: order.amountPi,
-        memo: `BazaarWork escrow refund for ${order.title}`,
-        metadata: { orderId: order.id }
+        memo: `BazaarWork ${isSeller ? "escrow" : "buyer-protection"} refund for ${order.title}`,
+        metadata: { orderId: order.id, initiator: refundInitiator }
       });
       await storage.updateEscrow(order.id, { status: "refunded", refundedAt: /* @__PURE__ */ new Date() });
-      const updated = await storage.updateOrder(order.id, { status: "refunded" });
-      res.json({ order: updated });
+      await storage.updateLedgerStatusByOrder(order.id, "refunded");
+      const updated = await storage.updateOrder(order.id, {
+        status: "refunded",
+        ...reasonText && !order.disputeReason ? { disputeReason: reasonText } : {}
+      });
+      res.json({ order: updated, refundInitiator });
     })
   );
   router.post(
@@ -1237,12 +2715,1075 @@ function createApiRouter() {
         authorId: req.currentUser.id,
         targetId,
         role,
+        reviewerRole: isBuyer ? "buyer" : "seller",
         rating: data.rating,
         comment: data.comment
       });
       await storage.recomputeUserRating(targetId, role);
       if (isBuyer) await storage.recomputeGigRating(order.gigId);
       res.status(201).json({ review });
+    })
+  );
+  router.get(
+    "/orders/:id/milestones",
+    requireAuth,
+    h(async (req, res) => {
+      const order = await loadOrderForParty(req, res, "any");
+      if (!order) return;
+      const milestones = await storage.listMilestones(order.id);
+      res.json({ milestones });
+    })
+  );
+  router.post(
+    "/orders/:id/milestones/:milestoneId/submit",
+    requireAuth,
+    h(async (req, res) => {
+      const order = await loadOrderForParty(req, res, "seller");
+      if (!order) return;
+      if (!["funded", "in_progress", "revision_requested"].includes(order.status)) {
+        return res.status(400).json({ error: "Order must be funded and in progress to submit a milestone." });
+      }
+      const ms = await storage.getMilestone(String(req.params.milestoneId));
+      if (!ms || ms.orderId !== order.id) return res.status(404).json({ error: "Milestone not found." });
+      if (!["funded", "submitted"].includes(ms.status)) {
+        return res.status(400).json({ error: "Milestone must be funded before submission." });
+      }
+      const note = z2.string().min(2).max(2e3).parse(req.body?.deliverableNote ?? "");
+      const updated = await storage.updateMilestone(ms.id, {
+        status: "submitted",
+        deliverableNote: note,
+        submittedAt: /* @__PURE__ */ new Date()
+      });
+      res.json({ milestone: updated });
+    })
+  );
+  router.post(
+    "/orders/:id/milestones/:milestoneId/approve",
+    requireAuth,
+    h(async (req, res) => {
+      const order = await loadOrderForParty(req, res, "buyer");
+      if (!order) return;
+      const ms = await storage.getMilestone(String(req.params.milestoneId));
+      if (!ms || ms.orderId !== order.id) return res.status(404).json({ error: "Milestone not found." });
+      if (ms.status !== "submitted") {
+        return res.status(400).json({ error: "Milestone must be submitted by the seller before approval." });
+      }
+      const seller = await storage.getUser(order.sellerId);
+      await piPayments.payout({
+        uid: seller.piUid,
+        amountPi: ms.amountPi,
+        memo: `BazaarWork milestone release: ${ms.title}`,
+        metadata: { orderId: order.id, milestoneId: ms.id }
+      });
+      const now = /* @__PURE__ */ new Date();
+      const updatedMs = await storage.updateMilestone(ms.id, {
+        status: "released",
+        approvedAt: now,
+        releasedAt: now
+      });
+      const allMs = await storage.listMilestones(order.id);
+      const allReleased = allMs.length > 0 && allMs.every((m) => m.status === "released");
+      let updatedOrder = order;
+      if (allReleased) {
+        await storage.updateEscrow(order.id, { status: "released", releasedAt: now });
+        await storage.unlockOrderDeliverables(order.id);
+        await storage.updateLedgerStatusByOrder(order.id, "collected");
+        await storage.updateOrder(order.id, { status: "completed", deliveredAt: order.deliveredAt ?? now, completedAt: now });
+        await storage.updateUser(order.sellerId, { completedOrders: (seller.completedOrders ?? 0) + 1 });
+        updatedOrder = await storage.getOrder(order.id);
+      }
+      res.json({ milestone: updatedMs, orderCompleted: allReleased, order: updatedOrder });
+    })
+  );
+  router.post(
+    "/orders/:id/rebook",
+    requireAuth,
+    h(async (req, res) => {
+      const prev = await loadOrderForParty(req, res, "buyer");
+      if (!prev) return;
+      if (prev.status !== "completed") {
+        return res.status(400).json({ error: "Only completed orders can be rebooked in one tap." });
+      }
+      const gig = await storage.getGig(prev.gigId);
+      if (!gig) return res.status(404).json({ error: "Original gig is no longer available." });
+      const tierKey = normalizeTierKey(prev.packageTier);
+      const pkg = getPackageForTier(gig.packages, tierKey);
+      const prevMilestones = await storage.listMilestones(prev.id);
+      const fee = calculateBuyerFee(pkg.price, getConfiguredFeeBps(process.env.PLATFORM_FEE_BPS), getConfiguredFeeMinPi(process.env.PLATFORM_FEE_MIN_PI));
+      const newOrder = await storage.createOrder({
+        gigId: gig.id,
+        buyerId: req.currentUser.id,
+        sellerId: gig.sellerId,
+        packageTier: tierKey,
+        title: gig.title,
+        amountPi: fee.subtotalPi,
+        subtotalPi: fee.subtotalPi,
+        feeBps: fee.feeBps,
+        platformFeePi: fee.feePi,
+        totalPi: fee.totalPi,
+        deliveryDays: pkg.deliveryDays,
+        requirements: prev.requirements,
+        maxRevisions: prev.maxRevisions,
+        status: "created"
+      });
+      await storage.createEscrow({
+        orderId: newOrder.id,
+        provider: PI_MODE,
+        amountPi: fee.totalPi,
+        status: "awaiting_funding"
+      });
+      await storage.createLedgerEntry({
+        orderId: newOrder.id,
+        buyerId: req.currentUser.id,
+        freelancerId: gig.sellerId,
+        revenueSource: "buyer_service_fee",
+        subtotalMicroPi: fee.subtotalMicroPi,
+        feeBps: fee.feeBps,
+        feeMicroPi: fee.feeMicroPi,
+        totalMicroPi: fee.totalMicroPi,
+        subtotalPi: fee.subtotalPi,
+        feePi: fee.feePi,
+        totalPi: fee.totalPi,
+        status: "pending",
+        metadata: { rebookedFrom: prev.id, gigId: gig.id, packageTier: tierKey }
+      });
+      const clonedMilestones = prevMilestones.length > 0 ? await storage.createMilestones(
+        prevMilestones.map((m) => ({
+          orderId: newOrder.id,
+          position: m.position,
+          title: m.title,
+          description: m.description,
+          amountPi: m.amountPi,
+          dueDays: m.dueDays,
+          status: "pending"
+        }))
+      ) : [];
+      res.status(201).json({ order: { ...newOrder, milestones: clonedMilestones } });
+    })
+  );
+  router.post(
+    "/orders/:id/request-revision",
+    requireAuth,
+    h(async (req, res) => {
+      const order = await loadOrderForParty(req, res, "buyer");
+      if (!order) return;
+      if (order.status !== "delivered") {
+        return res.status(400).json({ error: "Revisions can only be requested on delivered orders." });
+      }
+      if (order.revisionCount >= order.maxRevisions) {
+        return res.status(400).json({ error: `All ${order.maxRevisions} included revisions have been used. You may open a dispute if deliverables do not match the scope.` });
+      }
+      const note = z2.string().min(4).max(1500).parse(req.body?.note ?? "");
+      const updated = await storage.updateOrder(order.id, {
+        status: "revision_requested",
+        revisionCount: order.revisionCount + 1,
+        revisionNote: note,
+        revisionRequestedAt: /* @__PURE__ */ new Date()
+      });
+      await storage.createDisputeEvent({
+        orderId: order.id,
+        actorId: req.currentUser.id,
+        actorRole: "buyer",
+        eventType: "revision_requested",
+        summary: note
+      });
+      res.json({ order: updated });
+    })
+  );
+  const attachmentSchema = z2.object({
+    name: z2.string().min(1).max(160),
+    mimeType: z2.string().min(1).max(100),
+    size: z2.number().int().min(0).max(5 * 1024 * 1024),
+    url: z2.string().min(1).max(2e5)
+  });
+  router.post(
+    "/inquiries",
+    requireAuth,
+    h(async (req, res) => {
+      const schema = z2.object({
+        gigId: z2.string().optional(),
+        sellerId: z2.string().min(1),
+        message: z2.string().max(2e3).optional(),
+        attachments: z2.array(attachmentSchema).max(3).default([])
+      });
+      const data = schema.parse(req.body);
+      if (data.sellerId === req.currentUser.id) {
+        return res.status(400).json({ error: "You cannot start an inquiry with yourself." });
+      }
+      const seller = await storage.getUser(data.sellerId);
+      if (!seller) return res.status(404).json({ error: "Seller not found." });
+      const inquiry = await storage.findOrCreateInquiry({
+        gigId: data.gigId ?? null,
+        buyerId: req.currentUser.id,
+        sellerId: data.sellerId
+      });
+      let firstMessage = null;
+      let contactRedacted = false;
+      if (data.message && data.message.trim()) {
+        const red = redactContactInfo(data.message.trim());
+        contactRedacted = red.redacted;
+        firstMessage = await storage.addInquiryMessage({
+          inquiryId: inquiry.id,
+          senderId: req.currentUser.id,
+          body: red.text,
+          attachments: data.attachments
+        });
+      }
+      res.status(201).json({ inquiry, message: firstMessage, contactRedacted });
+    })
+  );
+  router.get(
+    "/inquiries",
+    requireAuth,
+    h(async (req, res) => {
+      const list = await storage.listInquiriesForUser(req.currentUser.id);
+      const rep = await loadReputation();
+      const enriched = await Promise.all(
+        list.map(async (inq) => {
+          const [buyer, seller, gig, msgs] = await Promise.all([
+            storage.getUser(inq.buyerId),
+            storage.getUser(inq.sellerId),
+            inq.gigId ? storage.getGig(inq.gigId) : Promise.resolve(void 0),
+            storage.listInquiryMessages(inq.id)
+          ]);
+          return {
+            ...inq,
+            buyer: buyer ? publicUser(buyer, void 0, rep) : void 0,
+            seller: seller ? publicUser(seller, void 0, rep) : void 0,
+            gig: gig ? { id: gig.id, title: gig.title, image: gig.image } : void 0,
+            lastMessage: msgs[msgs.length - 1] ?? null,
+            messageCount: msgs.length
+          };
+        })
+      );
+      res.json({ inquiries: enriched });
+    })
+  );
+  router.get(
+    "/inquiries/:id/messages",
+    requireAuth,
+    h(async (req, res) => {
+      const inq = await storage.getInquiry(String(req.params.id));
+      if (!inq) return res.status(404).json({ error: "Inquiry not found." });
+      if (inq.buyerId !== req.currentUser.id && inq.sellerId !== req.currentUser.id) {
+        return res.status(403).json({ error: "You do not have access to this conversation." });
+      }
+      const messages = await storage.listInquiryMessages(inq.id);
+      res.json({ inquiry: inq, messages });
+    })
+  );
+  router.post(
+    "/inquiries/:id/messages",
+    requireAuth,
+    h(async (req, res) => {
+      const inq = await storage.getInquiry(String(req.params.id));
+      if (!inq) return res.status(404).json({ error: "Inquiry not found." });
+      if (inq.buyerId !== req.currentUser.id && inq.sellerId !== req.currentUser.id) {
+        return res.status(403).json({ error: "You do not have access to this conversation." });
+      }
+      const schema = z2.object({
+        body: z2.string().min(1).max(2e3),
+        attachments: z2.array(attachmentSchema).max(3).default([])
+      });
+      const data = schema.parse(req.body);
+      const red = redactContactInfo(data.body.trim());
+      const message = await storage.addInquiryMessage({
+        inquiryId: inq.id,
+        senderId: req.currentUser.id,
+        body: red.text,
+        attachments: data.attachments
+      });
+      res.status(201).json({ message, contactRedacted: red.redacted });
+    })
+  );
+  router.get(
+    "/rates/pi-usd",
+    h(async (_req, res) => {
+      const quote = await getPiUsdRate({
+        fallbackRate: process.env.PI_USD_RATE,
+        disableLiveFetch: process.env.NODE_ENV === "test"
+      });
+      res.json(quote);
+    })
+  );
+  const handlePlatformRevenue = h(async (_req, res) => {
+    const entries = await storage.listLedgerEntries(200);
+    const collected = entries.filter((e) => e.status === "collected");
+    const pending = entries.filter((e) => e.status === "pending");
+    const sources = ["buyer_service_fee", "gig_boost", "pro_subscription", "bid_boost"];
+    const bySource = Object.fromEntries(
+      sources.map((src) => {
+        const rows = collected.filter((e) => e.revenueSource === src);
+        return [
+          src,
+          {
+            revenuePi: sumMicroPiToPi(rows.map((r) => r.feeMicroPi)),
+            gmvPi: sumMicroPiToPi(rows.map((r) => r.subtotalMicroPi)),
+            count: rows.length
+          }
+        ];
+      })
+    );
+    res.json({
+      totalPlatformRevenuePi: sumMicroPiToPi(collected.map((e) => e.feeMicroPi)),
+      pendingRevenuePi: sumMicroPiToPi(pending.map((e) => e.feeMicroPi)),
+      totalGmvPi: sumMicroPiToPi(collected.map((e) => e.subtotalMicroPi)),
+      transactionCount: collected.length,
+      feeBps: getConfiguredFeeBps(process.env.PLATFORM_FEE_BPS),
+      freelancerCommissionBps: 0,
+      bySource,
+      recentEntries: entries.slice(0, 50)
+    });
+  });
+  router.get("/platform/revenue", requireAuth, handlePlatformRevenue);
+  router.get("/admin/revenue", requireAuth, handlePlatformRevenue);
+  router.post(
+    "/orders/:id/deliverables",
+    requireAuth,
+    h(async (req, res) => {
+      const order = await loadOrderForParty(req, res, "seller");
+      if (!order) return;
+      const schema = z2.object({
+        filename: z2.string().min(1).max(180),
+        mimeType: z2.string().min(1).max(120).default("application/octet-stream"),
+        data: z2.string().min(1).max(5e5)
+      });
+      const input = schema.parse(req.body);
+      const { previewUrl, watermarkText } = generateWatermarkedPreview({
+        filename: input.filename,
+        mimeType: input.mimeType,
+        originalData: input.data,
+        orderId: order.id
+      });
+      const row = await storage.createDeliverable({
+        orderId: order.id,
+        sellerId: req.currentUser.id,
+        filename: input.filename,
+        mimeType: input.mimeType,
+        sizeBytes: Buffer.byteLength(input.data, "utf8"),
+        previewWatermarkedUrl: previewUrl,
+        originalFileData: input.data,
+        watermarkText,
+        unlockedAt: order.status === "completed" ? /* @__PURE__ */ new Date() : null
+      });
+      res.status(201).json({
+        deliverable: {
+          id: row.id,
+          orderId: row.orderId,
+          filename: row.filename,
+          mimeType: row.mimeType,
+          sizeBytes: row.sizeBytes,
+          previewWatermarkedUrl: row.previewWatermarkedUrl,
+          watermarkText: row.watermarkText,
+          locked: order.status !== "completed",
+          unlockedAt: row.unlockedAt,
+          createdAt: row.createdAt
+        }
+      });
+    })
+  );
+  router.get(
+    "/orders/:id/deliverables",
+    requireAuth,
+    h(async (req, res) => {
+      const order = await loadOrderForParty(req, res, "any");
+      if (!order) return;
+      const rows = await storage.listDeliverables(order.id);
+      const isUnlocked = order.status === "completed";
+      const isSeller = order.sellerId === req.currentUser.id;
+      res.json({
+        locked: !isUnlocked,
+        deliverables: rows.map((d) => ({
+          id: d.id,
+          orderId: d.orderId,
+          filename: d.filename,
+          mimeType: d.mimeType,
+          sizeBytes: d.sizeBytes,
+          previewWatermarkedUrl: d.previewWatermarkedUrl,
+          watermarkText: d.watermarkText,
+          locked: !isUnlocked,
+          canDownloadOriginal: isUnlocked || isSeller,
+          downloadUrl: isUnlocked || isSeller ? `/api/orders/${order.id}/deliverables/${d.id}/download` : null,
+          unlockedAt: d.unlockedAt,
+          createdAt: d.createdAt
+        }))
+      });
+    })
+  );
+  router.get(
+    "/orders/:id/deliverables/:deliverableId/download",
+    requireAuth,
+    h(async (req, res) => {
+      const order = await loadOrderForParty(req, res, "any");
+      if (!order) return;
+      const del = await storage.getDeliverable(String(req.params.deliverableId));
+      if (!del || del.orderId !== order.id) return res.status(404).json({ error: "Deliverable not found." });
+      const isSeller = order.sellerId === req.currentUser.id;
+      if (!isSeller && order.status !== "completed") {
+        return res.status(403).json({ error: "Deliverable is locked until order completion and escrow release." });
+      }
+      res.json({
+        id: del.id,
+        filename: del.filename,
+        mimeType: del.mimeType,
+        sizeBytes: del.sizeBytes,
+        originalFileData: del.originalFileData,
+        unlockedAt: del.unlockedAt
+      });
+    })
+  );
+  router.post(
+    "/boosts/gigs",
+    requireAuth,
+    h(async (req, res) => {
+      const schema = z2.object({
+        gigId: z2.string().min(1),
+        placement: z2.enum(["category_pin", "homepage_spotlight"]),
+        useProCredit: z2.boolean().optional().default(false),
+        durationDays: z2.number().int().min(1).max(30).optional(),
+        piPaymentId: z2.string().optional()
+      });
+      const data = schema.parse(req.body);
+      const gig = await storage.getGig(data.gigId);
+      if (!gig) return res.status(404).json({ error: "Gig not found." });
+      if (gig.sellerId !== req.currentUser.id) {
+        return res.status(403).json({ error: "You can only boost your own gigs." });
+      }
+      const days = data.durationDays ?? GIG_BOOST_DURATION_DAYS;
+      let pricePi = GIG_BOOST_PRICES_PI[data.placement];
+      let usedCredit = false;
+      if (data.useProCredit) {
+        const sub = await storage.getActiveProSubscription(req.currentUser.id);
+        if (!sub || sub.boostCreditsRemaining < 1) {
+          return res.status(400).json({ error: "No active Verified Pioneer Pro boost credits available." });
+        }
+        await storage.decrementProBoostCredit(sub.id);
+        pricePi = 0;
+        usedCredit = true;
+      }
+      const startsAt = /* @__PURE__ */ new Date();
+      const expiresAt = new Date(startsAt.getTime() + days * 24 * 60 * 60 * 1e3);
+      const rail = await assertPaidRailReady(process.env, {
+        piPaymentId: data.piPaymentId,
+        expectedAmountPi: pricePi,
+        usingCredit: usedCredit,
+        expectedPiUid: req.currentUser.piUid,
+        consumePayment: (pid) => storage.consumePiPayment({ piPaymentId: pid, userId: req.currentUser.id, purpose: "gig_boost", amountPi: pricePi })
+      });
+      if (!rail.ok) {
+        return res.status(rail.status ?? 503).json({ error: rail.error, code: rail.code });
+      }
+      const boost = await storage.createGigBoost({
+        gigId: gig.id,
+        sellerId: req.currentUser.id,
+        placement: data.placement,
+        pricePi,
+        startsAt,
+        expiresAt,
+        status: "active"
+      });
+      const micro = toMicroPi(pricePi);
+      await storage.createLedgerEntry({
+        orderId: null,
+        buyerId: req.currentUser.id,
+        freelancerId: req.currentUser.id,
+        revenueSource: "gig_boost",
+        subtotalMicroPi: micro,
+        feeBps: 1e4,
+        feeMicroPi: micro,
+        totalMicroPi: micro,
+        subtotalPi: pricePi,
+        feePi: pricePi,
+        totalPi: pricePi,
+        status: "collected",
+        metadata: { gigId: gig.id, boostId: boost.id, placement: data.placement, usedCredit }
+      });
+      res.status(201).json({ boost, usedCredit });
+    })
+  );
+  router.get(
+    "/boosts/gigs/me",
+    requireAuth,
+    h(async (req, res) => {
+      const boosts = await storage.listSellerGigBoosts(req.currentUser.id);
+      res.json({ boosts });
+    })
+  );
+  router.post(
+    "/boosts/gigs/:boostId/impression",
+    h(async (req, res) => {
+      const updated = await storage.incrementBoostMetric(String(req.params.boostId), "impressions");
+      if (!updated) return res.status(404).json({ error: "Boost not found." });
+      res.json({ boost: updated });
+    })
+  );
+  router.post(
+    "/boosts/gigs/:boostId/click",
+    h(async (req, res) => {
+      const updated = await storage.incrementBoostMetric(String(req.params.boostId), "clicks");
+      if (!updated) return res.status(404).json({ error: "Boost not found." });
+      res.json({ boost: updated });
+    })
+  );
+  router.get(
+    "/subscriptions/pro/me",
+    requireAuth,
+    h(async (req, res) => {
+      const subscription = await storage.getActiveProSubscription(req.currentUser.id);
+      res.json({
+        active: Boolean(subscription),
+        subscription,
+        planPricePi: PRO_SUBSCRIPTION_PRICE_PI,
+        includedBoostCredits: PRO_SUBSCRIPTION_INCLUDED_BOOST_CREDITS
+      });
+    })
+  );
+  router.post(
+    "/subscriptions/pro",
+    requireAuth,
+    h(async (req, res) => {
+      const rail = await assertPaidRailReady(process.env, {
+        piPaymentId: typeof req.body?.piPaymentId === "string" ? req.body.piPaymentId : void 0,
+        expectedAmountPi: PRO_SUBSCRIPTION_PRICE_PI,
+        expectedPiUid: req.currentUser.piUid,
+        consumePayment: (pid) => storage.consumePiPayment({ piPaymentId: pid, userId: req.currentUser.id, purpose: "pro_subscription", amountPi: PRO_SUBSCRIPTION_PRICE_PI })
+      });
+      if (!rail.ok) {
+        return res.status(rail.status ?? 503).json({ error: rail.error, code: rail.code });
+      }
+      const startsAt = /* @__PURE__ */ new Date();
+      const expiresAt = new Date(startsAt.getTime() + PRO_SUBSCRIPTION_DURATION_DAYS * 24 * 60 * 60 * 1e3);
+      const subscription = await storage.createProSubscription({
+        userId: req.currentUser.id,
+        plan: "verified_pioneer_pro",
+        pricePi: PRO_SUBSCRIPTION_PRICE_PI,
+        boostCreditsRemaining: PRO_SUBSCRIPTION_INCLUDED_BOOST_CREDITS,
+        startsAt,
+        expiresAt,
+        status: "active"
+      });
+      const micro = toMicroPi(PRO_SUBSCRIPTION_PRICE_PI);
+      await storage.createLedgerEntry({
+        orderId: null,
+        buyerId: req.currentUser.id,
+        freelancerId: req.currentUser.id,
+        revenueSource: "pro_subscription",
+        subtotalMicroPi: micro,
+        feeBps: 1e4,
+        feeMicroPi: micro,
+        totalMicroPi: micro,
+        subtotalPi: PRO_SUBSCRIPTION_PRICE_PI,
+        feePi: PRO_SUBSCRIPTION_PRICE_PI,
+        totalPi: PRO_SUBSCRIPTION_PRICE_PI,
+        status: "collected",
+        metadata: { subscriptionId: subscription.id, plan: "verified_pioneer_pro" }
+      });
+      res.status(201).json({ subscription });
+    })
+  );
+  router.get(
+    "/briefs",
+    h(async (_req, res) => {
+      const briefs = await storage.listJobBriefs();
+      const rep = await loadReputation();
+      const enriched = await Promise.all(
+        briefs.map(async (b) => {
+          const [buyer, proposals] = await Promise.all([
+            storage.getUser(b.buyerId),
+            storage.listBriefProposals(b.id)
+          ]);
+          return {
+            ...b,
+            buyer: buyer ? publicUser(buyer, void 0, rep) : void 0,
+            proposalCount: proposals.length
+          };
+        })
+      );
+      res.json({ briefs: enriched });
+    })
+  );
+  router.post(
+    "/briefs",
+    requireAuth,
+    h(async (req, res) => {
+      const schema = z2.object({
+        title: z2.string().min(5).max(160),
+        description: z2.string().min(10).max(2e3),
+        category: z2.string().min(2).max(40).default("development"),
+        budgetPi: z2.number().positive(),
+        budgetUsd: z2.number().positive().optional()
+      });
+      const data = schema.parse(req.body);
+      const brief = await storage.createJobBrief({
+        buyerId: req.currentUser.id,
+        title: data.title.trim(),
+        description: data.description.trim(),
+        category: data.category,
+        budgetPi: data.budgetPi,
+        budgetUsd: data.budgetUsd ?? null
+      });
+      res.status(201).json({ brief });
+    })
+  );
+  router.get(
+    "/briefs/:id",
+    h(async (req, res) => {
+      const brief = await storage.getJobBrief(String(req.params.id));
+      if (!brief) return res.status(404).json({ error: "Job brief not found." });
+      const rep = await loadReputation();
+      const [buyer, proposals] = await Promise.all([
+        storage.getUser(brief.buyerId),
+        storage.listBriefProposals(brief.id)
+      ]);
+      const enrichedProposals = await Promise.all(
+        proposals.map(async (p) => {
+          const rep2 = await loadReputation();
+          const fl = await storage.getUser(p.freelancerId);
+          return { ...p, freelancer: fl ? publicUser(fl, void 0, rep2) : void 0 };
+        })
+      );
+      res.json({ brief: { ...brief, buyer: buyer ? publicUser(buyer, void 0, rep) : void 0 }, proposals: enrichedProposals });
+    })
+  );
+  router.post(
+    "/briefs/:id/proposals",
+    requireAuth,
+    h(async (req, res) => {
+      const brief = await storage.getJobBrief(String(req.params.id));
+      if (!brief) return res.status(404).json({ error: "Job brief not found." });
+      if (brief.buyerId === req.currentUser.id) {
+        return res.status(400).json({ error: "You cannot submit a proposal on your own job brief." });
+      }
+      const schema = z2.object({
+        coverLetter: z2.string().min(10).max(2e3),
+        bidPi: z2.number().positive(),
+        deliveryDays: z2.number().int().positive().default(5)
+      });
+      const data = schema.parse(req.body);
+      const proposal = await storage.createBriefProposal({
+        briefId: brief.id,
+        freelancerId: req.currentUser.id,
+        coverLetter: data.coverLetter.trim(),
+        bidPi: data.bidPi,
+        deliveryDays: data.deliveryDays
+      });
+      res.status(201).json({ proposal });
+    })
+  );
+  router.post(
+    "/briefs/:id/proposals/:proposalId/boost",
+    requireAuth,
+    h(async (req, res) => {
+      const proposal = await storage.getBriefProposal(String(req.params.proposalId));
+      if (!proposal || proposal.briefId !== String(req.params.id)) {
+        return res.status(404).json({ error: "Proposal not found." });
+      }
+      if (proposal.freelancerId !== req.currentUser.id) {
+        return res.status(403).json({ error: "You can only boost your own proposal." });
+      }
+      const useProCredit = Boolean(req.body?.useProCredit);
+      let pricePi = BID_BOOST_PRICE_PI;
+      let usedCredit = false;
+      if (useProCredit) {
+        const sub = await storage.getActiveProSubscription(req.currentUser.id);
+        if (!sub || sub.boostCreditsRemaining < 1) {
+          return res.status(400).json({ error: "No active Pro boost credits available." });
+        }
+        await storage.decrementProBoostCredit(sub.id);
+        pricePi = 0;
+        usedCredit = true;
+      } else {
+        const rail = await assertPaidRailReady(process.env, {
+          piPaymentId: typeof req.body?.piPaymentId === "string" ? req.body.piPaymentId : void 0,
+          expectedAmountPi: pricePi,
+          usingCredit: false,
+          expectedPiUid: req.currentUser.piUid,
+          consumePayment: (pid) => storage.consumePiPayment({ piPaymentId: pid, userId: req.currentUser.id, purpose: "bid_boost", amountPi: pricePi })
+        });
+        if (!rail.ok) {
+          return res.status(rail.status || 503).json({ error: rail.error, code: rail.code });
+        }
+      }
+      const updated = await storage.markProposalFeatured(proposal.id);
+      const micro = toMicroPi(pricePi);
+      await storage.createLedgerEntry({
+        orderId: null,
+        buyerId: req.currentUser.id,
+        freelancerId: req.currentUser.id,
+        revenueSource: "bid_boost",
+        subtotalMicroPi: micro,
+        feeBps: 1e4,
+        feeMicroPi: micro,
+        totalMicroPi: micro,
+        subtotalPi: pricePi,
+        feePi: pricePi,
+        totalPi: pricePi,
+        status: "collected",
+        metadata: { briefId: proposal.briefId, proposalId: proposal.id, usedCredit }
+      });
+      res.json({ proposal: updated, pricePi, usedCredit });
+    })
+  );
+  router.post(
+    "/retainers",
+    requireAuth,
+    h(async (req, res) => {
+      const schema = z2.object({
+        gigId: z2.string().min(1),
+        monthlySubtotalPi: z2.number().positive().optional(),
+        billingCycleDays: z2.number().int().min(7).max(90).default(30),
+        title: z2.string().min(3).max(160).optional()
+      });
+      const data = schema.parse(req.body);
+      const gig = await storage.getGig(data.gigId);
+      if (!gig) return res.status(404).json({ error: "Gig not found." });
+      if (gig.sellerId === req.currentUser.id) {
+        return res.status(400).json({ error: "You cannot start a retainer on your own gig." });
+      }
+      const basicPkg = getPackageForTier(gig.packages, "basic");
+      const subtotalPi = data.monthlySubtotalPi ?? basicPkg.price;
+      const fee = calculateBuyerFee(
+        subtotalPi,
+        getConfiguredFeeBps(process.env.PLATFORM_FEE_BPS),
+        getConfiguredFeeMinPi(process.env.PLATFORM_FEE_MIN_PI)
+      );
+      const nextBillingAt = new Date(Date.now() + data.billingCycleDays * 864e5);
+      const retainer = await storage.createRetainer({
+        gigId: gig.id,
+        buyerId: req.currentUser.id,
+        sellerId: gig.sellerId,
+        title: data.title?.trim() || `Monthly Retainer: ${gig.title}`,
+        monthlySubtotalPi: fee.subtotalPi,
+        feeBps: fee.feeBps,
+        platformFeePi: fee.feePi,
+        totalMonthlyPi: fee.totalPi,
+        billingCycleDays: data.billingCycleDays,
+        cyclesCompleted: 1,
+        status: "active",
+        nextBillingAt
+      });
+      await storage.createLedgerEntry({
+        orderId: null,
+        buyerId: req.currentUser.id,
+        freelancerId: gig.sellerId,
+        revenueSource: "buyer_service_fee",
+        subtotalMicroPi: fee.subtotalMicroPi,
+        feeBps: fee.feeBps,
+        feeMicroPi: fee.feeMicroPi,
+        totalMicroPi: fee.totalMicroPi,
+        subtotalPi: fee.subtotalPi,
+        feePi: fee.feePi,
+        totalPi: fee.totalPi,
+        status: "collected",
+        metadata: { retainerId: retainer.id, cycle: 1, feeFloorApplied: fee.feeFloorApplied }
+      });
+      res.status(201).json({ retainer, feeBreakdown: fee });
+    })
+  );
+  router.get(
+    "/retainers/me",
+    requireAuth,
+    h(async (req, res) => {
+      const list = await storage.listRetainersForUser(req.currentUser.id);
+      res.json({ retainers: list });
+    })
+  );
+  router.post(
+    "/retainers/:id/renew",
+    requireAuth,
+    h(async (req, res) => {
+      const ret = await storage.getRetainer(String(req.params.id));
+      if (!ret) return res.status(404).json({ error: "Retainer not found." });
+      if (ret.buyerId !== req.currentUser.id) return res.status(403).json({ error: "Only the buyer can renew a retainer cycle." });
+      if (ret.status !== "active") return res.status(400).json({ error: "Retainer must be active to renew." });
+      const fee = calculateBuyerFee(
+        ret.monthlySubtotalPi,
+        ret.feeBps,
+        getConfiguredFeeMinPi(process.env.PLATFORM_FEE_MIN_PI)
+      );
+      const nextCycle = ret.cyclesCompleted + 1;
+      const updated = await storage.updateRetainer(ret.id, {
+        cyclesCompleted: nextCycle,
+        nextBillingAt: new Date(Date.now() + ret.billingCycleDays * 864e5)
+      });
+      await storage.createLedgerEntry({
+        orderId: null,
+        buyerId: ret.buyerId,
+        freelancerId: ret.sellerId,
+        revenueSource: "buyer_service_fee",
+        subtotalMicroPi: fee.subtotalMicroPi,
+        feeBps: fee.feeBps,
+        feeMicroPi: fee.feeMicroPi,
+        totalMicroPi: fee.totalMicroPi,
+        subtotalPi: fee.subtotalPi,
+        feePi: fee.feePi,
+        totalPi: fee.totalPi,
+        status: "collected",
+        metadata: { retainerId: ret.id, cycle: nextCycle, freelancerPayoutPi: fee.freelancerPayoutPi }
+      });
+      res.json({ retainer: updated, cycleCharged: nextCycle, feeBreakdown: fee });
+    })
+  );
+  for (const action of ["pause", "resume", "cancel"]) {
+    router.post(
+      `/retainers/:id/${action}`,
+      requireAuth,
+      h(async (req, res) => {
+        const ret = await storage.getRetainer(String(req.params.id));
+        if (!ret) return res.status(404).json({ error: "Retainer not found." });
+        if (ret.buyerId !== req.currentUser.id && ret.sellerId !== req.currentUser.id) {
+          return res.status(403).json({ error: "Forbidden." });
+        }
+        const nextStatus = action === "pause" ? "paused" : action === "resume" ? "active" : "cancelled";
+        const updated = await storage.updateRetainer(ret.id, { status: nextStatus });
+        res.json({ retainer: updated });
+      })
+    );
+  }
+  router.get(
+    "/orders/:id/dispute-timeline",
+    requireAuth,
+    h(async (req, res) => {
+      const order = await loadOrderForParty(req, res, "any");
+      if (!order) return;
+      const events = await storage.listDisputeEvents(order.id);
+      res.json({ orderId: order.id, status: order.status, events });
+    })
+  );
+  router.post(
+    "/orders/:id/dispute-evidence",
+    requireAuth,
+    h(async (req, res) => {
+      const order = await loadOrderForParty(req, res, "any");
+      if (!order) return;
+      if (!["disputed", "revision_requested", "delivered"].includes(order.status)) {
+        return res.status(400).json({ error: "Evidence can be submitted during delivery review, revision, or dispute." });
+      }
+      const schema = z2.object({
+        summary: z2.string().min(4).max(1500),
+        evidenceUrl: z2.string().max(1e3).optional(),
+        evidenceHash: z2.string().max(128).optional()
+      });
+      const data = schema.parse(req.body);
+      const isBuyer = order.buyerId === req.currentUser.id;
+      const event = await storage.createDisputeEvent({
+        orderId: order.id,
+        actorId: req.currentUser.id,
+        actorRole: isBuyer ? "buyer" : "seller",
+        eventType: isBuyer ? "evidence_submitted" : "seller_response",
+        summary: data.summary.trim(),
+        evidenceUrl: data.evidenceUrl?.trim() || null,
+        evidenceHash: data.evidenceHash?.trim() || null
+      });
+      res.status(201).json({ event });
+    })
+  );
+  router.get(
+    "/orders/:id/messages",
+    requireAuth,
+    h(async (req, res) => {
+      const order = await loadOrderForParty(req, res, "any");
+      if (!order) return;
+      const messages = await storage.listOrderMessages(order.id);
+      res.json({ orderId: order.id, redactionActive: order.status !== "completed", messages });
+    })
+  );
+  router.post(
+    "/orders/:id/messages",
+    requireAuth,
+    h(async (req, res) => {
+      const order = await loadOrderForParty(req, res, "any");
+      if (!order) return;
+      const bodyText = z2.string().min(1).max(2e3).parse(req.body?.body ?? "").trim();
+      const shouldRedact = order.status !== "completed";
+      const red = shouldRedact ? redactContactInfo(bodyText) : { text: bodyText, redacted: false, redactionCount: 0, matchedTypes: [] };
+      const message = await storage.createOrderMessage({
+        orderId: order.id,
+        senderId: req.currentUser.id,
+        body: red.text,
+        contactRedacted: red.redacted
+      });
+      res.status(201).json({ message, contactRedacted: red.redacted, matchedTypes: red.matchedTypes });
+    })
+  );
+  router.post(
+    "/payments/pipeg/quote",
+    requireAuth,
+    h(async (req, res) => {
+      const schema = z2.object({
+        orderId: z2.string().optional(),
+        subtotalUsd: z2.number().positive()
+      });
+      const data = schema.parse(req.body);
+      const rateQuote = await getPiUsdRate({
+        fallbackRate: process.env.PI_USD_RATE,
+        disableLiveFetch: process.env.NODE_ENV === "test"
+      });
+      const subtotalPi = usdToLockedPi(data.subtotalUsd, rateQuote.piUsdRate);
+      const fee = calculateBuyerFee(
+        subtotalPi,
+        getConfiguredFeeBps(process.env.PLATFORM_FEE_BPS),
+        getConfiguredFeeMinPi(process.env.PLATFORM_FEE_MIN_PI)
+      );
+      const quote = await createPiPegQuote(
+        {
+          orderId: data.orderId ?? null,
+          subtotalUsd: data.subtotalUsd,
+          lockedPiUsdRate: rateQuote.piUsdRate,
+          subtotalPi: fee.subtotalPi,
+          feePi: fee.feePi,
+          totalPi: fee.totalPi
+        },
+        { apiUrl: process.env.PIPEG_API_URL, apiKey: process.env.PIPEG_API_KEY }
+      );
+      res.status(201).json({ quote, feeBreakdown: fee });
+    })
+  );
+  router.post(
+    "/payments/pipeg/verify",
+    requireAuth,
+    h(async (req, res) => {
+      const schema = z2.object({
+        quoteId: z2.string().min(4),
+        totalPi: z2.number().positive(),
+        txid: z2.string().optional()
+      });
+      const data = schema.parse(req.body);
+      const verification = await verifyPiPegSettlement(data, {
+        apiUrl: process.env.PIPEG_API_URL,
+        apiKey: process.env.PIPEG_API_KEY,
+        allowSimulated: process.env.ALLOW_SIMULATED_PAYMENTS === "true"
+      });
+      if (verification.unconfigured) {
+        return res.status(503).json({
+          error: "Live PiPeg settlement rail is not configured.",
+          code: "PAYMENT_RAIL_UNCONFIGURED",
+          verification
+        });
+      }
+      res.json({ verification });
+    })
+  );
+  router.get("/billing/status", (_req, res) => {
+    res.json({
+      paidUpgradesAvailable: isPaidRailConfigured(process.env),
+      mode: process.env.PI_API_KEY?.trim() ? "live" : process.env.ALLOW_SIMULATED_PAYMENTS === "true" ? "simulated" : "unconfigured"
+    });
+  });
+  router.get(
+    "/support/items",
+    h(async (req, res) => {
+      const items = await storage.listSupportItems({ viewerId: req.currentUser?.id ?? null });
+      res.json({ items });
+    })
+  );
+  router.get(
+    "/support/items/:id",
+    h(async (req, res) => {
+      const item = await storage.getSupportItem(String(req.params.id));
+      if (!item) return res.status(404).json({ error: "Support item not found." });
+      if (item.visibility === "private") {
+        const adminCheck = checkSupportAdminToken(
+          process.env.SUPPORT_ADMIN_TOKEN,
+          req.header("x-support-admin-token"),
+          req.header("authorization")
+        );
+        if (adminCheck !== "valid") {
+          if (!req.currentUser) {
+            return res.status(401).json({ error: "Sign in with Pi to view your private support ticket." });
+          }
+          if (item.authorId !== req.currentUser.id) {
+            return res.status(403).json({ error: "You do not have permission to view this private ticket." });
+          }
+        }
+      }
+      res.json({ item });
+    })
+  );
+  router.post(
+    "/support/items",
+    h(async (req, res) => {
+      const schema = z2.object({
+        kind: z2.enum(["bug", "feature", "ticket"]),
+        visibility: z2.enum(["public", "private"]).optional(),
+        title: z2.string().min(4).max(160),
+        description: z2.string().min(8).max(3e3),
+        category: z2.string().max(60).optional().default("general"),
+        contactEmail: z2.string().email().max(160).optional().or(z2.literal(""))
+      });
+      const data = schema.parse(req.body);
+      const visibility = data.kind === "ticket" ? "private" : data.visibility ?? "public";
+      if (visibility === "private" && !req.currentUser) {
+        return res.status(401).json({ error: "Sign in with Pi to submit a private support ticket." });
+      }
+      const item = await storage.createSupportItem({
+        kind: data.kind,
+        visibility,
+        title: data.title.trim(),
+        description: data.description.trim(),
+        category: data.category.trim() || "general",
+        status: "open",
+        authorId: req.currentUser?.id ?? null,
+        authorUsername: req.currentUser ? "@" + req.currentUser.username : "Anonymous Pioneer",
+        contactEmail: data.contactEmail?.trim() || null,
+        upvoteCount: 0
+      });
+      res.status(201).json({ item });
+    })
+  );
+  router.post(
+    "/support/items/:id/upvote",
+    h(async (req, res) => {
+      const item = await storage.getSupportItem(String(req.params.id));
+      if (!item) return res.status(404).json({ error: "Support item not found." });
+      if (item.visibility === "private" && (!req.currentUser || item.authorId !== req.currentUser.id)) {
+        return res.status(403).json({ error: "Cannot upvote another user\u2019s private ticket." });
+      }
+      const voterKey = req.currentUser ? "u:" + req.currentUser.id : "anon:" + (req.header("x-voter-id") || req.ip || "guest");
+      const result = await storage.upvoteSupportItem(item.id, voterKey);
+      res.json(result);
+    })
+  );
+  router.get(
+    "/support/admin/items",
+    h(async (req, res) => {
+      const adminCheck = checkSupportAdminToken(
+        process.env.SUPPORT_ADMIN_TOKEN,
+        req.header("x-support-admin-token"),
+        req.header("authorization")
+      );
+      if (adminCheck === "unconfigured") {
+        return res.status(503).json({ error: "Support admin triage is not configured." });
+      }
+      if (adminCheck === "invalid") {
+        return res.status(403).json({ error: "Invalid support admin token." });
+      }
+      const items = await storage.listSupportItems({ includeAllPrivate: true });
+      res.json({ items });
+    })
+  );
+  router.patch(
+    "/support/admin/items/:id",
+    h(async (req, res) => {
+      const adminCheck = checkSupportAdminToken(
+        process.env.SUPPORT_ADMIN_TOKEN,
+        req.header("x-support-admin-token"),
+        req.header("authorization")
+      );
+      if (adminCheck === "unconfigured") {
+        return res.status(503).json({ error: "Support admin triage is not configured." });
+      }
+      if (adminCheck === "invalid") {
+        return res.status(403).json({ error: "Invalid support admin token." });
+      }
+      const schema = z2.object({
+        status: z2.enum(["open", "triaged", "in_progress", "resolved", "closed"]).optional(),
+        adminNote: z2.string().max(1500).nullable().optional()
+      });
+      const data = schema.parse(req.body);
+      const updated = await storage.updateSupportItemAdmin(String(req.params.id), data);
+      if (!updated) return res.status(404).json({ error: "Support item not found." });
+      res.json({ item: updated });
     })
   );
   router.use((req, res) => {
@@ -1282,8 +3823,34 @@ function serveStatic(app) {
     throw new Error("Client build not found. Run `npm run build` before starting in production.");
   }
   app.use(express.static(dist));
-  app.use((_req, res) => {
-    res.sendFile(path.resolve(dist, "index.html"));
+  app.use(async (req, res) => {
+    const indexPath = path.resolve(dist, "index.html");
+    const gigMatch = req.path.match(/^\/gig\/([^/]+)$/);
+    if (gigMatch) {
+      try {
+        const gig = await storage.getGig(gigMatch[1]);
+        if (gig) {
+          const html = await fs.promises.readFile(indexPath, "utf-8");
+          const basic = getPackageForTier(gig.packages, "basic");
+          const origin = `${req.protocol}://${req.get("host") || "bazaarwork-app.pages.dev"}`;
+          const injected = injectGigMetaTags(
+            html,
+            {
+              id: gig.id,
+              title: gig.title,
+              description: gig.description,
+              image: gig.image,
+              pricePi: basic.price,
+              sellerName: gig.seller.displayName
+            },
+            origin
+          );
+          return res.status(200).set({ "Content-Type": "text/html; charset=utf-8" }).end(injected);
+        }
+      } catch {
+      }
+    }
+    res.sendFile(indexPath);
   });
 }
 
@@ -1297,23 +3864,19 @@ function buildApp() {
   app.set("trust proxy", 1);
   app.use(express2.json({ limit: "1mb" }));
   app.use((_req, res, next) => {
+    res.removeHeader("X-Frame-Options");
     res.setHeader("X-Content-Type-Options", "nosniff");
     res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
-    const isDev = process.env.NODE_ENV !== "production";
-    const connectSrc = ["'self'", "https://api.minepi.com", "https://sdk.minepi.com"];
-    if (isDev) connectSrc.push("ws:", "wss:");
-    const scriptSrc = isDev ? "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://sdk.minepi.com" : "script-src 'self' 'unsafe-inline' https://sdk.minepi.com";
     res.setHeader(
       "Content-Security-Policy",
       [
         "default-src 'self'",
-        scriptSrc,
+        "script-src 'self' https://sdk.minepi.com",
         "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
         "font-src 'self' https://fonts.gstatic.com data:",
         "img-src 'self' data: https:",
-        `connect-src ${connectSrc.join(" ")}`,
-        "frame-src 'self' https://sdk.minepi.com",
-        "frame-ancestors 'self' https://*.pi https://*.minepi.com https://*.replit.dev https://*.replit.app https://*.repl.co"
+        "connect-src 'self' https://socialchain.app",
+        "frame-ancestors 'self' https://*.pinet.com https://*.minepi.com"
       ].join("; ")
     );
     next();
@@ -1326,12 +3889,12 @@ function buildApp() {
       res.setHeader("Vary", "Origin");
     }
     res.setHeader("Access-Control-Allow-Methods", "GET,POST,PATCH,DELETE,OPTIONS");
-    res.setHeader("Access-Control-Allow-Headers", "Content-Type");
+    res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");
     if (req.method === "OPTIONS") return res.sendStatus(204);
     next();
   });
   app.use(sessionMiddleware());
-  app.use("/api/health", (_req, res) => res.json({ ok: true, piMode: PI_MODE }));
+  app.use("/api/health", (_req, res) => res.json({ ok: true, piMode: PI_MODE, paidUpgradesAvailable: isPaidRailConfigured(process.env) }));
   app.use("/api", createApiRouter());
   app.use("/api", (err, _req, res, _next) => {
     if (err instanceof ZodError) {
@@ -1345,7 +3908,7 @@ function buildApp() {
 }
 async function main() {
   await initDb();
-  if (!isProd && dbKind !== "pg") {
+  if (process.env.AUTO_SEED !== "false") {
     try {
       const [row] = await db.select({ count: sql4`count(*)::int` }).from(gigs);
       if (!row || !row.count) {

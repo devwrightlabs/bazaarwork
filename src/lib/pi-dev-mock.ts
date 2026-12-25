@@ -74,7 +74,7 @@ function renderPopup({
     'width:100%;max-width:480px;background:#1b1030;color:#fff;border-radius:20px 20px 0 0;padding:22px 20px 28px;box-shadow:0 -8px 40px rgba(0,0,0,.5)'
   sheet.innerHTML =
     '<div style="display:flex;align-items:center;gap:10px;margin-bottom:12px">' +
-    '<div style="width:34px;height:34px;border-radius:9px;background:#7d2ae8;display:grid;place-items:center;font-weight:800;font-size:1.1rem">π</div>' +
+    '<div style="width:34px;height:34px;border-radius:9px;background:#7d2ae8;display:grid;place-items:center;font-weight:800;font-size:0.95rem">Pi</div>' +
     '<strong style="font-size:1.05rem">Pi Network</strong>' +
     '</div>' +
     '<h3 style="margin:0 0 6px;font-size:1.1rem">' + title + '</h3>' +
@@ -138,7 +138,7 @@ if (IS_DEV && !window.__PI_MOCK_INSTALLED__) {
     createPayment(data, callbacks) {
       renderPopup({
         title: 'Confirm Pi Payment',
-        body: `Pay <strong>${data.amount} π</strong> — ${data.memo ?? 'Purchase'}?`,
+        body: `Pay <strong>${data.amount} Pi</strong> — ${data.memo ?? 'Purchase'}?`,
         onAllow: () => {
           const paymentId = `mock_pay_${Date.now()}`
           try {

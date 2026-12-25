@@ -2,12 +2,13 @@ import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { Search, Menu, X, LogOut, LayoutDashboard, ChevronDown, Briefcase, User, Bookmark } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
+import BrandMark from './BrandMark'
 
 /** Masks a Pi UID like a credit card: first 4 + ••••• + last 4. */
 function maskPiUid(piUid: string): string {
   const clean = piUid.startsWith('mock_') ? piUid.slice(5) : piUid
-  if (clean.length <= 8) return `π${clean}`
-  return `π${clean.slice(0, 4)}•••••${clean.slice(-4)}`
+  if (clean.length <= 8) return clean
+  return `${clean.slice(0, 4)}•••••${clean.slice(-4)}`
 }
 
 export default function Navbar() {
@@ -44,7 +45,16 @@ export default function Navbar() {
     return () => document.removeEventListener('mousedown', handle)
   }, [])
 
-  const categories = ['Development', 'Design', 'Writing', 'Marketing', 'Video & Audio', 'Translation', 'Business', 'Consulting']
+  const categories = [
+    { label: 'Development', slug: 'development' },
+    { label: 'Design', slug: 'design' },
+    { label: 'Writing', slug: 'writing' },
+    { label: 'Marketing', slug: 'marketing' },
+    { label: 'Video & Audio', slug: 'video' },
+    { label: 'Music', slug: 'music' },
+    { label: 'Translation', slug: 'translation' },
+    { label: 'Business', slug: 'business' },
+  ]
 
   return (
     <nav style={{
@@ -58,20 +68,7 @@ export default function Navbar() {
       <div className="container navbar-inner">
         {/* Logo */}
         <Link to="/" style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
-          <div style={{
-            width: 34,
-            height: 34,
-            background: 'linear-gradient(135deg, #6C3CE1, #8B5CF6)',
-            borderRadius: 10,
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            fontSize: 18,
-            fontFamily: 'Georgia, serif',
-            fontStyle: 'italic',
-            color: 'white',
-            fontWeight: 'bold',
-          }}>π</div>
+          <BrandMark size={34} />
           <span style={{ fontFamily: 'Space Grotesk', fontWeight: 700, fontSize: 18, color: 'var(--text-primary)' }}>
             Bazaar<span style={{ color: 'var(--primary-light)' }}>Work</span>
           </span>
@@ -199,7 +196,7 @@ export default function Navbar() {
                         fontFamily: 'Georgia, serif',
                         fontStyle: 'italic',
                         color: 'white',
-                      }}>π</div>
+                      }}><User size={15} /></div>
                     </div>
                   </div>
 
@@ -258,7 +255,7 @@ export default function Navbar() {
             </div>
           ) : (
             <Link to="/login" className="btn btn-primary" style={{ fontSize: 14 }}>
-              <span className="pi-symbol">π</span> Sign In
+              Sign In
             </Link>
           )}
         </div>
@@ -339,7 +336,7 @@ export default function Navbar() {
             </>
           ) : (
             <Link to="/login" className="btn btn-primary" style={{ justifyContent: 'center', fontSize: 14 }} onClick={() => setMenuOpen(false)}>
-              <span className="pi-symbol">π</span> Sign In with Pi
+              Sign In with Pi
             </Link>
           )}
         </div>
@@ -353,8 +350,8 @@ export default function Navbar() {
         <div className="container nav-categories">
           {categories.map((cat) => (
             <Link
-              key={cat}
-              to={`/browse/${cat.toLowerCase().replace(/\s+/g, '-')}`}
+              key={cat.slug}
+              to={`/browse/${cat.slug}`}
               style={{
                 padding: '5px 14px',
                 fontSize: 13,
@@ -372,7 +369,7 @@ export default function Navbar() {
                 e.currentTarget.style.background = 'none'
               }}
             >
-              {cat}
+              {cat.label}
             </Link>
           ))}
         </div>

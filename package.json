@@ -12,7 +12,8 @@
     "db:setup": "tsx --eval \"import { initDb, ensureSchema } from './server/db'; await initDb(); await ensureSchema(); process.exit(0);\"",
     "seed:local": "tsx server/seed.ts",
     "test:e2e": "NODE_ENV=test tsx --conditions=node test/e2e.ts",
-    "check": "tsc -b"
+    "check": "tsc -b",
+    "test:unit": "NODE_ENV=test tsx --conditions=node test/monetization.unit.ts"
   },
   "dependencies": {
     "clsx": "^2.1.1",

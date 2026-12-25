@@ -8,11 +8,26 @@ import {
   escrow,
   reviews,
   freelancerApplications,
+  orderMilestones,
+  inquiries,
+  inquiryMessages,
+  platformFeeLedger,
+  orderDeliverables,
+  gigBoosts,
+  proSubscriptions,
+  jobBriefs,
+  briefProposals,
+  retainers,
+  disputeEvents,
+  orderMessages,
   type User,
   type Gig,
   type Order,
   type GigPackages,
   type gigSortEnum,
+  supportItems,
+  supportUpvotes,
+  consumedPiPayments,
 } from '../shared/schema'
 
 const AVATAR_BASE = 'https://api.dicebear.com/7.x/bottts-neutral/svg?seed='
@@ -104,6 +119,7 @@ export const storage = {
     category: string
     image: string
     tags: string[]
+    pricingMode?: string
     packages: GigPackages
     deliveryDays: number
   }): Promise<Gig> {
@@ -210,6 +226,15 @@ export const storage = {
     })
   },
 
+  /** Raw rows used to compute honest on-platform reputation stats. */
+  async reputationRows() {
+    const [reviewRows, completed] = await Promise.all([
+      db.select({ gigId: reviews.gigId, targetId: reviews.targetId, role: reviews.role, rating: reviews.rating }).from(reviews),
+      db.select({ sellerId: orders.sellerId }).from(orders).where(eq(orders.status, 'completed')),
+    ])
+    return { reviewRows, completed }
+  },
+
   async listReviewsForUser(targetId: string) {
     return db
       .select({
@@ -269,6 +294,295 @@ export const storage = {
       .where(eq(gigs.id, gigId))
   },
 
+
+  // ---------- Order Milestones ----------
+  async createMilestones(rows: (typeof orderMilestones.$inferInsert)[]) {
+    if (!rows.length) return []
+    return db.insert(orderMilestones).values(rows).returning()
+  },
+
+  async listMilestones(orderId: string) {
+    return db
+      .select()
+      .from(orderMilestones)
+      .where(eq(orderMilestones.orderId, orderId))
+      .orderBy(asc(orderMilestones.position))
+  },
+
+  async getMilestone(id: string) {
+    return db.query.orderMilestones.findFirst({ where: eq(orderMilestones.id, id) })
+  },
+
+  async updateMilestone(id: string, patch: Partial<typeof orderMilestones.$inferInsert>) {
+    const [row] = await db.update(orderMilestones).set(patch).where(eq(orderMilestones.id, id)).returning()
+    return row
+  },
+
+  async fundAllPendingMilestones(orderId: string) {
+    return db
+      .update(orderMilestones)
+      .set({ status: 'funded' })
+      .where(and(eq(orderMilestones.orderId, orderId), eq(orderMilestones.status, 'pending')))
+      .returning()
+  },
+
+  // ---------- Pre-booking Inquiries ----------
+  async findOrCreateInquiry(args: { gigId: string | null; buyerId: string; sellerId: string }) {
+    const conds = [eq(inquiries.buyerId, args.buyerId), eq(inquiries.sellerId, args.sellerId)]
+    if (args.gigId) conds.push(eq(inquiries.gigId, args.gigId))
+    const existing = await db
+      .select()
+      .from(inquiries)
+      .where(and(...conds))
+      .orderBy(desc(inquiries.updatedAt))
+      .limit(1)
+    if (existing[0]) return existing[0]
+    const [created] = await db
+      .insert(inquiries)
+      .values({ gigId: args.gigId, buyerId: args.buyerId, sellerId: args.sellerId })
+      .returning()
+    return created
+  },
+
+  async getInquiry(id: string) {
+    const rows = await db.select().from(inquiries).where(eq(inquiries.id, id)).limit(1)
+    return rows[0]
+  },
+
+  async listInquiriesForUser(userId: string) {
+    return db
+      .select()
+      .from(inquiries)
+      .where(or(eq(inquiries.buyerId, userId), eq(inquiries.sellerId, userId)))
+      .orderBy(desc(inquiries.updatedAt))
+  },
+
+  async addInquiryMessage(data: typeof inquiryMessages.$inferInsert) {
+    const [msg] = await db.insert(inquiryMessages).values(data).returning()
+    await db.update(inquiries).set({ updatedAt: new Date() }).where(eq(inquiries.id, data.inquiryId))
+    return msg
+  },
+
+  async listInquiryMessages(inquiryId: string) {
+    return db
+      .select()
+      .from(inquiryMessages)
+      .where(eq(inquiryMessages.inquiryId, inquiryId))
+      .orderBy(asc(inquiryMessages.createdAt))
+  },
+
+  async listSellerDeliveredOrders(sellerId: string) {
+    return db
+      .select({
+        fundedAt: orders.fundedAt,
+        deliveredAt: orders.deliveredAt,
+        deliveryDays: orders.deliveryDays,
+      })
+      .from(orders)
+      .where(eq(orders.sellerId, sellerId))
+  },
+
+
+  // ---------- Platform Fee Ledger ----------
+  async createLedgerEntry(data: typeof platformFeeLedger.$inferInsert) {
+    const [row] = await db.insert(platformFeeLedger).values(data).returning()
+    return row
+  },
+
+  async updateLedgerStatusByOrder(orderId: string, status: 'pending' | 'collected' | 'refunded') {
+    return db
+      .update(platformFeeLedger)
+      .set({ status })
+      .where(and(eq(platformFeeLedger.orderId, orderId), eq(platformFeeLedger.revenueSource, 'buyer_service_fee')))
+      .returning()
+  },
+
+  async listLedgerEntries(limit = 100) {
+    return db
+      .select()
+      .from(platformFeeLedger)
+      .orderBy(desc(platformFeeLedger.createdAt))
+      .limit(limit)
+  },
+
+  // ---------- Order Deliverables (Watermarked Locker) ----------
+  async createDeliverable(data: typeof orderDeliverables.$inferInsert) {
+    const [row] = await db.insert(orderDeliverables).values(data).returning()
+    return row
+  },
+
+  async listDeliverables(orderId: string) {
+    return db
+      .select()
+      .from(orderDeliverables)
+      .where(eq(orderDeliverables.orderId, orderId))
+      .orderBy(desc(orderDeliverables.createdAt))
+  },
+
+  async getDeliverable(id: string) {
+    const rows = await db.select().from(orderDeliverables).where(eq(orderDeliverables.id, id)).limit(1)
+    return rows[0]
+  },
+
+  async unlockOrderDeliverables(orderId: string) {
+    return db
+      .update(orderDeliverables)
+      .set({ unlockedAt: new Date() })
+      .where(eq(orderDeliverables.orderId, orderId))
+      .returning()
+  },
+
+  // ---------- Gig Boosts & Pro Subscriptions ----------
+  async createGigBoost(data: typeof gigBoosts.$inferInsert) {
+    const [row] = await db.insert(gigBoosts).values(data).returning()
+    return row
+  },
+
+  async listActiveGigBoosts() {
+    const all = await db.select().from(gigBoosts).where(eq(gigBoosts.status, 'active')).orderBy(desc(gigBoosts.createdAt))
+    const now = Date.now()
+    return all.filter((b) => new Date(b.expiresAt).getTime() > now)
+  },
+
+  async listSellerGigBoosts(sellerId: string) {
+    return db.select().from(gigBoosts).where(eq(gigBoosts.sellerId, sellerId)).orderBy(desc(gigBoosts.createdAt))
+  },
+
+  async incrementBoostMetric(boostId: string, field: 'impressions' | 'clicks') {
+    const col = field === 'impressions' ? gigBoosts.impressions : gigBoosts.clicks
+    const [row] = await db
+      .update(gigBoosts)
+      .set(field === 'impressions' ? { impressions: sql`${col} + 1` } : { clicks: sql`${col} + 1` })
+      .where(eq(gigBoosts.id, boostId))
+      .returning()
+    return row
+  },
+
+  async createProSubscription(data: typeof proSubscriptions.$inferInsert) {
+    const [row] = await db.insert(proSubscriptions).values(data).returning()
+    return row
+  },
+
+  async getActiveProSubscription(userId: string) {
+    const rows = await db
+      .select()
+      .from(proSubscriptions)
+      .where(and(eq(proSubscriptions.userId, userId), eq(proSubscriptions.status, 'active')))
+      .orderBy(desc(proSubscriptions.expiresAt))
+      .limit(1)
+    const sub = rows[0]
+    if (!sub) return null
+    return new Date(sub.expiresAt).getTime() > Date.now() ? sub : null
+  },
+
+  async decrementProBoostCredit(subId: string) {
+    const [row] = await db
+      .update(proSubscriptions)
+      .set({ boostCreditsRemaining: sql`GREATEST(${proSubscriptions.boostCreditsRemaining} - 1, 0)` })
+      .where(eq(proSubscriptions.id, subId))
+      .returning()
+    return row
+  },
+
+  // ---------- Job Briefs & Featured Proposals ----------
+  async createJobBrief(data: typeof jobBriefs.$inferInsert) {
+    const [row] = await db.insert(jobBriefs).values(data).returning()
+    return row
+  },
+
+  async listJobBriefs() {
+    return db.select().from(jobBriefs).orderBy(desc(jobBriefs.createdAt))
+  },
+
+  async getJobBrief(id: string) {
+    const rows = await db.select().from(jobBriefs).where(eq(jobBriefs.id, id)).limit(1)
+    return rows[0]
+  },
+
+  async createBriefProposal(data: typeof briefProposals.$inferInsert) {
+    const [row] = await db.insert(briefProposals).values(data).returning()
+    return row
+  },
+
+  async getBriefProposal(id: string) {
+    const rows = await db.select().from(briefProposals).where(eq(briefProposals.id, id)).limit(1)
+    return rows[0]
+  },
+
+  async listBriefProposals(briefId: string) {
+    return db
+      .select()
+      .from(briefProposals)
+      .where(eq(briefProposals.briefId, briefId))
+      .orderBy(desc(briefProposals.featured), desc(briefProposals.boostedAt), desc(briefProposals.createdAt))
+  },
+
+  async markProposalFeatured(proposalId: string) {
+    const [row] = await db
+      .update(briefProposals)
+      .set({ featured: true, boostedAt: new Date() })
+      .where(eq(briefProposals.id, proposalId))
+      .returning()
+    return row
+  },
+
+
+  // ---------- Monthly Recurring Retainers ----------
+  async createRetainer(data: typeof retainers.$inferInsert) {
+    const [row] = await db.insert(retainers).values(data).returning()
+    return row
+  },
+
+  async getRetainer(id: string) {
+    const rows = await db.select().from(retainers).where(eq(retainers.id, id)).limit(1)
+    return rows[0]
+  },
+
+  async listRetainersForUser(userId: string) {
+    return db
+      .select()
+      .from(retainers)
+      .where(or(eq(retainers.buyerId, userId), eq(retainers.sellerId, userId)))
+      .orderBy(desc(retainers.createdAt))
+  },
+
+  async updateRetainer(id: string, patch: Partial<typeof retainers.$inferInsert>) {
+    const [row] = await db
+      .update(retainers)
+      .set({ ...patch, updatedAt: new Date() })
+      .where(eq(retainers.id, id))
+      .returning()
+    return row
+  },
+
+  // ---------- Dispute Evidence Timeline ----------
+  async createDisputeEvent(data: typeof disputeEvents.$inferInsert) {
+    const [row] = await db.insert(disputeEvents).values(data).returning()
+    return row
+  },
+
+  async listDisputeEvents(orderId: string) {
+    return db
+      .select()
+      .from(disputeEvents)
+      .where(eq(disputeEvents.orderId, orderId))
+      .orderBy(asc(disputeEvents.createdAt))
+  },
+
+  // ---------- In-App Order Chat Messages ----------
+  async createOrderMessage(data: typeof orderMessages.$inferInsert) {
+    const [row] = await db.insert(orderMessages).values(data).returning()
+    return row
+  },
+
+  async listOrderMessages(orderId: string) {
+    return db
+      .select()
+      .from(orderMessages)
+      .where(eq(orderMessages.orderId, orderId))
+      .orderBy(asc(orderMessages.createdAt))
+  },
+
   // ---------- Freelancer applications ----------
   async createApplication(data: typeof freelancerApplications.$inferInsert) {
     const [row] = await db.insert(freelancerApplications).values(data).returning()
@@ -281,4 +595,78 @@ export const storage = {
       orderBy: [desc(freelancerApplications.submittedAt)],
     })
   },
+  // ---------- Portable Support & Feedback Hub ----------
+  async listSupportItems(opts: { viewerId?: string | null; includeAllPrivate?: boolean } = {}) {
+    if (opts.includeAllPrivate) {
+      return db.select().from(supportItems).orderBy(desc(supportItems.createdAt))
+    }
+    const cond = opts.viewerId
+      ? or(eq(supportItems.visibility, 'public'), eq(supportItems.authorId, opts.viewerId))
+      : eq(supportItems.visibility, 'public')
+    return db
+      .select()
+      .from(supportItems)
+      .where(cond)
+      .orderBy(desc(supportItems.upvoteCount), desc(supportItems.createdAt))
+  },
+
+  async getSupportItem(id: string) {
+    return db.query.supportItems.findFirst({ where: eq(supportItems.id, id) })
+  },
+
+  async createSupportItem(data: typeof supportItems.$inferInsert) {
+    const [row] = await db.insert(supportItems).values(data).returning()
+    return row
+  },
+
+  async upvoteSupportItem(itemId: string, voterKey: string): Promise<{ item: typeof supportItems.$inferSelect | null; alreadyVoted: boolean }> {
+    const existing = await db.query.supportUpvotes.findFirst({
+      where: and(eq(supportUpvotes.itemId, itemId), eq(supportUpvotes.voterKey, voterKey)),
+    })
+    if (existing) {
+      const item = await db.query.supportItems.findFirst({ where: eq(supportItems.id, itemId) })
+      return { item: item ?? null, alreadyVoted: true }
+    }
+    await db.insert(supportUpvotes).values({ itemId, voterKey })
+    const [updated] = await db
+      .update(supportItems)
+      .set({ upvoteCount: sql`${supportItems.upvoteCount} + 1`, updatedAt: new Date() })
+      .where(eq(supportItems.id, itemId))
+      .returning()
+    return { item: updated ?? null, alreadyVoted: false }
+  },
+
+  async updateSupportItemAdmin(id: string, patch: { status?: 'open' | 'triaged' | 'in_progress' | 'resolved' | 'closed'; adminNote?: string | null }) {
+    const [row] = await db
+      .update(supportItems)
+      .set({ ...patch, updatedAt: new Date() })
+      .where(eq(supportItems.id, id))
+      .returning()
+    return row ?? null
+  },
+
+  /**
+   * Atomic replay guard for live Pi payments. Returns true only on the first
+   * successful insert of pi_payment_id; false if it was already consumed.
+   */
+  async consumePiPayment(entry: { piPaymentId: string; userId: string; purpose: string; amountPi: number }): Promise<boolean> {
+    try {
+      const inserted = await db
+        .insert(consumedPiPayments)
+        .values({
+          piPaymentId: entry.piPaymentId,
+          userId: entry.userId,
+          purpose: entry.purpose,
+          amountPi: entry.amountPi,
+        })
+        .onConflictDoNothing({ target: consumedPiPayments.piPaymentId })
+        .returning({ piPaymentId: consumedPiPayments.piPaymentId })
+      return inserted.length === 1
+    } catch (err) {
+      const msg = String(err) + (err instanceof Error && err.cause ? ' ' + String(err.cause) : '')
+      if (/duplicate key|unique/i.test(msg)) return false
+      throw err
+    }
+  },
+
 }

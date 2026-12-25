@@ -2,6 +2,8 @@ import type { Express } from 'express'
 import express from 'express'
 import fs from 'node:fs'
 import path from 'node:path'
+import { storage } from './storage'
+import { injectGigMetaTags, getPackageForTier } from '../shared/marketplace'
 
 const root = process.cwd()
 
@@ -34,7 +36,34 @@ export function serveStatic(app: Express) {
     throw new Error('Client build not found. Run `npm run build` before starting in production.')
   }
   app.use(express.static(dist))
-  app.use((_req, res) => {
-    res.sendFile(path.resolve(dist, 'index.html'))
+  app.use(async (req, res) => {
+    const indexPath = path.resolve(dist, 'index.html')
+    const gigMatch = req.path.match(/^\/gig\/([^/]+)$/)
+    if (gigMatch) {
+      try {
+        const gig = await storage.getGig(gigMatch[1])
+        if (gig) {
+          const html = await fs.promises.readFile(indexPath, 'utf-8')
+          const basic = getPackageForTier(gig.packages as Record<string, any>, 'basic')
+          const origin = `${req.protocol}://${req.get('host') || 'bazaarwork-app.pages.dev'}`
+          const injected = injectGigMetaTags(
+            html,
+            {
+              id: gig.id,
+              title: gig.title,
+              description: gig.description,
+              image: gig.image,
+              pricePi: basic.price,
+              sellerName: gig.seller.displayName,
+            },
+            origin,
+          )
+          return res.status(200).set({ 'Content-Type': 'text/html; charset=utf-8' }).end(injected)
+        }
+      } catch {
+        /* fall back to static index.html */
+      }
+    }
+    res.sendFile(indexPath)
   })
 }

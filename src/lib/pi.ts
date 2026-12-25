@@ -1,81 +1,72 @@
 import type { PiMode } from '../types'
-import { setDevUsername } from './pi-dev-mock'
 
-export const PI_MODE: PiMode = import.meta.env.VITE_PI_MODE === 'live' ? 'live' : 'mock'
+export const PI_MODE: PiMode = 'live'
 
-// Re-export so callers can set the dev username without importing pi-dev-mock directly.
-export { setDevUsername }
+let piInitialized = false
 
-/**
- * Dynamically load the Pi SDK script (live mode only). Resolves once the SDK
- * is available on window.Pi. Safe to call multiple times (idempotent).
- */
-let piSdkLoaded = false
-function loadPiSdk(): Promise<void> {
-  if (piSdkLoaded || window.Pi) {
-    piSdkLoaded = true
-    return Promise.resolve()
-  }
-  return new Promise((resolve, reject) => {
-    const script = document.createElement('script')
-    script.src = 'https://sdk.minepi.com/pi-sdk.js'
-    script.onload = () => { piSdkLoaded = true; resolve() }
-    script.onerror = () => reject(new Error('Failed to load Pi SDK. Make sure you are inside the Pi Browser.'))
-    document.head.appendChild(script)
-  })
+export function hasPiSdk(): boolean {
+  return typeof window !== 'undefined' && Boolean(window.Pi)
 }
 
-function getPi(): NonNullable<Window['Pi']> {
-  if (!window.Pi) {
-    throw new Error('Pi SDK not found. Open BazaarWork inside the Pi Browser to use live Pi mode.')
+export function isPiBrowserEnvironment(): boolean {
+  if (typeof window === 'undefined') return false
+  const ua = navigator.userAgent || ''
+  const inIframe = (() => {
+    try {
+      return window.self !== window.top
+    } catch {
+      return true
+    }
+  })()
+  return hasPiSdk() && (/PiBrowser/i.test(ua) || inIframe || /pinet.com|minepi.com/i.test(document.referrer || ''))
+}
+
+async function ensurePiInit(): Promise<NonNullable<Window['Pi']>> {
+  if (typeof window === 'undefined' || !window.Pi) {
+    throw new Error('Please open BazaarWork in the Pi Browser to sign in with Pi.')
+  }
+  if (!piInitialized) {
+    // Official Pi SDK v2.0 spec: do NOT pass sandbox (auto-detected by Pi SDK).
+    await Promise.resolve(window.Pi.init({ version: '2.0' }))
+    piInitialized = true
   }
   return window.Pi
 }
 
 /**
- * Returns the login payload to send to the backend.
- *
- * BOTH mock and live modes now go through window.Pi.authenticate() so the
- * Pi Allow/Deny popup is always exercised (in dev: the app's own pi-dev-mock
- * renders it; in live: the real Pi Browser SDK handles it).
- *
- * - mock/dev: the resolved auth carries username → send `{ username }` to backend
- *   (preserves the exact existing mock-auth contract; e2e unchanged).
- * - live: send `{ accessToken }` to backend as before.
- *
- * Pass `devUsername` (from the Login input) so the dev mock shows the right name.
- * On Deny, the promise rejects → caller shows a graceful error.
+ * Runs official Pi SDK authentication and returns ONLY { accessToken }.
+ * Browser-returned uid/username are intentionally ignored; identity comes strictly
+ * from server-side Pi App Studio /pi/auth/v1/login exchange.
  */
-export async function getLoginPayload(devUsername?: string): Promise<Record<string, unknown>> {
-  // In live mode, ensure the Pi SDK is loaded dynamically before first use.
-  if (PI_MODE === 'live') {
-    await loadPiSdk()
+export const PI_AUTH_TIMEOUT_MS = 4_000
+/** Snappy timeout for visitors outside Pi Browser / PiNet (regular Chrome/Safari). */
+export const PI_AUTH_TIMEOUT_OUTSIDE_PI_BROWSER_MS = 4_000
+export const PI_BROWSER_REQUIRED_MSG = 'Please open BazaarWork in the Pi Browser to sign in with Pi.'
+
+export async function authenticateWithPi(
+  timeoutMs = isPiBrowserEnvironment() ? PI_AUTH_TIMEOUT_MS : PI_AUTH_TIMEOUT_OUTSIDE_PI_BROWSER_MS,
+): Promise<{ accessToken: string }> {
+  const pi = await ensurePiInit()
+  let timer: ReturnType<typeof setTimeout> | undefined
+  try {
+    const auth = await Promise.race([
+      pi.authenticate(['username'], () => {}),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error(PI_BROWSER_REQUIRED_MSG)), timeoutMs)
+      }),
+    ])
+    if (!auth?.accessToken) {
+      throw new Error('Pi authentication did not return an accessToken.')
+    }
+    return { accessToken: auth.accessToken }
+  } finally {
+    if (timer !== undefined) clearTimeout(timer)
   }
-
-  const pi = getPi()
-
-  // Tell the dev mock which username to sign in as (no-op in live mode / QA harness).
-  if (devUsername) {
-    setDevUsername(devUsername)
-  }
-
-  await Promise.resolve(pi.init({ version: '2.0' }))
-  const auth = await pi.authenticate(['username'], () => {})
-
-  if (PI_MODE === 'mock') {
-    // In mock mode the dev-mock resolves with user.username; send that as the
-    // backend mock payload (same contract as before; e2e hits the backend directly
-    // and this code path is never exercised by the e2e suite).
-    return { username: auth.user.username }
-  }
-
-  // Live: send the Pi access token for server-side verification.
-  return { accessToken: auth.accessToken }
 }
 
 /**
- * Drives escrow funding. In mock mode this resolves immediately and the caller
- * simply hits the fund endpoint. In live mode it runs the Pi U2A payment flow.
+ * Drives escrow funding. In mock payment mode this completes directly;
+ * when live Pi payments are enabled, uses Pi SDK createPayment.
  */
 export async function fundEscrowPayment(args: {
   orderId: string
@@ -84,15 +75,11 @@ export async function fundEscrowPayment(args: {
   approve: (paymentId: string) => Promise<void>
   complete: (paymentId: string, txid: string) => Promise<void>
 }): Promise<void> {
-  if (PI_MODE === 'mock') {
+  if (import.meta.env.VITE_PI_PAYMENTS_MODE !== 'live') {
     await args.complete('', '')
     return
   }
-  await loadPiSdk()
-  const pi = getPi()
-  // Sign-in uses the 'username' scope only; payment capability requires separate
-  // 'payments' consent, so request it here right before creating the U2A payment.
-  await Promise.resolve(pi.init({ version: '2.0' }))
+  const pi = await ensurePiInit()
   await pi.authenticate(['payments'], () => {})
   await new Promise<void>((resolve, reject) => {
     pi.createPayment(

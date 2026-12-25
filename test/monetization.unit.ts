@@ -1,0 +1,350 @@
+/**
+ * Comprehensive unit tests for BazaarWork Monetization & Anti-Leakage Suite:
+ * - Feature 1: Exact integer micro-Pi fee math (0% freelancer commission, zero float drift)
+ * - Feature 2: Watermarked preview generation (image SVG & text excerpt redaction)
+ * - Feature 3: USD-pegged Pi conversion & 15-minute checkout rate lock math
+ * - Feature 4: Seller ad pricing constants & exact ledger aggregation
+ *
+ * Run with: npm run test:unit
+ */
+import assert from 'node:assert/strict'
+import {
+  calculateBuyerFee,
+  getConfiguredFeeBps,
+  getConfiguredFeeMinPi,
+  toMicroPi,
+  fromMicroPi,
+  sumMicroPiToPi,
+  GIG_BOOST_PRICES_PI,
+  PRO_SUBSCRIPTION_PRICE_PI,
+  BID_BOOST_PRICE_PI,
+} from '../shared/fees'
+import { usdToLockedPi, setTestPiUsdRate, getPiUsdRate, DEFAULT_PI_USD_RATE } from '../shared/piPrice'
+import { generateWatermarkedPreview } from '../shared/watermark'
+import { redactContactInfo } from '../shared/redaction'
+import { createPiPegQuote, verifyPiPegSettlement } from '../shared/piPeg'
+import { assertPaidRailReady, checkSupportAdminToken, isPaidRailConfigured } from '../shared/paymentRail'
+
+let passed = 0
+let failed = 0
+
+function test(name: string, fn: () => void | Promise<void>) {
+  return Promise.resolve()
+    .then(fn)
+    .then(() => {
+      passed++
+      console.log(`  PASS  ${name}`)
+    })
+    .catch((err) => {
+      failed++
+      console.error(`  FAIL  ${name}
+       ${err instanceof Error ? err.message : String(err)}`)
+    })
+}
+
+console.log('\n[Unit] BazaarWork Monetization Exact-Math & Anti-Leakage Suite')
+
+// ── Feature 1: Exact Integer Micro-Pi Fee Math ───────────────────────────────
+await test('toMicroPi / fromMicroPi avoids binary float drift on 19.99 and 0.33', () => {
+  assert.equal(toMicroPi(19.99), 19_990_000)
+  assert.equal(fromMicroPi(19_990_000), 19.99)
+  assert.equal(toMicroPi(0.33), 330_000)
+  assert.equal(fromMicroPi(330_000), 0.33)
+})
+
+await test('5% buyer fee on 0.33 Pi → fee=0.0165 Pi, total=0.3465 Pi, freelancer=0.33 Pi (0% commission)', () => {
+  const f = calculateBuyerFee(0.33, 500, 0)
+  assert.equal(f.subtotalPi, 0.33)
+  assert.equal(f.feePi, 0.0165)
+  assert.equal(f.totalPi, 0.3465)
+  assert.equal(f.freelancerPayoutPi, 0.33)
+  assert.equal(f.freelancerCommissionBps, 0)
+  assert.equal(f.totalMicroPi, f.subtotalMicroPi + f.feeMicroPi)
+})
+
+await test('5% buyer fee on 19.99 Pi → fee=0.9995 Pi, total=20.9895 Pi, freelancer=19.99 Pi', () => {
+  const f = calculateBuyerFee(19.99, 500)
+  assert.equal(f.feePi, 0.9995)
+  assert.equal(f.totalPi, 20.9895)
+  assert.equal(f.freelancerPayoutPi, 19.99)
+})
+
+await test('5% buyer fee on 38, 95, 150, 190 Pi exact decimals', () => {
+  const f38 = calculateBuyerFee(38)
+  assert.equal(f38.feePi, 1.9)
+  assert.equal(f38.totalPi, 39.9)
+  assert.equal(f38.freelancerPayoutPi, 38)
+
+  const f95 = calculateBuyerFee(95)
+  assert.equal(f95.feePi, 4.75)
+  assert.equal(f95.totalPi, 99.75)
+  assert.equal(f95.freelancerPayoutPi, 95)
+
+  const f150 = calculateBuyerFee(150)
+  assert.equal(f150.feePi, 7.5)
+  assert.equal(f150.totalPi, 157.5)
+  assert.equal(f150.freelancerPayoutPi, 150)
+
+  const f190 = calculateBuyerFee(190)
+  assert.equal(f190.feePi, 9.5)
+  assert.equal(f190.totalPi, 199.5)
+  assert.equal(f190.freelancerPayoutPi, 190)
+})
+
+await test('Half-up rounding at micro-Pi boundary (0.000001 Pi @ 500 bps)', () => {
+  const f = calculateBuyerFee(0.00001, 500, 0)
+  assert.equal(f.subtotalMicroPi, 10)
+  // 10 * 500 = 5000 -> (5000 + 5000) / 10000 = 1 micro-Pi
+  assert.equal(f.feeMicroPi, 1)
+  assert.equal(f.totalMicroPi, 11)
+})
+
+await test('Custom PLATFORM_FEE_BPS (e.g. 250 = 2.5%, 0 = 0%, invalid falls back to 500)', () => {
+  assert.equal(getConfiguredFeeBps(undefined), 500)
+  assert.equal(getConfiguredFeeBps('250'), 250)
+  assert.equal(getConfiguredFeeBps('0'), 0)
+  assert.equal(getConfiguredFeeBps('-5'), 500)
+  assert.equal(getConfiguredFeeBps('99999'), 500)
+  const fCustom = calculateBuyerFee(100, 250)
+  assert.equal(fCustom.feePi, 2.5)
+  assert.equal(fCustom.totalPi, 102.5)
+  assert.equal(fCustom.freelancerPayoutPi, 100)
+})
+
+await test('sumMicroPiToPi sums multiple revenue buckets with zero decimal drift', () => {
+  const total = sumMicroPiToPi([
+    toMicroPi(7.5),
+    toMicroPi(38),
+    toMicroPi(95),
+    toMicroPi(190),
+    toMicroPi(15),
+  ])
+  assert.equal(total, 345.5)
+})
+
+// ── Feature 2: Watermarked Preview Generator ─────────────────────────────────
+await test('Image deliverable produces watermarked SVG preview without exposing raw payload', () => {
+  const secretRaw = 'data:image/png;base64,SUPER_SECRET_RAW_PIXELS_12345'
+  const wm = generateWatermarkedPreview({
+    filename: 'wallet-ui-final.png',
+    mimeType: 'image/png',
+    originalData: secretRaw,
+    orderId: 'ord_test_999',
+  })
+  assert.ok(wm.previewUrl.startsWith('data:image/svg+xml;base64,'))
+  assert.ok(wm.watermarkText.includes('BAZAARWORK ESCROW PREVIEW'))
+  assert.ok(!wm.previewUrl.includes('SUPER_SECRET_RAW_PIXELS_12345'))
+})
+
+await test('Text deliverable produces watermarked excerpt truncated to safe preview length', () => {
+  const longDoc = 'A'.repeat(350) + 'SECRET_END_MARKER_999' + 'B'.repeat(400)
+  const wm = generateWatermarkedPreview({
+    filename: 'smart-contract-audit.md',
+    mimeType: 'text/markdown',
+    originalData: longDoc,
+    orderId: 'ord_test_888',
+  })
+  const decoded = decodeURIComponent(wm.previewUrl.replace('data:text/plain;charset=utf-8,', ''))
+  assert.ok(decoded.includes('BAZAARWORK ESCROW PREVIEW'))
+  assert.ok(decoded.includes('TRUNCATED — FULL ORIGINAL UNLOCKS ON ESCROW RELEASE'))
+  assert.ok(!decoded.includes('SECRET_END_MARKER_999'))
+})
+
+// ── Feature 3: USD-Pegged Pi Conversion & Live Rate Lock ─────────────────────
+await test('usdToLockedPi computes exact centi-Pi conversion at $0.0526/Pi and $0.26/Pi', () => {
+  // $39.00 at $0.26/Pi = exact 150.00 Pi
+  assert.equal(usdToLockedPi(39, 0.26), 150)
+  // $10.00 at $0.0526/Pi = 190.114... -> 190.11 Pi
+  assert.equal(usdToLockedPi(10, DEFAULT_PI_USD_RATE), 190.11)
+  // $19.99 at $0.25/Pi = 79.96 Pi
+  assert.equal(usdToLockedPi(19.99, 0.25), 79.96)
+})
+
+await test('getPiUsdRate respects deterministic test override and resets cleanly', async () => {
+  setTestPiUsdRate(0.26)
+  const q = await getPiUsdRate({ disableLiveFetch: true })
+  assert.equal(q.piUsdRate, 0.26)
+  assert.equal(q.source, 'test_override')
+  assert.equal(q.lockWindowMinutes, 15)
+  setTestPiUsdRate(null)
+})
+
+// ── Feature 4: Seller Ad Pricing Constants ───────────────────────────────────
+await test('Seller advertising & Pro pricing constants match Pi Idea Vetter spec', () => {
+  assert.equal(GIG_BOOST_PRICES_PI.category_pin, 38)
+  assert.equal(GIG_BOOST_PRICES_PI.homepage_spotlight, 95)
+  assert.equal(PRO_SUBSCRIPTION_PRICE_PI, 190)
+  assert.equal(BID_BOOST_PRICE_PI, 15)
+})
+
+
+// ── Feature 5: Buyer Fee Floor (0.5 Pi default, configurable via env) ────────
+await test('Buyer Fee Floor applies 0.5 Pi min on 5 Pi order (freelancer still gets 100%)', () => {
+  const f = calculateBuyerFee(5, 500)
+  assert.equal(f.subtotalPi, 5)
+  assert.equal(f.feePi, 0.5)
+  assert.equal(f.totalPi, 5.5)
+  assert.equal(f.freelancerPayoutPi, 5)
+  assert.equal(f.freelancerCommissionBps, 0)
+  assert.equal(f.feeFloorApplied, true)
+  assert.equal(f.minFeePi, 0.5)
+})
+
+await test('Normal 150 Pi order exceeds 0.5 Pi floor -> exact 5% (7.5 Pi) with feeFloorApplied=false', () => {
+  const f = calculateBuyerFee(150, 500)
+  assert.equal(f.feePi, 7.5)
+  assert.equal(f.totalPi, 157.5)
+  assert.equal(f.feeFloorApplied, false)
+})
+
+await test('getConfiguredFeeMinPi supports 0, custom positive values, and defaults to 0.5', () => {
+  assert.equal(getConfiguredFeeMinPi(undefined), 0.5)
+  assert.equal(getConfiguredFeeMinPi('0'), 0)
+  assert.equal(getConfiguredFeeMinPi('1.25'), 1.25)
+  assert.equal(getConfiguredFeeMinPi('-2'), 0.5)
+})
+
+// ── Feature 6: Contact Redaction (Anti-Leakage Chat Guard) ───────────────────
+await test('redactContactInfo masks email, phone, Telegram, WhatsApp, Discord, and off-platform URLs', () => {
+  const res = redactContactInfo('Reach me at alice@example.com or +1 555-234-5678 or t.me/alice_dev or https://offplatform.io/pay')
+  assert.equal(res.redacted, true)
+  assert.ok(res.redactionCount >= 4)
+  assert.ok(!res.text.includes('alice@example.com'))
+  assert.ok(!res.text.includes('555-234-5678'))
+  assert.ok(!res.text.includes('t.me/alice_dev'))
+  assert.ok(!res.text.includes('offplatform.io'))
+  assert.ok(res.text.includes('[redacted — keep chat in BazaarWork until order completion]'))
+})
+
+await test('redactContactInfo preserves BazaarWork URLs and normal project chat', () => {
+  const clean = 'Check my gig at https://bazaarwork-app.pages.dev/gig/123 — delivery in 3 days!'
+  const res = redactContactInfo(clean)
+  assert.equal(res.redacted, false)
+  assert.equal(res.text, clean)
+})
+
+// ── Feature 7: PiPeg USD-Locked Settlement Adapter ───────────────────────────
+await test('PiPeg simulated adapter generates signed quote and verifies settlement deterministically', async () => {
+  const quote = await createPiPegQuote({
+    orderId: 'ord_pipeg_1',
+    subtotalUsd: 50,
+    lockedPiUsdRate: 0.25,
+    subtotalPi: 200,
+    feePi: 10,
+    totalPi: 210,
+  })
+  assert.equal(quote.provider, 'pipeg')
+  assert.equal(quote.mode, 'simulated')
+  assert.ok(quote.quoteId.startsWith('pipeg_'))
+  assert.equal(quote.totalPi, 210)
+  const ver = await verifyPiPegSettlement({ quoteId: quote.quoteId, totalPi: quote.totalPi })
+  assert.equal(ver.verified, true)
+  assert.equal(ver.mode, 'simulated')
+})
+
+
+// ── Feature 8: Fail-Closed Payment Rail & Support Admin Token Guards ─────────
+await test('assertPaidRailReady fails closed with 503 when PI_API_KEY and ALLOW_SIMULATED_PAYMENTS are unset', async () => {
+  assert.equal(isPaidRailConfigured({}), false)
+  const r = await assertPaidRailReady({}, { expectedAmountPi: 38 })
+  assert.equal(r.ok, false)
+  assert.equal(r.status, 503)
+  assert.equal(r.code, 'PAYMENT_RAIL_UNCONFIGURED')
+})
+
+await test('assertPaidRailReady allows earned Pro credit and explicit ALLOW_SIMULATED_PAYMENTS=true', async () => {
+  const credit = await assertPaidRailReady({}, { expectedAmountPi: 38, usingCredit: true })
+  assert.equal(credit.ok, true)
+  assert.equal(credit.mode, 'credit')
+
+  assert.equal(isPaidRailConfigured({ ALLOW_SIMULATED_PAYMENTS: 'true' }), true)
+  const sim = await assertPaidRailReady({ ALLOW_SIMULATED_PAYMENTS: 'true' }, { expectedAmountPi: 190 })
+  assert.equal(sim.ok, true)
+  assert.equal(sim.mode, 'simulated')
+})
+
+await test('checkSupportAdminToken fails closed: unconfigured (503) -> invalid (403) -> valid (200)', () => {
+  assert.equal(checkSupportAdminToken(undefined, 'anything'), 'unconfigured')
+  assert.equal(checkSupportAdminToken('   ', 'anything'), 'unconfigured')
+  assert.equal(checkSupportAdminToken('secret-123', undefined), 'invalid')
+  assert.equal(checkSupportAdminToken('secret-123', 'wrong'), 'invalid')
+  assert.equal(checkSupportAdminToken('secret-123', 'secret-123'), 'valid')
+  assert.equal(checkSupportAdminToken('secret-123', undefined, 'Bearer secret-123'), 'valid')
+})
+
+// ---------- Live Pi payment verification hardening + replay protection ----------
+function mockPiApi(payload: Record<string, unknown>, status = 200): typeof fetch {
+  return (async () => new Response(JSON.stringify(payload), { status, headers: { 'content-type': 'application/json' } })) as unknown as typeof fetch
+}
+const LIVE_ENV = { PI_API_KEY: 'unit-test-key' }
+
+await test('live Pi payment with transaction_verified=false & developer_completed=false -> 402 PI_PAYMENT_NOT_COMPLETED', async () => {
+  const r = await assertPaidRailReady(LIVE_ENV, {
+    piPaymentId: 'pay_incomplete', expectedAmountPi: 38, expectedPiUid: 'uid_a',
+    fetchImpl: mockPiApi({ amount: 38, user_uid: 'uid_a', status: { transaction_verified: false, developer_completed: false } }),
+  })
+  assert.equal(r.ok, false)
+  assert.equal(r.status, 402)
+  assert.equal(r.code, 'PI_PAYMENT_NOT_COMPLETED')
+})
+
+await test('live Pi payment with user_cancelled=true -> 402 PI_PAYMENT_CANCELLED', async () => {
+  const r = await assertPaidRailReady(LIVE_ENV, {
+    piPaymentId: 'pay_cancelled', expectedAmountPi: 38,
+    fetchImpl: mockPiApi({ amount: 38, status: { user_cancelled: true, transaction_verified: true } }),
+  })
+  assert.equal(r.ok, false)
+  assert.equal(r.status, 402)
+  assert.equal(r.code, 'PI_PAYMENT_CANCELLED')
+})
+
+await test('live Pi payment with missing / non-numeric amount -> 402 PI_PAYMENT_UNDERPAID', async () => {
+  for (const amount of [undefined, '38', Number.NaN, null]) {
+    const r = await assertPaidRailReady(LIVE_ENV, {
+      piPaymentId: 'pay_noamount', expectedAmountPi: 38,
+      fetchImpl: mockPiApi({ amount, status: { transaction_verified: true } }),
+    })
+    assert.equal(r.ok, false, `amount=${String(amount)}`)
+    assert.equal(r.status, 402)
+    assert.equal(r.code, 'PI_PAYMENT_UNDERPAID')
+  }
+  const under = await assertPaidRailReady(LIVE_ENV, {
+    piPaymentId: 'pay_under', expectedAmountPi: 95,
+    fetchImpl: mockPiApi({ amount: 38, status: { developer_completed: true } }),
+  })
+  assert.equal(under.code, 'PI_PAYMENT_UNDERPAID')
+})
+
+await test('live Pi payment user_uid mismatch against expectedPiUid -> 403 PI_PAYMENT_USER_MISMATCH', async () => {
+  let consumeCalled = false
+  const r = await assertPaidRailReady(LIVE_ENV, {
+    piPaymentId: 'pay_other_user', expectedAmountPi: 190, expectedPiUid: 'uid_a',
+    fetchImpl: mockPiApi({ amount: 190, user_uid: 'uid_b', status: { developer_completed: true } }),
+    consumePayment: async () => { consumeCalled = true; return true },
+  })
+  assert.equal(r.ok, false)
+  assert.equal(r.status, 403)
+  assert.equal(r.code, 'PI_PAYMENT_USER_MISMATCH')
+  assert.equal(consumeCalled, false, 'mismatched payments must not be consumed')
+})
+
+await test('valid verified Pi payment -> ok live on first call, 409 PI_PAYMENT_ALREADY_USED on replay', async () => {
+  const consumed = new Set<string>()
+  const consumePayment = async (pid: string) => { if (consumed.has(pid)) return false; consumed.add(pid); return true }
+  const opts = {
+    piPaymentId: 'pay_valid_once', expectedAmountPi: 38, expectedPiUid: 'uid_a',
+    fetchImpl: mockPiApi({ amount: 38, user_uid: 'uid_a', status: { transaction_verified: true, developer_completed: true } }),
+    consumePayment,
+  }
+  const first = await assertPaidRailReady(LIVE_ENV, opts)
+  assert.equal(first.ok, true)
+  assert.equal(first.mode, 'live')
+  const replay = await assertPaidRailReady(LIVE_ENV, opts)
+  assert.equal(replay.ok, false)
+  assert.equal(replay.status, 409)
+  assert.equal(replay.code, 'PI_PAYMENT_ALREADY_USED')
+})
+
+console.log(`\n${'─'.repeat(50)}`)
+console.log(`Unit Results: ${passed} passed, ${failed} failed`)
+if (failed > 0) process.exit(1)

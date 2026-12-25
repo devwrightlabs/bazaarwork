@@ -5,11 +5,12 @@ import { useAuth } from '../context/AuthContext'
 import { api, ApiError } from '../lib/api'
 import type { Category } from '../types'
 
-type Tier = 'basic' | 'standard' | 'premium'
+type Tier = 'basic' | 'standard' | 'pro'
 type PackageForm = {
   name: string
   description: string
   price: string
+  priceUsd: string
   deliveryDays: string
   revisions: string
   features: string[]
@@ -19,6 +20,7 @@ const emptyPackage = (name: string): PackageForm => ({
   name,
   description: '',
   price: '',
+  priceUsd: '',
   deliveryDays: '',
   revisions: '',
   features: [],
@@ -40,10 +42,11 @@ export default function PostGig() {
   const [tags, setTags] = useState<string[]>([])
   const [tagInput, setTagInput] = useState('')
   const [description, setDescription] = useState('')
+  const [pricingMode, setPricingMode] = useState<'pi_fixed' | 'usd_pegged'>('pi_fixed')
   const [packages, setPackages] = useState<Record<Tier, PackageForm>>({
     basic: emptyPackage('Basic'),
     standard: emptyPackage('Standard'),
-    premium: emptyPackage('Premium'),
+    pro: emptyPackage('Pro'),
   })
   const [activeTier, setActiveTier] = useState<Tier>('basic')
   const [featureInput, setFeatureInput] = useState('')
@@ -87,7 +90,7 @@ export default function PostGig() {
   }
 
   const step0Valid = title.trim().length >= 10 && category && image.trim()
-  const step1Valid = (['basic', 'standard', 'premium'] as Tier[]).every(
+  const step1Valid = (['basic', 'standard', 'pro'] as Tier[]).every(
     (t) => packages[t].name.trim() && +packages[t].price > 0 && +packages[t].deliveryDays > 0,
   )
   const step2Valid = description.trim().length >= 50
@@ -100,6 +103,7 @@ export default function PostGig() {
         name: p.name.trim(),
         description: p.description.trim(),
         price: Number(p.price),
+        ...(pricingMode === 'usd_pegged' && Number(p.priceUsd) > 0 ? { priceUsd: Number(p.priceUsd) } : {}),
         deliveryDays: Number(p.deliveryDays),
         revisions: Number(p.revisions) || 0,
         features: p.features,
@@ -108,13 +112,14 @@ export default function PostGig() {
         title: title.trim(),
         description: description.trim(),
         category,
+        pricingMode,
         image: image.trim(),
         tags,
         deliveryDays: Number(packages.basic.deliveryDays),
         packages: {
           basic: buildPkg(packages.basic),
           standard: buildPkg(packages.standard),
-          premium: buildPkg(packages.premium),
+          pro: buildPkg(packages.pro),
         },
       })
       navigate(`/gig/${res.gig.id}`)
@@ -192,8 +197,22 @@ export default function PostGig() {
 
         {step === 1 && (
           <div>
+            <div style={{ display: 'flex', gap: 8, marginBottom: 14, alignItems: 'center', flexWrap: 'wrap' }}>
+              <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-secondary)' }}>Pricing Mode:</span>
+              {(['pi_fixed', 'usd_pegged'] as const).map((m) => (
+                <button
+                  key={m}
+                  type="button"
+                  onClick={() => setPricingMode(m)}
+                  className={pricingMode === m ? 'btn btn-primary' : 'btn btn-outline'}
+                  style={{ padding: '6px 12px', fontSize: 12 }}
+                >
+                  {m === 'pi_fixed' ? 'Fixed Pi' : 'USD-Pegged (Live Pi Lock)'}
+                </button>
+              ))}
+            </div>
             <div style={{ display: 'flex', borderBottom: '1px solid var(--border)', marginBottom: 20 }}>
-              {(['basic', 'standard', 'premium'] as Tier[]).map((t) => (
+              {(['basic', 'standard', 'pro'] as Tier[]).map((t) => (
                 <button key={t} onClick={() => setActiveTier(t)} style={{ flex: 1, padding: '12px', fontSize: 13, fontWeight: 600, textTransform: 'capitalize', background: activeTier === t ? 'var(--primary-glow)' : 'none', color: activeTier === t ? 'var(--primary-light)' : 'var(--text-secondary)', borderBottom: activeTier === t ? '2px solid var(--primary)' : '2px solid transparent', cursor: 'pointer' }}>
                   {t}
                 </button>
@@ -211,7 +230,7 @@ export default function PostGig() {
               </div>
               <div className="grid-price-3">
                 <div>
-                  <label style={labelStyle}>Price (π) <span style={{ color: 'var(--error)' }}>*</span></label>
+                  <label style={labelStyle}>Price (Pi) <span style={{ color: 'var(--error)' }}>*</span></label>
                   <input type="number" min="1" value={packages[activeTier].price} onChange={(e) => updatePkg(activeTier, { price: e.target.value })} placeholder="50" style={inputStyle} />
                 </div>
                 <div>
@@ -260,11 +279,11 @@ export default function PostGig() {
             </div>
             <p style={{ color: 'var(--text-secondary)', fontSize: 14, lineHeight: 1.7, marginBottom: 20, whiteSpace: 'pre-wrap' }}>{description}</p>
             <div className="grid-price-3">
-              {(['basic', 'standard', 'premium'] as Tier[]).map((t) => (
+              {(['basic', 'standard', 'pro'] as Tier[]).map((t) => (
                 <div key={t} style={{ background: 'var(--bg-surface)', border: '1px solid var(--border)', borderRadius: 'var(--radius-sm)', padding: 16 }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 6 }}>
                     <span style={{ fontWeight: 600, fontSize: 14 }}>{packages[t].name}</span>
-                    <span style={{ color: 'var(--primary-light)', fontWeight: 700 }}><span className="pi-symbol">π</span> {packages[t].price}</span>
+                    <span style={{ color: 'var(--primary-light)', fontWeight: 700 }}>{packages[t].price} Pi</span>
                   </div>
                   <p style={{ fontSize: 12, color: 'var(--text-muted)' }}>{packages[t].deliveryDays} day delivery · {packages[t].revisions || 0} revisions</p>
                 </div>

@@ -112,7 +112,7 @@ export default function Browse() {
           <h1 style={{ fontSize: 24, marginBottom: 6 }}>All Gigs</h1>
         )}
         <p style={{ color: 'var(--text-secondary)', fontSize: 14 }}>
-          {loading ? 'Loading…' : `${filtered.length} services available`}
+          {loading ? 'Loading…' : `${filtered.length} ${filtered.length === 1 ? 'service' : 'services'} available`}
         </p>
       </div>
 
@@ -177,7 +177,7 @@ export default function Browse() {
               <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 6 }}>
                 <span style={{ fontSize: 13, color: 'var(--text-muted)' }}>Min</span>
                 <span style={{ fontSize: 13, fontWeight: 600, color: '#F0C040' }}>
-                  <span className="pi-symbol">π</span> {minBudget}
+                  {minBudget} Pi
                 </span>
               </div>
               <input
@@ -192,7 +192,7 @@ export default function Browse() {
               <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 6 }}>
                 <span style={{ fontSize: 13, color: 'var(--text-muted)' }}>Max</span>
                 <span style={{ fontSize: 13, fontWeight: 600, color: '#F0C040' }}>
-                  <span className="pi-symbol">π</span> {maxBudget === 500 ? '∞' : maxBudget}
+                  {maxBudget === 500 ? '∞' : maxBudget} Pi
                 </span>
               </div>
               <input
@@ -356,7 +356,7 @@ export default function Browse() {
 
           {/* Loading skeleton */}
           {loading && (
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))', gap: 16 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 260px), 1fr))', gap: 16 }}>
               {Array.from({ length: 6 }).map((_, i) => (
                 <div
                   key={i}
@@ -386,7 +386,7 @@ export default function Browse() {
             <div
               style={{
                 display: 'grid',
-                gridTemplateColumns: view === 'grid' ? 'repeat(auto-fill, minmax(260px, 1fr))' : '1fr',
+                gridTemplateColumns: view === 'grid' ? 'repeat(auto-fill, minmax(min(100%, 260px), 1fr))' : '1fr',
                 gap: 16,
               }}
             >

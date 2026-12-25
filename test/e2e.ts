@@ -2,7 +2,52 @@
  * E2E test — full order lifecycle on in-memory PGlite (NODE_ENV=test).
  * No external services. Run with: npm run test:e2e
  */
-import { initDb, pool } from '../server/db'
+import http from 'node:http'
+import type { AddressInfo } from 'node:net'
+import { initDb, pool, db } from '../server/db'
+import { orders } from '../shared/schema'
+import { eq } from 'drizzle-orm'
+
+// Local stub Pi App Studio /pi/auth/v1/login server for E2E verification.
+const STUB_TOKENS: Record<string, { uid: string; username: string }> = {
+  tok_buyerbob: { uid: 'pi_uid_buyerbob', username: 'buyerbob' },
+  tok_sellersam: { uid: 'pi_uid_sellersam', username: 'sellersam' },
+  tok_verified_pioneer: { uid: 'pi_uid_real_777', username: 'real_appstudio_pioneer' },
+}
+
+const appStudioStub = http.createServer((req, res) => {
+  if (req.method === 'POST' && req.url === '/pi/auth/v1/login') {
+    let raw = ''
+    req.on('data', (chunk) => { raw += chunk })
+    req.on('end', () => {
+      try {
+        const parsed = JSON.parse(raw || '{}') as { accessToken?: string }
+        const identity = parsed.accessToken ? STUB_TOKENS[parsed.accessToken] : undefined
+        if (!identity) {
+          res.writeHead(401, { 'Content-Type': 'application/json' })
+          res.end(JSON.stringify({ error: 'Invalid Pi accessToken' }))
+          return
+        }
+        res.writeHead(200, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify({
+          sessionToken: 'appstudio_stub_session_' + identity.uid,
+          user: identity,
+        }))
+      } catch {
+        res.writeHead(400, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify({ error: 'Bad JSON' }))
+      }
+    })
+    return
+  }
+  res.writeHead(404)
+  res.end()
+})
+
+await new Promise<void>((resolve) => appStudioStub.listen(0, '127.0.0.1', () => resolve()))
+const stubPort = (appStudioStub.address() as AddressInfo).port
+process.env.PI_APP_STUDIO_AUTH_URL = `http://127.0.0.1:${stubPort}/pi/auth/v1/login`
+
 
 // Must initDb BEFORE importing anything that accesses `db` at module level.
 await initDb()
@@ -48,7 +93,7 @@ function assertStatus(label: string, res: Res, expected: number) {
 // ── a) Login as buyerbob ─────────────────────────────────────────────────────
 console.log('\n[a] Login as buyerbob')
 {
-  const res = await agent.post('/api/auth/login').send({ username: 'buyerbob' })
+  const res = await agent.post('/api/auth/pi').send({ accessToken: 'tok_buyerbob' })
   assertStatus('POST /api/auth/login (buyerbob)', res, 200)
   assert('buyerbob user present', !!res.body?.user?.id, JSON.stringify(res.body))
 }
@@ -56,7 +101,7 @@ console.log('\n[a] Login as buyerbob')
 // ── b) Login as sellersam ────────────────────────────────────────────────────
 console.log('\n[b] Login as sellersam')
 {
-  const res = await agentSam.post('/api/auth/login').send({ username: 'sellersam' })
+  const res = await agentSam.post('/api/auth/pi').send({ accessToken: 'tok_sellersam' })
   assertStatus('POST /api/auth/login (sellersam)', res, 200)
   sellerId = res.body?.user?.id ?? ''
   assert('sellersam user present', !!sellerId, JSON.stringify(res.body))
@@ -351,11 +396,728 @@ console.log('\n[l] Saved gigs — bookmark CRUD + cross-user isolation')
   assertStatus('DELETE /me/saved/:gigId (idempotent) → 200', unsaveAgain, 200)
 }
 
+
+// ── m) Buyer Protection & Refunds ───────────────────────────────────────────
+console.log('\n[m] Buyer Protection & Refunds')
+{
+  // 1. Buyer cancels unfunded order
+  const o1 = await agent.post('/api/orders').send({ gigId, packageTier: 'basic', requirements: 'Cancel test' })
+  assertStatus('POST /api/orders (for cancel) → 201', o1, 201)
+  const o1Id = o1.body?.order?.id
+  const cancelRes = await agent.post(`/api/orders/${o1Id}/cancel`).send({})
+  assertStatus('POST /api/orders/:id/cancel (buyer, created) → 200', cancelRes, 200)
+  assert('cancelled order has status cancelled', cancelRes.body?.order?.status === 'cancelled', cancelRes.body?.order?.status)
+
+  // 2. Active non-overdue order: buyer cannot refund before disputing, then disputes & claims Buyer-Protection refund
+  const o2 = await agent.post('/api/orders').send({ gigId, packageTier: 'basic', requirements: 'Dispute refund test' })
+  assertStatus('POST /api/orders (for dispute refund) → 201', o2, 201)
+  const o2Id = o2.body?.order?.id
+  await agent.post(`/api/orders/${o2Id}/fund`).send({})
+
+  const earlyRefund = await agent.post(`/api/orders/${o2Id}/refund`).send({})
+  assertStatus('POST /api/orders/:id/refund (buyer, non-overdue in_progress) → 400', earlyRefund, 400)
+
+  const disputeRes = await agent.post(`/api/orders/${o2Id}/dispute`).send({ reason: 'Seller stopped responding to messages' })
+  assertStatus('POST /api/orders/:id/dispute (buyer, in_progress) → 200', disputeRes, 200)
+  assert('order status is disputed', disputeRes.body?.order?.status === 'disputed', disputeRes.body?.order?.status)
+
+  const detailDisputed = await agent.get(`/api/orders/${o2Id}`)
+  assert('buyerProtection.eligibleForBuyerRefund is true when disputed', detailDisputed.body?.order?.buyerProtection?.eligibleForBuyerRefund === true)
+
+  const buyerRefund = await agent.post(`/api/orders/${o2Id}/refund`).send({})
+  assertStatus('POST /api/orders/:id/refund (buyer, disputed) → 200', buyerRefund, 200)
+  assert('disputed order refunded by buyer protection', buyerRefund.body?.order?.status === 'refunded' && buyerRefund.body?.refundInitiator === 'buyer_protection')
+
+  // 3. Overdue non-delivery: buyer claims immediate refund without needing to dispute first
+  const o3 = await agent.post('/api/orders').send({ gigId, packageTier: 'basic', requirements: 'Overdue refund test' })
+  assertStatus('POST /api/orders (for overdue refund) → 201', o3, 201)
+  const o3Id = o3.body?.order?.id
+  await agent.post(`/api/orders/${o3Id}/fund`).send({})
+  // Backdate fundedAt past deliveryDays (e.g., 10 days ago)
+  await db.update(orders).set({ fundedAt: new Date(Date.now() - 10 * 24 * 60 * 60 * 1000) }).where(eq(orders.id, o3Id))
+
+  const detailOverdue = await agent.get(`/api/orders/${o3Id}`)
+  assert('buyerProtection.isOverdue is true', detailOverdue.body?.order?.buyerProtection?.isOverdue === true)
+  assert('buyerProtection.eligibleForBuyerRefund is true when overdue', detailOverdue.body?.order?.buyerProtection?.eligibleForBuyerRefund === true)
+
+  const overdueRefund = await agent.post(`/api/orders/${o3Id}/refund`).send({})
+  assertStatus('POST /api/orders/:id/refund (buyer, overdue) → 200', overdueRefund, 200)
+  assert('overdue order refunded by buyer protection', overdueRefund.body?.order?.status === 'refunded' && overdueRefund.body?.refundInitiator === 'buyer_protection')
+
+  // 4. Seller voluntary refund still works (no regression)
+  const o4 = await agent.post('/api/orders').send({ gigId, packageTier: 'basic', requirements: 'Seller refund test' })
+  const o4Id = o4.body?.order?.id
+  await agent.post(`/api/orders/${o4Id}/fund`).send({})
+  const sellerRefund = await agentSam.post(`/api/orders/${o4Id}/refund`).send({})
+  assertStatus('POST /api/orders/:id/refund (seller voluntary) → 200', sellerRefund, 200)
+  assert('seller voluntary refund succeeded', sellerRefund.body?.order?.status === 'refunded' && sellerRefund.body?.refundInitiator === 'seller')
+}
+
+
+// ── n) QA Bugfix Regressions (my-gigs, impersonation guard, 48h review window) ─
+console.log('\n[n] QA Bugfix Regressions')
+{
+  // 1. GET /api/me/gigs
+  const anonMyGigs = await request(app).get('/api/me/gigs')
+  assertStatus('GET /api/me/gigs (no auth) → 401', anonMyGigs, 401)
+  const samMyGigs = await agentSam.get('/api/me/gigs')
+  assertStatus('GET /api/me/gigs (sellersam) → 200', samMyGigs, 200)
+  assert('sellersam /api/me/gigs contains created gig', Array.isArray(samMyGigs.body) && samMyGigs.body.some((g: { id: string }) => g.id === gigId))
+
+  // 2. Arbitrary username-only login (without Pi accessToken) is rejected with 401
+  const impRes = await request(app).post('/api/auth/login').send({ username: 'priyasharma' })
+  assertStatus('POST /api/auth/login (username-only without accessToken) → 401', impRes, 401)
+
+  // 3. Delivered order -> dispute -> immediate buyer self-refund blocked (48h review window) -> unlocks after 48h
+  const o5 = await agent.post('/api/orders').send({ gigId, packageTier: 'basic', requirements: 'Delivered dispute review window test' })
+  assertStatus('POST /api/orders (for delivered dispute) → 201', o5, 201)
+  const o5Id = o5.body?.order?.id
+  await agent.post(`/api/orders/${o5Id}/fund`).send({})
+  await agentSam.post(`/api/orders/${o5Id}/deliver`).send({ deliveryNote: 'Completed work attached' })
+  const d5 = await agent.post(`/api/orders/${o5Id}/dispute`).send({ reason: 'Checking 48h review window enforcement' })
+  assertStatus('POST /api/orders/:id/dispute (delivered) → 200', d5, 200)
+
+  const instantRefund = await agent.post(`/api/orders/${o5Id}/refund`).send({})
+  assertStatus('POST /api/orders/:id/refund (buyer, delivered dispute within 48h) → 400', instantRefund, 400)
+  assert('reviewWindowEndsAt returned on 400', typeof instantRefund.body?.reviewWindowEndsAt === 'string')
+
+  // Backdate disputedAt > 48h ago -> buyer refund now unlocks
+  await db.update(orders).set({ disputedAt: new Date(Date.now() - 49 * 60 * 60 * 1000) }).where(eq(orders.id, o5Id))
+  const afterWindowRefund = await agent.post(`/api/orders/${o5Id}/refund`).send({})
+  assertStatus('POST /api/orders/:id/refund (buyer, delivered dispute after 48h) → 200', afterWindowRefund, 200)
+  assert('refund succeeded after 48h review window', afterWindowRefund.body?.order?.status === 'refunded')
+}
+
+
+// ── o) Official Pi App Studio Auth Spec & Headers ───────────────────────────
+console.log('\n[o] Official Pi App Studio Auth Spec & Headers')
+{
+  // 1. Spoofed body/query/headers are completely ignored; only App Studio identity is trusted
+  const spoofAgent = request.agent(app)
+  const spoofRes = await spoofAgent
+    .post('/api/auth/pi?uid=evil_query_uid&username=evil_query_user')
+    .set('x-pi-uid', 'evil_header_uid')
+    .set('x-pi-username', 'evil_header_user')
+    .send({
+      accessToken: 'tok_verified_pioneer',
+      uid: 'spoofed_uid',
+      username: 'spoofed_admin',
+      user: { uid: 'spoofed_nested_uid', username: 'spoofed_nested_user' },
+    })
+  assertStatus('POST /api/auth/pi (with spoofed client fields) → 200', spoofRes, 200)
+  assert('user.piUid matches App Studio uid (not spoofed)', spoofRes.body?.user?.piUid === 'pi_uid_real_777', spoofRes.body?.user?.piUid)
+  assert('user.username matches App Studio username (not spoofed)', spoofRes.body?.user?.username === 'real_appstudio_pioneer', spoofRes.body?.user?.username)
+  const bearerToken: string = spoofRes.body?.sessionToken ?? ''
+  assert('signed sessionToken returned', typeof bearerToken === 'string' && bearerToken.includes('.'))
+
+  // 2. Both cookie session AND Authorization: Bearer token authenticate GET /api/auth/me
+  const cookieMe = await spoofAgent.get('/api/auth/me')
+  assertStatus('GET /api/auth/me (cookie session) → 200', cookieMe, 200)
+  assert('cookie /me returns exact App Studio identity', cookieMe.body?.user?.piUid === 'pi_uid_real_777' && cookieMe.body?.user?.username === 'real_appstudio_pioneer')
+
+  const bearerMe = await request(app).get('/api/auth/me').set('Authorization', `Bearer ${bearerToken}`)
+  assertStatus('GET /api/auth/me (Bearer sessionToken) → 200', bearerMe, 200)
+  assert('Bearer /me returns exact App Studio identity', bearerMe.body?.user?.piUid === 'pi_uid_real_777' && bearerMe.body?.user?.username === 'real_appstudio_pioneer')
+
+  // 3. Rejected App Studio token returns 401 and sets no session
+  const badRes = await request(app).post('/api/auth/pi').send({ accessToken: 'tok_invalid_rejected' })
+  assertStatus('POST /api/auth/pi (rejected by App Studio) → 401', badRes, 401)
+  assert('rejected auth returns no sessionToken', !badRes.body?.sessionToken)
+  assert('rejected auth sets no session cookie', !badRes.headers['set-cookie'])
+
+  // 4. Headers omit X-Frame-Options and enforce exact CSP directives
+  const hdrRes = await request(app).get('/api/health')
+  assertStatus('GET /api/health → 200', hdrRes, 200)
+  assert('X-Frame-Options header is absent', hdrRes.headers['x-frame-options'] === undefined, String(hdrRes.headers['x-frame-options']))
+  const csp = String(hdrRes.headers['content-security-policy'] ?? '')
+  assert("CSP includes script-src 'self' https://sdk.minepi.com", csp.includes("script-src 'self' https://sdk.minepi.com"), csp)
+  assert("CSP includes connect-src 'self' https://socialchain.app", csp.includes("connect-src 'self' https://socialchain.app"), csp)
+  assert("CSP includes frame-ancestors 'self' https://*.pinet.com https://*.minepi.com", csp.includes("frame-ancestors 'self' https://*.pinet.com https://*.minepi.com"), csp)
+  assert('CSP does NOT contain App Studio backend origin', !csp.includes('appstudio-u7cm9zhmha0ruwv8.piappengine.com'), csp)
+  assert('CSP connect-src does NOT contain wildcard *', !/connect-src[^;]*\*/.test(csp), csp)
+}
+
+
+// ── p) Eight Marketplace Features & Pi Auth Timeout ─────────────────────────
+console.log('\n[p] Eight Marketplace Features & Pi Auth Timeout')
+{
+  // Feature 1, 4, 7: Catalog gigs have Basic/Standard/Pro, foundingFreelancer, verifiedSkills, portfolio, onTimeDeliveryScore
+  const catRes = await request(app).get('/api/gigs')
+  assertStatus('GET /api/gigs → 200', catRes, 200)
+  const allGigs = catRes.body as Array<{
+    id: string
+    packages: { basic?: { price: number }; standard?: { price: number }; pro?: { price: number } }
+    seller: { id: string; foundingFreelancer?: boolean; verifiedSkills?: string[]; portfolio?: unknown[]; onTimeDeliveryScore?: number }
+  }>
+  assert('Catalog gigs expose Basic/Standard/Pro tiers', allGigs.length > 0 && Boolean(allGigs[0].packages.basic && allGigs[0].packages.standard && allGigs[0].packages.pro))
+  assert('Seeded seller exposes foundingFreelancer, verifiedSkills, and portfolio', allGigs.some((g) => g.seller.foundingFreelancer === true && (g.seller.verifiedSkills?.length ?? 0) > 0 && (g.seller.portfolio?.length ?? 0) > 0))
+  assert('Seeded seller exposes onTimeDeliveryScore (0-100)', typeof allGigs[0].seller.onTimeDeliveryScore === 'number' && allGigs[0].seller.onTimeDeliveryScore >= 80)
+
+  // Feature 4: GET /api/sellers/:id alias & PUT /api/me/profile
+  const spRes = await request(app).get(`/api/sellers/${allGigs[0].seller.id}`)
+  assertStatus('GET /api/sellers/:id → 200', spRes, 200)
+  assert('Seller profile includes portfolio array & onTimeDeliveryScore', Array.isArray(spRes.body?.user?.portfolio) && spRes.body?.user?.onTimeDeliveryScore >= 80)
+
+  const profUp = await agentSam.put('/api/me/profile').send({
+    verifiedSkills: ['Pi SDK Auth', 'TypeScript'],
+    portfolio: [{ id: 'pf_e2e_1', title: 'Pi Escrow Portal', description: 'Live Pi dApp', category: 'Development', imageUrl: 'https://images.unsplash.com/photo-1639762681485-074b7f938ba0?w=400', linkUrl: 'https://bazaarwork-app.pages.dev' }],
+  })
+  assertStatus('PUT /api/me/profile updates portfolio & verifiedSkills → 200', profUp, 200)
+  assert('Updated profile persists verifiedSkills & portfolio', profUp.body?.user?.verifiedSkills?.includes('Pi SDK Auth') && profUp.body?.user?.portfolio?.length === 1)
+  const samId = profUp.body.user.id as string
+
+  // Feature 1: Create gig with Basic / Standard / Pro tiers
+  const proGigRes = await agentSam.post('/api/gigs').send({
+    title: 'Build a Production Pi dApp with Milestone Escrow',
+    description: 'End-to-end Pi Network application architecture, Pi SDK authentication, milestone checkout, and Cloudflare deployment.',
+    category: 'development',
+    image: 'https://images.unsplash.com/photo-1639762681485-074b7f938ba0?w=600&q=80',
+    tags: ['Pi Network', 'Escrow'],
+    deliveryDays: 5,
+    packages: {
+      basic: { name: 'Basic', description: 'Starter MVP', price: 20, deliveryDays: 3, revisions: 1, features: ['Core flow'] },
+      standard: { name: 'Standard', description: 'Full build', price: 40, deliveryDays: 5, revisions: 2, features: ['Core flow', 'Tests'] },
+      pro: { name: 'Pro', description: 'Complete launch', price: 60, deliveryDays: 7, revisions: 4, features: ['Core flow', 'Tests', 'Priority support'] },
+    },
+  })
+  assertStatus('POST /api/gigs with Basic/Standard/Pro → 201', proGigRes, 201)
+  const proGigId = proGigRes.body.gig.id as string
+
+  // Feature 2: Milestone-based Pi escrow
+  const badMs = await agent.post('/api/orders').send({
+    gigId: proGigId,
+    packageTier: 'pro',
+    requirements: 'Build with milestones',
+    milestones: [
+      { title: 'M1', amountPi: 10, dueDays: 3 },
+      { title: 'M2', amountPi: 10, dueDays: 7 },
+    ],
+  })
+  assertStatus('POST /api/orders with mismatched milestone sum → 400', badMs, 400)
+
+  const msOrderRes = await agent.post('/api/orders').send({
+    gigId: proGigId,
+    packageTier: 'pro',
+    requirements: 'Deliver milestone 1 and milestone 2',
+    milestones: [
+      { title: 'Milestone 1: Architecture', description: 'Initial spec & prototype', amountPi: 25, dueDays: 3 },
+      { title: 'Milestone 2: Final Launch', description: 'Production deploy & handoff', amountPi: 35, dueDays: 7 },
+    ],
+  })
+  assertStatus('POST /api/orders (pro tier + 2 milestones summing to 60 Pi) → 201', msOrderRes, 201)
+  const msOrder = msOrderRes.body.order as { id: string; packageTier: string; milestones: Array<{ id: string; status: string }> }
+  assert('Order tier is pro and has 2 pending milestones', msOrder.packageTier === 'pro' && msOrder.milestones.length === 2 && msOrder.milestones[0].status === 'pending')
+
+  const fundMs = await agent.post(`/api/orders/${msOrder.id}/fund`).send({})
+  assertStatus('Fund milestone order → 200', fundMs, 200)
+  const msListRes = await agent.get(`/api/orders/${msOrder.id}/milestones`)
+  assertStatus('GET /api/orders/:id/milestones → 200', msListRes, 200)
+  const msList = msListRes.body.milestones as Array<{ id: string; status: string }>
+  assert('Milestones transition to funded when order is funded', msList.every((m) => m.status === 'funded'))
+
+  const sub1 = await agentSam.post(`/api/orders/${msOrder.id}/milestones/${msList[0].id}/submit`).send({ deliverableNote: 'Architecture doc & prototype ready' })
+  assertStatus('Seller submits milestone 1 → 200', sub1, 200)
+  const app1 = await agent.post(`/api/orders/${msOrder.id}/milestones/${msList[0].id}/approve`).send({})
+  assertStatus('Buyer approves milestone 1 → 200', app1, 200)
+  assert('Order not yet completed after milestone 1 of 2', app1.body?.orderCompleted === false)
+
+  const sub2 = await agentSam.post(`/api/orders/${msOrder.id}/milestones/${msList[1].id}/submit`).send({ deliverableNote: 'Final build deployed and verified' })
+  assertStatus('Seller submits milestone 2 → 200', sub2, 200)
+  const app2 = await agent.post(`/api/orders/${msOrder.id}/milestones/${msList[1].id}/approve`).send({})
+  assertStatus('Buyer approves milestone 2 → 200', app2, 200)
+  assert('All milestones released auto-completes order', app2.body?.orderCompleted === true && app2.body?.order?.status === 'completed')
+
+  // Feature 7: Bidirectional reviews (buyer reviews seller AND seller reviews client)
+  const revBuyer = await agent.post(`/api/orders/${msOrder.id}/review`).send({ rating: 5, comment: 'Outstanding milestone execution!' })
+  const revSeller = await agentSam.post(`/api/orders/${msOrder.id}/review`).send({ rating: 5, comment: 'Clear requirements and prompt approvals!' })
+  assertStatus('Buyer reviews seller on completed order → 201', revBuyer, 201)
+  assertStatus('Seller reviews client on completed order → 201', revSeller, 201)
+
+  // Feature 3: One-tap rebooking from completed order
+  const rebookRes = await agent.post(`/api/orders/${msOrder.id}/rebook`).send({})
+  assertStatus('POST /api/orders/:id/rebook on completed order → 201', rebookRes, 201)
+  const rebooked = rebookRes.body.order as { id: string; gigId: string; packageTier: string; milestones: unknown[] }
+  assert('Rebooked order clones gig, tier, and 2 milestones', rebooked.id !== msOrder.id && rebooked.gigId === proGigId && rebooked.packageTier === 'pro' && rebooked.milestones.length === 2)
+  const badRebook = await agent.post(`/api/orders/${rebooked.id}/rebook`).send({})
+  assertStatus('Rebooking unfunded order rejected → 400', badRebook, 400)
+
+  // Feature 8: Revision request + redelivery workflow
+  await agent.post(`/api/orders/${rebooked.id}/fund`).send({})
+  await agentSam.post(`/api/orders/${rebooked.id}/deliver`).send({ deliveryNote: 'Initial delivery v1' })
+  const badRevReq = await agent.post(`/api/orders/${rebooked.id}/request-revision`).send({ note: 'no' })
+  assertStatus('Revision request with <4 char note rejected → 400', badRevReq, 400)
+  const revReq = await agent.post(`/api/orders/${rebooked.id}/request-revision`).send({ note: 'Please adjust the mobile header spacing.' })
+  assertStatus('Buyer requests revision on delivered order → 200', revReq, 200)
+  assert('Order transitions to revision_requested with revisionCount=1', revReq.body?.order?.status === 'revision_requested' && revReq.body?.order?.revisionCount === 1)
+  const redeliver = await agentSam.post(`/api/orders/${rebooked.id}/deliver`).send({ deliveryNote: 'Updated mobile header spacing v2' })
+  assertStatus('Seller redelivers after revision request → 200', redeliver, 200)
+  assert('Order returns to delivered after redelivery', redeliver.body?.order?.status === 'delivered')
+
+  // Feature 5: Pre-booking in-app chat with file/brief attachments
+  const inqRes = await agent.post('/api/inquiries').send({
+    gigId: proGigId,
+    sellerId: samId,
+    message: 'Hi! Here is our project brief before booking.',
+    attachments: [{ name: 'project-brief.txt', mimeType: 'text/plain', size: 128, url: 'data:text/plain;base64,SGVsbG8gUGk=' }],
+  })
+  assertStatus('POST /api/inquiries with attachment → 201', inqRes, 201)
+  const inqId = inqRes.body.inquiry.id as string
+  const replyRes = await agentSam.post(`/api/inquiries/${inqId}/messages`).send({ body: 'Got the brief! Happy to build this in 2 milestones.' })
+  assertStatus('Seller replies in pre-booking inquiry → 201', replyRes, 201)
+  const msgsRes = await agent.get(`/api/inquiries/${inqId}/messages`)
+  assertStatus('GET /api/inquiries/:id/messages → 200', msgsRes, 200)
+  const msgs = msgsRes.body.messages as Array<{ attachments: unknown[] }>
+  assert('Inquiry thread has 2 messages and preserves attachment', msgs.length === 2 && msgs[0].attachments.length === 1)
+  const listInqRes = await agentSam.get('/api/inquiries')
+  assertStatus('GET /api/inquiries for seller → 200', listInqRes, 200)
+  assert('Seller sees inquiry in inbox', (listInqRes.body.inquiries as Array<{ id: string }>).some((i) => i.id === inqId))
+
+  // Feature 6: Dynamic OG & Twitter meta tag injection helper
+  const { injectGigMetaTags } = await import('../shared/marketplace')
+  const ogHtml = injectGigMetaTags(
+    '<!doctype html><html><head><title>BazaarWork</title></head><body></body></html>',
+    { id: proGigId, title: 'Build a Production Pi dApp', description: 'Escrow protected Pi service', image: 'https://example.com/img.jpg', pricePi: 20, sellerName: 'Alex' },
+    'https://bazaarwork-app.pages.dev',
+  )
+  assert('injectGigMetaTags injects og:title and twitter:card', ogHtml.includes('property="og:title"') && ogHtml.includes('name="twitter:card"') && ogHtml.includes('Build a Production Pi dApp'))
+
+  // QA Bugfix: Pi.authenticate 10-second timeout prevents indefinite hang outside Pi Browser
+  const { authenticateWithPi, PI_BROWSER_REQUIRED_MSG } = await import('../src/lib/pi')
+  const prevWin = (globalThis as Record<string, unknown>).window
+  ;(globalThis as Record<string, unknown>).window = {
+    Pi: {
+      init: () => {},
+      authenticate: () => new Promise(() => {}), // hangs forever outside Pi Browser
+    },
+  }
+  let timeoutErrMsg = ''
+  try {
+    await authenticateWithPi(60)
+  } catch (err) {
+    timeoutErrMsg = err instanceof Error ? err.message : String(err)
+  } finally {
+    ;(globalThis as Record<string, unknown>).window = prevWin
+  }
+  assert('Hanging Pi.authenticate rejects on timeout with Pi Browser guidance', timeoutErrMsg === PI_BROWSER_REQUIRED_MSG, timeoutErrMsg)
+}
+
+
+// ── q) Monetization & Anti-Leakage Suite (4 BUILD NOW Features) ─────────────
+process.env.ALLOW_SIMULATED_PAYMENTS = 'true'
+console.log('\n[q] Monetization & Anti-Leakage Suite (4 BUILD NOW Features)')
+{
+  const { setTestPiUsdRate } = await import('../shared/piPrice')
+  const { gigBoosts } = await import('../shared/schema')
+
+  // Feature 3: Live Pi/USD Rate Service + USD-Pegged Gig Package with 15-min Conversion Lock
+  setTestPiUsdRate(0.26)
+  const rateRes = await request(app).get('/api/rates/pi-usd')
+  assertStatus('GET /api/rates/pi-usd → 200', rateRes, 200)
+  assert('Rate endpoint returns locked test rate 0.26 USD/Pi and 15m lock window', rateRes.body?.piUsdRate === 0.26 && rateRes.body?.lockWindowMinutes === 15)
+
+  const usdGigRes = await agentSam.post('/api/gigs').send({
+    title: 'USD-Pegged Pi Smart Contract & Wallet UX Audit',
+    description: 'Comprehensive security and UX review priced in USD with live 15-minute Pi checkout rate lock.',
+    category: 'development',
+    pricingMode: 'usd_pegged',
+    image: 'https://images.unsplash.com/photo-1558494949-ef010cbdcc31?w=600&q=80',
+    tags: ['Audit', 'USD-Pegged'],
+    deliveryDays: 4,
+    packages: {
+      basic: { name: 'Basic', description: 'USD starter audit', price: 150, priceUsd: 39, deliveryDays: 3, revisions: 1, features: ['Security checklist'] },
+      standard: { name: 'Standard', description: 'Full audit', price: 300, priceUsd: 78, deliveryDays: 5, revisions: 2, features: ['Full audit', 'Fix verification'] },
+      pro: { name: 'Pro', description: 'Enterprise audit', price: 500, priceUsd: 130, deliveryDays: 7, revisions: 4, features: ['Full audit', 'Live review'] },
+    },
+  })
+  assertStatus('POST /api/gigs (usd_pegged) → 201', usdGigRes, 201)
+  const usdGigId = usdGigRes.body.gig.id as string
+
+  // Feature 1 + 3: Order on USD-pegged gig ($39 @ $0.26/Pi = 150 Pi subtotal + 5% buyer fee = 7.5 Pi, total = 157.5 Pi, 0% freelancer fee)
+  const usdOrdRes = await agent.post('/api/orders').send({
+    gigId: usdGigId,
+    packageTier: 'basic',
+    requirements: 'Audit our Pi escrow contract with watermarked report preview.',
+  })
+  assertStatus('POST /api/orders (usd_pegged + 5% buyer fee) → 201', usdOrdRes, 201)
+  const uo = usdOrdRes.body.order
+  assert('USD-pegged order locks 150 Pi subtotal at $0.26/Pi with 15-min expiry', uo.subtotalPi === 150 && uo.subtotalUsd === 39 && uo.lockedPiUsdRate === 0.26 && Boolean(uo.rateLockExpiresAt))
+  assert('5% buyer service fee is exact (7.5 Pi) and totalPi is 157.5 Pi', uo.feeBps === 500 && uo.platformFeePi === 7.5 && uo.totalPi === 157.5)
+  assert('Freelancer receives 100% of subtotalPi (amountPi === 150, 0% seller commission)', uo.amountPi === 150)
+
+  // Fund order -> buyer_service_fee ledger entry becomes collected
+  const fundUsd = await agent.post(`/api/orders/${uo.id}/fund`).send({})
+  assertStatus('Fund USD-pegged order → 200', fundUsd, 200)
+
+  // Feature 2: Watermarked Preview Deliverable Locker
+  const secretPayload = 'CONFIDENTIAL_AUDIT_REPORT_FINAL_UNWATERMARKED_SOURCE_999'
+  const upDel = await agentSam.post(`/api/orders/${uo.id}/deliverables`).send({
+    filename: 'pi-escrow-audit-final.txt',
+    mimeType: 'text/plain',
+    data: secretPayload,
+  })
+  assertStatus('POST /api/orders/:id/deliverables (seller uploads) → 201', upDel, 201)
+  const delId = upDel.body.deliverable.id as string
+  assert('Uploaded deliverable is locked and has watermarked preview URL', upDel.body.deliverable.locked === true && String(upDel.body.deliverable.previewWatermarkedUrl).startsWith('data:text/plain'))
+
+  const listDelBefore = await agent.get(`/api/orders/${uo.id}/deliverables`)
+  assertStatus('GET /api/orders/:id/deliverables (buyer before completion) → 200', listDelBefore, 200)
+  assert('Buyer sees locked=true and downloadUrl=null before completion', listDelBefore.body.locked === true && listDelBefore.body.deliverables[0].downloadUrl === null)
+
+  const dlBlocked = await agent.get(`/api/orders/${uo.id}/deliverables/${delId}/download`)
+  assertStatus('Buyer original download BEFORE completion returns HTTP 403', dlBlocked, 403)
+
+  // Seller delivers, buyer completes -> deliverable unlocks!
+  await agentSam.post(`/api/orders/${uo.id}/deliver`).send({ deliveryNote: 'Final audit uploaded to locker.' })
+  const compUsd = await agent.post(`/api/orders/${uo.id}/complete`).send({})
+  assertStatus('Buyer completes order → 200', compUsd, 200)
+
+  const dlUnlocked = await agent.get(`/api/orders/${uo.id}/deliverables/${delId}/download`)
+  assertStatus('Buyer original download AFTER completion returns HTTP 200', dlUnlocked, 200)
+  assert('Unlocked download returns exact original unwatermarked payload', dlUnlocked.body.originalFileData === secretPayload)
+
+  // Feature 4: Seller-Side Advertising & Visibility Suite (Paid in Pi, 0% Seller Commission)
+  // 4a. Paid Gig Boosts (38 Pi Category Pin & 95 Pi Homepage Spotlight) + Impressions/Clicks + Auto-Expiry
+  const boostCat = await agentSam.post('/api/boosts/gigs').send({ gigId: usdGigId, placement: 'category_pin' })
+  assertStatus('POST /api/boosts/gigs (38 Pi category_pin) → 201', boostCat, 201)
+  assert('Category pin price is exact 38 Pi', boostCat.body.boost.pricePi === 38)
+  const boostCatId = boostCat.body.boost.id as string
+
+  const boostSpot = await agentSam.post('/api/boosts/gigs').send({ gigId: usdGigId, placement: 'homepage_spotlight' })
+  assertStatus('POST /api/boosts/gigs (95 Pi homepage_spotlight) → 201', boostSpot, 201)
+  assert('Homepage spotlight price is exact 95 Pi', boostSpot.body.boost.pricePi === 95)
+  const boostSpotId = boostSpot.body.boost.id as string
+
+  await request(app).post(`/api/boosts/gigs/${boostSpotId}/impression`).send({})
+  await request(app).post(`/api/boosts/gigs/${boostSpotId}/impression`).send({})
+  const clickRes = await request(app).post(`/api/boosts/gigs/${boostSpotId}/click`).send({})
+  assertStatus('POST /api/boosts/gigs/:id/click → 200', clickRes, 200)
+  assert('Boost tracks 2 impressions and 1 click', clickRes.body.boost.impressions === 2 && clickRes.body.boost.clicks === 1)
+
+  const gigsBoosted = await request(app).get('/api/gigs')
+  assertStatus('GET /api/gigs with active boosts → 200', gigsBoosted, 200)
+  assert('Boosted gig is sorted first with isSponsored=true & homepage_spotlight', gigsBoosted.body[0]?.id === usdGigId && gigsBoosted.body[0]?.isSponsored === true && gigsBoosted.body[0]?.sponsoredPlacement === 'homepage_spotlight')
+
+  // Expire both boosts in DB -> verify auto-expiry removes Sponsored flag from GET /api/gigs
+  const past = new Date(Date.now() - 60_000)
+  await db.update(gigBoosts).set({ expiresAt: past }).where(eq(gigBoosts.id, boostCatId))
+  await db.update(gigBoosts).set({ expiresAt: past }).where(eq(gigBoosts.id, boostSpotId))
+  const gigsExpired = await request(app).get('/api/gigs')
+  const usdGigAfterExpiry = (gigsExpired.body as Array<{ id: string; isSponsored: boolean }>).find((g) => g.id === usdGigId)
+  assert('Expired boosts are automatically excluded (isSponsored=false)', usdGigAfterExpiry?.isSponsored === false)
+
+  // 4b. Verified Pioneer Pro Subscription (190 Pi/mo + 2 boost credits + credit redemption)
+  const proSubRes = await agentSam.post('/api/subscriptions/pro').send({})
+  assertStatus('POST /api/subscriptions/pro (190 Pi/mo) → 201', proSubRes, 201)
+  assert('Pro subscription grants 2 included boost credits at 190 Pi', proSubRes.body.subscription.pricePi === 190 && proSubRes.body.subscription.boostCreditsRemaining === 2)
+
+  const creditBoost = await agentSam.post('/api/boosts/gigs').send({ gigId: usdGigId, placement: 'category_pin', useProCredit: true })
+  assertStatus('POST /api/boosts/gigs redeeming 1 Pro boost credit → 201', creditBoost, 201)
+  assert('Redeemed credit boost costs 0 Pi and decrements remaining credits to 1', creditBoost.body.usedCredit === true && creditBoost.body.boost.pricePi === 0)
+  const proCheck = await agentSam.get('/api/subscriptions/pro/me')
+  assert('GET /api/subscriptions/pro/me shows 1 credit remaining', proCheck.body.active === true && proCheck.body.subscription.boostCreditsRemaining === 1)
+
+  // 4c. Job Briefs & Featured Proposal Bid Boost (15 Pi, pinned to top)
+  const briefRes = await agent.post('/api/briefs').send({
+    title: 'Build Pi Network Marketplace Analytics Widget',
+    description: 'Looking for a Pi developer to build a real-time analytics widget with clean dark UI.',
+    category: 'development',
+    budgetPi: 120,
+    budgetUsd: 31.2,
+  })
+  assertStatus('POST /api/briefs → 201', briefRes, 201)
+  const briefId = briefRes.body.brief.id as string
+
+  const prop1 = await agentSam.post(`/api/briefs/${briefId}/proposals`).send({
+    coverLetter: 'First standard proposal without boost.',
+    bidPi: 110,
+    deliveryDays: 5,
+  })
+  const prop2 = await agentSam.post(`/api/briefs/${briefId}/proposals`).send({
+    coverLetter: 'Second proposal that will be boosted to the top as Featured.',
+    bidPi: 115,
+    deliveryDays: 4,
+  })
+  assertStatus('POST /api/briefs/:id/proposals (1) → 201', prop1, 201)
+  assertStatus('POST /api/briefs/:id/proposals (2) → 201', prop2, 201)
+  const prop2Id = prop2.body.proposal.id as string
+
+  const bidBoostRes = await agentSam.post(`/api/briefs/${briefId}/proposals/${prop2Id}/boost`).send({})
+  assertStatus('POST /api/briefs/:id/proposals/:id/boost (15 Pi) → 200', bidBoostRes, 200)
+  assert('Boosted proposal is marked featured=true at 15 Pi', bidBoostRes.body.proposal.featured === true && bidBoostRes.body.pricePi === 15)
+
+  const briefDetail = await request(app).get(`/api/briefs/${briefId}`)
+  assertStatus('GET /api/briefs/:id → 200', briefDetail, 200)
+  assert('Featured boosted proposal is sorted to index 0 of job brief', briefDetail.body.proposals[0]?.id === prop2Id && briefDetail.body.proposals[0]?.featured === true)
+
+  // Feature 1 & 4: Unified Platform Revenue Ledger across ALL 4 revenue sources
+  const revRes = await agentSam.get('/api/platform/revenue')
+  assertStatus('GET /api/platform/revenue → 200', revRes, 200)
+  const rev = revRes.body
+  assert('Revenue ledger enforces 0% freelancer commission', rev.freelancerCommissionBps === 0 && rev.feeBps === 500)
+  assert('buyer_service_fee bucket collected > 0 Pi', rev.bySource.buyer_service_fee.revenuePi >= 7.5 && rev.bySource.buyer_service_fee.count >= 1)
+  assert('gig_boost bucket collected exact 133 Pi (38 + 95 + 0 credit)', rev.bySource.gig_boost.revenuePi === 133)
+  assert('pro_subscription bucket collected exact 190 Pi', rev.bySource.pro_subscription.revenuePi === 190)
+  assert('bid_boost bucket collected exact 15 Pi', rev.bySource.bid_boost.revenuePi === 15)
+  const expectedSum = Number((
+    rev.bySource.buyer_service_fee.revenuePi +
+    rev.bySource.gig_boost.revenuePi +
+    rev.bySource.pro_subscription.revenuePi +
+    rev.bySource.bid_boost.revenuePi
+  ).toFixed(6))
+  assert('totalPlatformRevenuePi equals exact sum of all 4 revenue_source buckets', rev.totalPlatformRevenuePi === expectedSum, `got ${rev.totalPlatformRevenuePi} vs ${expectedSum}`)
+
+  setTestPiUsdRate(null)
+}
+
+
+// ── [r] Remaining 5 Gaps: Retainers, Dispute Evidence Timeline, Buyer Fee Floor, Contact Redaction, PiPeg ──
+console.log('\n[r] 5 Remaining Gaps (Retainers, Dispute Timeline, Fee Floor, Redaction, PiPeg)')
+{
+  // 1. Monthly Recurring Retainers
+  const gigsRes = await request(app).get('/api/gigs')
+  const gigList = Array.isArray(gigsRes.body) ? gigsRes.body : (gigsRes.body.gigs ?? gigsRes.body.items ?? [])
+  const samGig = gigList.find((g: any) => g.title?.includes('USD-Pegged')) ?? gigList[0]
+  const retCreate = await agent.post('/api/retainers').send({
+    gigId: samGig.id,
+    monthlySubtotalPi: 100,
+    billingCycleDays: 30,
+    title: 'Monthly Pi Smart Contract Support',
+  })
+  assert('Create monthly retainer returns 201 with 5% buyer fee (105 Pi total)', retCreate.status === 201 && retCreate.body.retainer.totalMonthlyPi === 105 && retCreate.body.retainer.cyclesCompleted === 1)
+  const retId = retCreate.body.retainer.id
+
+  const retMe = await agent.get('/api/retainers/me')
+  assert('GET /api/retainers/me includes created retainer', retMe.status === 200 && retMe.body.retainers.some((r: any) => r.id === retId))
+
+  const retRenew = await agent.post(`/api/retainers/${retId}/renew`).send({})
+  assert('Renew retainer increments cyclesCompleted to 2 with 0% freelancer commission', retRenew.status === 200 && retRenew.body.retainer.cyclesCompleted === 2 && retRenew.body.feeBreakdown.freelancerCommissionBps === 0)
+
+  const retPause = await agent.post(`/api/retainers/${retId}/pause`).send({})
+  assert('Pause retainer sets status=paused', retPause.status === 200 && retPause.body.retainer.status === 'paused')
+
+  const retResume = await agent.post(`/api/retainers/${retId}/resume`).send({})
+  assert('Resume retainer sets status=active', retResume.status === 200 && retResume.body.retainer.status === 'active')
+
+  const retCancel = await agent.post(`/api/retainers/${retId}/cancel`).send({})
+  assert('Cancel retainer sets status=cancelled', retCancel.status === 200 && retCancel.body.retainer.status === 'cancelled')
+
+  // 2. Buyer Fee Floor (5 Pi order -> 0.5 Pi floor instead of 0.25 Pi)
+  const tinyGigRes = await agentSam.post('/api/gigs').send({
+    title: 'Quick 5 Pi Logo Tweak',
+    image: 'https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?w=800',
+    description: 'Fast minor color adjustment for Pi apps.',
+    category: 'Design',
+    tags: ['logo', 'quick'],
+    packages: {
+      basic: { name: 'Basic', price: 5, deliveryDays: 1, revisions: 1, description: 'Quick tweak', features: ['1 edit'] },
+      standard: { name: 'Standard', price: 15, deliveryDays: 2, revisions: 2, description: 'Standard', features: ['2 edits'] },
+      premium: { name: 'Premium', price: 30, deliveryDays: 3, revisions: 3, description: 'Premium', features: ['3 edits'] },
+    },
+  })
+  assertStatus('Create 5 Pi micro-gig → 201', tinyGigRes, 201)
+  const tinyOrdRes = await agent.post('/api/orders').send({
+    gigId: tinyGigRes.body.gig.id,
+    packageTier: 'basic',
+    requirements: 'Adjust badge tint to purple.',
+  })
+  assert(
+    '5 Pi order applies 0.5 Pi buyer fee floor (total=5.5 Pi, freelancer payout=5 Pi)',
+    tinyOrdRes.status === 201 &&
+      tinyOrdRes.body.order.platformFeePi === 0.5 &&
+      tinyOrdRes.body.order.totalPi === 5.5 &&
+      tinyOrdRes.body.order.amountPi === 5 &&
+      tinyOrdRes.body.order.subtotalPi === 5,
+  )
+  const tinyOrdId = tinyOrdRes.body.order.id
+
+  // 3. Contact Redaction (Inquiry + Pre-Completion Order Chat vs Post-Completion Unredacted)
+  const inqLeak = await agent.post('/api/inquiries').send({
+    gigId: tinyGigRes.body.gig.id,
+    sellerId: tinyGigRes.body.gig.sellerId,
+    message: 'Email me at leak@evil.com or t.me/offplatform_user',
+  })
+  assert(
+    'Pre-booking inquiry masks external contact info and sets contactRedacted=true',
+    inqLeak.status === 201 &&
+      inqLeak.body.contactRedacted === true &&
+      !inqLeak.body.message.body.includes('leak@evil.com') &&
+      !inqLeak.body.message.body.includes('t.me/offplatform_user'),
+  )
+
+  const preChat = await agent.post(`/api/orders/${tinyOrdId}/messages`).send({
+    body: 'Call me at +1 555-867-5309 or wa.me/15558675309',
+  })
+  assert(
+    'Pre-completion order chat masks phone/WhatsApp and sets contactRedacted=true',
+    preChat.status === 201 &&
+      preChat.body.contactRedacted === true &&
+      !preChat.body.message.body.includes('867-5309'),
+  )
+
+  // 4. Dispute Evidence Timeline (Fund -> Deliver -> Dispute -> Buyer & Seller Evidence)
+  await agent.post(`/api/orders/${tinyOrdId}/fund`).send({ txid: 'pi_tx_floor_1' })
+  await agentSam.post(`/api/orders/${tinyOrdId}/deliver`).send({ note: 'Delivered tweak' })
+  const dispRes = await agent.post(`/api/orders/${tinyOrdId}/dispute`).send({ reason: 'Color code does not match brand hex.' })
+  assert('Open dispute on delivered order succeeds', dispRes.status === 200 && dispRes.body.order.status === 'disputed')
+
+  const evBuyer = await agent.post(`/api/orders/${tinyOrdId}/dispute-evidence`).send({
+    summary: 'Uploaded brand spec screenshot showing #6C3CE1 requirement.',
+    evidenceUrl: 'https://bazaarwork-app.pages.dev/evidence/spec.png',
+    evidenceHash: 'sha256:abc123',
+  })
+  assertStatus('Buyer submits dispute evidence to timeline → 201', evBuyer, 201)
+
+  const evSeller = await agentSam.post(`/api/orders/${tinyOrdId}/dispute-evidence`).send({
+    summary: 'Attached exported PNG hex inspection proving #6C3CE1 match.',
+  })
+  assertStatus('Seller submits response evidence to timeline → 201', evSeller, 201)
+
+  const tlRes = await agent.get(`/api/orders/${tinyOrdId}/dispute-timeline`)
+  assert(
+    'Dispute Evidence Timeline returns chronological dispute_opened + buyer + seller events',
+    tlRes.status === 200 &&
+      tlRes.body.events.length >= 3 &&
+      tlRes.body.events[0].eventType === 'dispute_opened',
+  )
+
+  // Post-completion order chat is unredacted!
+  const completedOrdRes = await agent.post('/api/orders').send({
+    gigId: tinyGigRes.body.gig.id,
+    packageTier: 'basic',
+    requirements: 'Quick test for post-completion chat.',
+  })
+  const compId = completedOrdRes.body.order.id
+  await agent.post(`/api/orders/${compId}/fund`).send({ txid: 'pi_tx_comp_chat' })
+  await agentSam.post(`/api/orders/${compId}/deliver`).send({ note: 'Done' })
+  await agent.post(`/api/orders/${compId}/complete`).send({})
+  const postChat = await agent.post(`/api/orders/${compId}/messages`).send({
+    body: 'Thanks! Future invoices can go to billing@company.com',
+  })
+  assert(
+    'Completed order chat does NOT redact contact info (contactRedacted=false)',
+    postChat.status === 201 &&
+      postChat.body.contactRedacted === false &&
+      postChat.body.message.body.includes('billing@company.com'),
+  )
+
+  // 5. PiPeg Payment Wiring
+  const pegQ = await agent.post('/api/payments/pipeg/quote').send({
+    orderId: compId,
+    subtotalUsd: 25,
+  })
+  assert(
+    'PiPeg quote endpoint returns signed USD-locked quote',
+    pegQ.status === 201 && pegQ.body.quote.provider === 'pipeg' && pegQ.body.quote.quoteId.startsWith('pipeg_'),
+  )
+  const pegV = await agent.post('/api/payments/pipeg/verify').send({
+    quoteId: pegQ.body.quote.quoteId,
+    totalPi: pegQ.body.quote.totalPi,
+  })
+  assert('PiPeg verify endpoint confirms settlement', pegV.status === 200 && pegV.body.verification.verified === true)
+}
+
+
+// ── [s] Support Hub & Fail-Closed Paid Upgrades Hardening ────────────────────
+console.log('\n[s] Support Hub & Fail-Closed Billing (403 / 503 Guards)')
+{
+  // 1. Fail-Closed Paid Upgrades when PI_API_KEY & ALLOW_SIMULATED_PAYMENTS are unset
+  delete process.env.ALLOW_SIMULATED_PAYMENTS
+  delete process.env.PI_API_KEY
+
+  const bsRes = await request(app).get('/api/billing/status')
+  assert('GET /api/billing/status reports paidUpgradesAvailable=false when unconfigured', bsRes.status === 200 && bsRes.body.paidUpgradesAvailable === false)
+
+  const hRes = await request(app).get('/api/health')
+  assert('GET /api/health reports paidUpgradesAvailable=false when unconfigured', hRes.status === 200 && hRes.body.paidUpgradesAvailable === false)
+
+  const gigsAll = await request(app).get('/api/gigs')
+  const samGig = (Array.isArray(gigsAll.body) ? gigsAll.body : []).find((g: any) => g.title?.includes('USD-Pegged')) ?? gigsAll.body[0]
+
+  const fcBoost = await agentSam.post('/api/boosts/gigs').send({ gigId: samGig.id, placement: 'category_pin' })
+  assert('POST /api/boosts/gigs fails closed with HTTP 503 when rail unconfigured', fcBoost.status === 503 && fcBoost.body.code === 'PAYMENT_RAIL_UNCONFIGURED')
+
+  const fcPro = await agentSam.post('/api/subscriptions/pro').send({})
+  assert('POST /api/subscriptions/pro fails closed with HTTP 503 when rail unconfigured', fcPro.status === 503 && fcPro.body.code === 'PAYMENT_RAIL_UNCONFIGURED')
+
+  const briefsList = await request(app).get('/api/briefs')
+  const briefId = briefsList.body.briefs[0]?.id
+  const briefDetail = await request(app).get(`/api/briefs/${briefId}`)
+  const samProp = briefDetail.body.proposals.find((p: any) => p.freelancerId === samGig.sellerId) ?? briefDetail.body.proposals[0]
+  const fcBid = await agentSam.post(`/api/briefs/${briefId}/proposals/${samProp.id}/boost`).send({})
+  assert('POST /api/briefs/:id/proposals/:id/boost fails closed with HTTP 503 when rail unconfigured', fcBid.status === 503 && fcBid.body.code === 'PAYMENT_RAIL_UNCONFIGURED')
+
+  const fcPeg = await agent.post('/api/payments/pipeg/verify').send({ quoteId: 'pipeg_test_503', totalPi: 50 })
+  assert('POST /api/payments/pipeg/verify fails closed with HTTP 503 when rail unconfigured', fcPeg.status === 503 && fcPeg.body.code === 'PAYMENT_RAIL_UNCONFIGURED')
+
+  // 2. Portable Support & Feedback Hub (/support)
+  const pubBug = await request(app).post('/api/support/items').send({
+    kind: 'feature',
+    title: 'Add dark/warm theme switcher',
+    description: 'Would love an optional warm daylight theme for Pi Browser.',
+    category: 'mobile',
+  })
+  assertStatus('Anonymous POST /api/support/items (public feature) → 201', pubBug, 201)
+  const pubId = pubBug.body.item.id
+
+  const anonPriv = await request(app).post('/api/support/items').send({
+    kind: 'ticket',
+    title: 'Need help with order escrow',
+    description: 'Testing unauthenticated private ticket rejection.',
+  })
+  assertStatus('Anonymous POST /api/support/items (private ticket) rejected → 401', anonPriv, 401)
+
+  const privTicket = await agent.post('/api/support/items').send({
+    kind: 'ticket',
+    title: 'Private escrow question for Alex',
+    description: 'Only Alex and support admins should ever see this ticket.',
+    category: 'escrow',
+  })
+  assertStatus('Authenticated POST /api/support/items (private ticket) → 201', privTicket, 201)
+  const privId = privTicket.body.item.id
+
+  const anonList = await request(app).get('/api/support/items')
+  assert(
+    'Anonymous GET /api/support/items returns public items and NEVER leaks private tickets',
+    anonList.status === 200 &&
+      anonList.body.items.some((i: any) => i.id === pubId) &&
+      !anonList.body.items.some((i: any) => i.id === privId),
+  )
+
+  const ownerGet = await agent.get(`/api/support/items/${privId}`)
+  assertStatus('Owner GET /api/support/items/:id (private) → 200', ownerGet, 200)
+
+  const anonGetPriv = await request(app).get(`/api/support/items/${privId}`)
+  assertStatus('Anonymous GET /api/support/items/:id (private) → 401', anonGetPriv, 401)
+
+  const otherUserGetPriv = await agentSam.get(`/api/support/items/${privId}`)
+  assertStatus('Other signed-in user GET /api/support/items/:id (private) → 403', otherUserGetPriv, 403)
+
+  // Public upvote + dedupe
+  const up1 = await request(app).post(`/api/support/items/${pubId}/upvote`).set('x-voter-id', 'pioneer-v1')
+  assert('Public upvote increments upvoteCount to 1', up1.status === 200 && up1.body.item.upvoteCount === 1 && up1.body.alreadyVoted === false)
+  const up2 = await request(app).post(`/api/support/items/${pubId}/upvote`).set('x-voter-id', 'pioneer-v1')
+  assert('Duplicate upvote is idempotent (upvoteCount stays 1)', up2.status === 200 && up2.body.item.upvoteCount === 1 && up2.body.alreadyVoted === true)
+
+  // Strictly fail-closed admin triage (503 unset -> 403 wrong -> 200 valid)
+  delete process.env.SUPPORT_ADMIN_TOKEN
+  const adm503 = await request(app).patch(`/api/support/admin/items/${pubId}`).send({ status: 'triaged' })
+  assertStatus('PATCH /api/support/admin/items/:id returns 503 when SUPPORT_ADMIN_TOKEN unset', adm503, 503)
+
+  process.env.SUPPORT_ADMIN_TOKEN = 'bw-admin-secret-test-999'
+  const adm403 = await request(app).patch(`/api/support/admin/items/${pubId}`).set('x-support-admin-token', 'wrong-token').send({ status: 'triaged' })
+  assertStatus('PATCH /api/support/admin/items/:id returns 403 on wrong token', adm403, 403)
+
+  const adm200 = await request(app).patch(`/api/support/admin/items/${pubId}`).set('x-support-admin-token', 'bw-admin-secret-test-999').send({ status: 'in_progress', adminNote: 'Scheduled for next release!' })
+  assert('PATCH /api/support/admin/items/:id succeeds (200) with valid token', adm200.status === 200 && adm200.body.item.status === 'in_progress' && adm200.body.item.adminNote === 'Scheduled for next release!')
+  delete process.env.SUPPORT_ADMIN_TOKEN
+}
+
 // ── Summary ──────────────────────────────────────────────────────────────────
 console.log(`\n${'─'.repeat(50)}`)
 console.log(`Results: ${passed} passed, ${failed} failed`)
 
 // Cleanup
+appStudioStub.close()
 if (pool) await pool.end()
 
 if (failed > 0) {

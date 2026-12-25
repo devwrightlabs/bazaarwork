@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom'
-import { Star, Clock, Bookmark } from 'lucide-react'
+import { Star, Clock, Bookmark, Award, ShieldCheck } from 'lucide-react'
 import type { Gig } from '../types'
 
 interface Props {
@@ -19,6 +19,7 @@ const levelColors: Record<string, string> = {
 
 export default function GigCard({ gig, isSaved = false, onToggleSave }: Props) {
   const fromPrice = gig.packages.basic.price
+  const fromPriceUsd = gig.pricingMode === 'usd_pegged' ? gig.packages.basic.priceUsd : undefined
 
   const handleBookmark = (e: React.MouseEvent) => {
     e.preventDefault()
@@ -38,11 +39,21 @@ export default function GigCard({ gig, isSaved = false, onToggleSave }: Props) {
             onMouseEnter={(e) => (e.currentTarget.style.transform = 'scale(1.05)')}
             onMouseLeave={(e) => (e.currentTarget.style.transform = 'scale(1)')}
           />
-          {gig.featured && (
-            <span className="badge badge-gold" style={{ position: 'absolute', top: 10, left: 10 }}>
-              Featured
-            </span>
-          )}
+          <div style={{ position: 'absolute', top: 10, left: 10, display: 'flex', gap: 6, flexWrap: 'wrap', maxWidth: '75%' }}>
+            {gig.isSponsored && (
+              <span className="badge" style={{ background: 'rgba(124,58,237,0.9)', color: '#fff', border: '1px solid rgba(196,181,253,0.55)', fontSize: 11, fontWeight: 700 }}>
+                Sponsored
+              </span>
+            )}
+            {gig.featured && (
+              <span className="badge badge-gold">Featured</span>
+            )}
+            {gig.seller.foundingFreelancer && (
+              <span className="badge" style={{ background: 'rgba(15,10,28,0.82)', color: 'var(--accent)', border: '1px solid rgba(245,166,35,0.45)', display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11 }}>
+                <Award size={11} /> Founding
+              </span>
+            )}
+          </div>
           {/* Bookmark button */}
           <button
             aria-label={isSaved ? 'Remove bookmark' : 'Bookmark this gig'}
@@ -102,6 +113,11 @@ export default function GigCard({ gig, isSaved = false, onToggleSave }: Props) {
               >
                 {gig.seller.level}
               </span>
+              {(gig.seller.verifiedSkills?.length ?? 0) > 0 && (
+                <span title={`Verified: ${gig.seller.verifiedSkills!.join(', ')}`} style={{ marginLeft: 5, display: 'inline-flex', verticalAlign: 'middle', color: 'var(--success)' }}>
+                  <ShieldCheck size={13} />
+                </span>
+              )}
             </div>
           </div>
         </div>
@@ -126,8 +142,14 @@ export default function GigCard({ gig, isSaved = false, onToggleSave }: Props) {
         {/* Rating */}
         <div style={{ padding: '0 14px', display: 'flex', alignItems: 'center', gap: 4 }}>
           <Star size={13} fill="var(--accent)" color="var(--accent)" />
-          <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--accent)' }}>{gig.rating.toFixed(1)}</span>
-          <span style={{ fontSize: 13, color: 'var(--text-muted)' }}>({gig.reviewCount})</span>
+          {gig.reviewCount > 0 ? (
+            <>
+              <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--accent)' }}>{gig.rating.toFixed(1)}</span>
+              <span style={{ fontSize: 13, color: 'var(--text-muted)' }}>({gig.reviewCount})</span>
+            </>
+          ) : (
+            <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)' }}>New</span>
+          )}
         </div>
 
         {/* Price & delivery */}
@@ -148,7 +170,8 @@ export default function GigCard({ gig, isSaved = false, onToggleSave }: Props) {
           <div style={{ textAlign: 'right' }}>
             <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>From </span>
             <span style={{ fontSize: 16, fontWeight: 700, color: 'var(--primary-light)' }}>
-              <span className="pi-symbol">π</span> {fromPrice}
+              {fromPriceUsd ? <span style={{ fontSize: 12, color: 'var(--text-secondary)', marginRight: 5 }}>${fromPriceUsd.toFixed(0)} ·</span> : null}
+              {fromPrice} Pi
             </span>
           </div>
         </div>
