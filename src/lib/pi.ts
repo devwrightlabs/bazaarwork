@@ -21,13 +21,32 @@ export function isPiBrowserEnvironment(): boolean {
   return hasPiSdk() && (/PiBrowser/i.test(ua) || inIframe || /pinet.com|minepi.com/i.test(document.referrer || ''))
 }
 
+/**
+ * True only when this page is running inside sandbox.minepi.com (Pi Developer Portal
+ * sandbox). Checks ancestor origins, the referrer, and the hostname.
+ */
+export function isPiSandbox(): boolean {
+  try {
+    const origins = Array.from((window.location as unknown as { ancestorOrigins?: ArrayLike<string> }).ancestorOrigins ?? [])
+    if (origins.some((o) => String(o).includes('sandbox.minepi.com'))) return true
+    if (document.referrer.includes('sandbox.minepi.com')) return true
+    return window.location.hostname === 'sandbox.minepi.com'
+  } catch {
+    return false
+  }
+}
+
+/** { version: '2.0', sandbox: true } only inside sandbox.minepi.com; otherwise { version: '2.0' } with no sandbox key. */
+export function piInitOptions(): { version: '2.0'; sandbox?: true } {
+  return isPiSandbox() ? { version: '2.0', sandbox: true } : { version: '2.0' }
+}
+
 async function ensurePiInit(): Promise<NonNullable<Window['Pi']>> {
   if (typeof window === 'undefined' || !window.Pi) {
     throw new Error('Please open BazaarWork in the Pi Browser to sign in with Pi.')
   }
   if (!piInitialized) {
-    // Official Pi SDK v2.0 spec: do NOT pass sandbox (auto-detected by Pi SDK).
-    await Promise.resolve(window.Pi.init({ version: '2.0' }))
+    await Promise.resolve(window.Pi.init(piInitOptions()))
     piInitialized = true
   }
   return window.Pi
@@ -36,7 +55,7 @@ async function ensurePiInit(): Promise<NonNullable<Window['Pi']>> {
 /**
  * Runs official Pi SDK authentication and returns ONLY { accessToken }.
  * Browser-returned uid/username are intentionally ignored; identity comes strictly
- * from server-side Pi App Studio /pi/auth/v1/login exchange.
+ * from server-side Pi Platform GET /v2/me verification.
  */
 export const PI_AUTH_TIMEOUT_MS = 4_000
 /** Snappy timeout for visitors outside Pi Browser / PiNet (regular Chrome/Safari). */

@@ -8,36 +8,29 @@ import { initDb, pool, db } from '../server/db'
 import { orders } from '../shared/schema'
 import { eq } from 'drizzle-orm'
 
-// Local stub Pi App Studio /pi/auth/v1/login server for E2E verification.
-const STUB_TOKENS: Record<string, { uid: string; username: string }> = {
+// Local stub Pi Platform GET /v2/me server for E2E verification.
+const STUB_TOKENS: Record<string, { uid?: string; username?: string }> = {
   tok_buyerbob: { uid: 'pi_uid_buyerbob', username: 'buyerbob' },
   tok_sellersam: { uid: 'pi_uid_sellersam', username: 'sellersam' },
   tok_verified_pioneer: { uid: 'pi_uid_real_777', username: 'real_appstudio_pioneer' },
+  tok_missing_uid: { username: 'no_uid_user' },
+  tok_missing_username: { uid: 'pi_uid_no_username' },
 }
+const stubSeenAuth: string[] = []
 
 const appStudioStub = http.createServer((req, res) => {
-  if (req.method === 'POST' && req.url === '/pi/auth/v1/login') {
-    let raw = ''
-    req.on('data', (chunk) => { raw += chunk })
-    req.on('end', () => {
-      try {
-        const parsed = JSON.parse(raw || '{}') as { accessToken?: string }
-        const identity = parsed.accessToken ? STUB_TOKENS[parsed.accessToken] : undefined
-        if (!identity) {
-          res.writeHead(401, { 'Content-Type': 'application/json' })
-          res.end(JSON.stringify({ error: 'Invalid Pi accessToken' }))
-          return
-        }
-        res.writeHead(200, { 'Content-Type': 'application/json' })
-        res.end(JSON.stringify({
-          sessionToken: 'appstudio_stub_session_' + identity.uid,
-          user: identity,
-        }))
-      } catch {
-        res.writeHead(400, { 'Content-Type': 'application/json' })
-        res.end(JSON.stringify({ error: 'Bad JSON' }))
-      }
-    })
+  if (req.method === 'GET' && (req.url === '/v2/me' || req.url?.startsWith('/v2/me?'))) {
+    const auth = String(req.headers.authorization || '')
+    stubSeenAuth.push(auth)
+    const token = auth.startsWith('Bearer ') ? auth.slice(7).trim() : ''
+    const identity = token ? STUB_TOKENS[token] : undefined
+    if (!identity) {
+      res.writeHead(401, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ error: 'Invalid Pi accessToken' }))
+      return
+    }
+    res.writeHead(200, { 'Content-Type': 'application/json' })
+    res.end(JSON.stringify(identity))
     return
   }
   res.writeHead(404)
@@ -46,8 +39,7 @@ const appStudioStub = http.createServer((req, res) => {
 
 await new Promise<void>((resolve) => appStudioStub.listen(0, '127.0.0.1', () => resolve()))
 const stubPort = (appStudioStub.address() as AddressInfo).port
-process.env.PI_APP_STUDIO_AUTH_URL = `http://127.0.0.1:${stubPort}/pi/auth/v1/login`
-
+process.env.PI_PLATFORM_ME_URL = `http://127.0.0.1:${stubPort}/v2/me`
 
 // Must initDb BEFORE importing anything that accesses `db` at module level.
 await initDb()
@@ -525,6 +517,17 @@ console.log('\n[o] Official Pi App Studio Auth Spec & Headers')
   assertStatus('POST /api/auth/pi (rejected by App Studio) → 401', badRes, 401)
   assert('rejected auth returns no sessionToken', !badRes.body?.sessionToken)
   assert('rejected auth sets no session cookie', !badRes.headers['set-cookie'])
+  assert('GET /v2/me stub saw Authorization Bearer tok_verified_pioneer', stubSeenAuth.includes('Bearer tok_verified_pioneer'))
+  assert('invalid token was sent as Authorization Bearer', stubSeenAuth.includes('Bearer tok_invalid_rejected'))
+
+  const missingUid = await request(app).post('/api/auth/pi').send({ accessToken: 'tok_missing_uid' })
+  assertStatus('POST /api/auth/pi (/v2/me missing uid) → 401', missingUid, 401)
+  assert('missing uid returns no sessionToken', !missingUid.body?.sessionToken)
+
+  const missingUsername = await request(app).post('/api/auth/pi').send({ accessToken: 'tok_missing_username' })
+  assertStatus('POST /api/auth/pi (/v2/me missing username) → 401', missingUsername, 401)
+  assert('missing username returns no sessionToken', !missingUsername.body?.sessionToken)
+  assert('Pi auth error text does not say App Studio', !String(badRes.body?.error || '').includes('App Studio'))
 
   // 4. Headers omit X-Frame-Options and enforce exact CSP directives
   const hdrRes = await request(app).get('/api/health')

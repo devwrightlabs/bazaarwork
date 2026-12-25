@@ -616,6 +616,37 @@ await test('Worker Tier 1 pause: enabling gig_boosts is 403 MONETIZATION_PAUSED;
   assert.equal(Number(mem.flags.get('gig_boosts')!.enabled), 0)
 })
 
+
+await test('Pi sandbox detection matches sandbox.minepi.com hostname, referrer, and ancestorOrigins', async () => {
+  const { isPiSandbox, piInitOptions } = await import('../src/lib/pi')
+  const g = globalThis as any
+  const setEnv = (opts: { hostname?: string; referrer?: string; ancestors?: string[] }) => {
+    g.window = {
+      location: {
+        hostname: opts.hostname ?? 'bazaarwork-app.pages.dev',
+        ancestorOrigins: opts.ancestors ?? [],
+      },
+    }
+    g.document = { referrer: opts.referrer ?? '' }
+  }
+  setEnv({ hostname: 'sandbox.minepi.com' })
+  assert.equal(isPiSandbox(), true)
+  assert.deepEqual(piInitOptions(), { version: '2.0', sandbox: true })
+
+  setEnv({ referrer: 'https://sandbox.minepi.com/app/bazaarwork' })
+  assert.equal(isPiSandbox(), true)
+  assert.equal(piInitOptions().sandbox, true)
+
+  setEnv({ ancestors: ['https://sandbox.minepi.com'] })
+  assert.equal(isPiSandbox(), true)
+
+  setEnv({ hostname: 'bazaarwork-app.pages.dev', referrer: 'https://minepi.com/', ancestors: ['https://app-cdn.minepi.com'] })
+  assert.equal(isPiSandbox(), false)
+  const outside = piInitOptions()
+  assert.deepEqual(outside, { version: '2.0' })
+  assert.equal(Object.prototype.hasOwnProperty.call(outside, 'sandbox'), false)
+})
+
 console.log(`\n${'─'.repeat(50)}`)
 console.log(`Unit Results: ${passed} passed, ${failed} failed`)
 if (failed > 0) process.exit(1)

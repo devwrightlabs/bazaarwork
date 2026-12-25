@@ -101,7 +101,7 @@ interface Env {
   SESSION_SECRET?: string
   PI_MODE?: string
   PI_API_KEY?: string
-  PI_APP_STUDIO_AUTH_URL?: string
+  PI_PLATFORM_ME_URL?: string
   PLATFORM_FEE_BPS?: string
   PI_USD_RATE?: string
   PLATFORM_FEE_MIN_PI?: string
@@ -116,8 +116,7 @@ interface Env {
   VALADATIONKEYTXT?: string
 }
 
-const DEFAULT_APP_STUDIO_AUTH_URL =
-  'https://backend.appstudio-u7cm9zhmha0ruwv8.piappengine.com/pi/auth/v1/login'
+const DEFAULT_PI_PLATFORM_ME_URL = 'https://api.minepi.com/v2/me'
 
 const PERMISSIONS_POLICY_HEADER = 'camera=(), microphone=(), geolocation=(), payment=()'
 
@@ -556,31 +555,30 @@ export default {
           return json({ error: 'Pi sign-in requires a valid Pi accessToken.' }, 401)
         }
 
-        const authUrl = env.PI_APP_STUDIO_AUTH_URL || DEFAULT_APP_STUDIO_AUTH_URL
-        let appStudioRes: Response
+        const meUrl = env.PI_PLATFORM_ME_URL || DEFAULT_PI_PLATFORM_ME_URL
+        let meRes: Response
         try {
-          appStudioRes = await fetch(authUrl, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ accessToken }),
+          meRes = await fetch(meUrl, {
+            method: 'GET',
+            headers: { Authorization: `Bearer ${accessToken}`, Accept: 'application/json' },
           })
         } catch {
-          return json({ error: 'Pi App Studio authentication service is unreachable.' }, 401)
+          return json({ error: 'Pi authentication service is unreachable.' }, 401)
         }
 
-        if (appStudioRes.status !== 200) {
-          return json({ error: `Pi App Studio authentication failed (${appStudioRes.status}).` }, 401)
+        if (meRes.status !== 200) {
+          return json({ error: `Pi authentication failed (${meRes.status}).` }, 401)
         }
 
-        const appStudioData = (await appStudioRes.json().catch(() => null)) as {
-          sessionToken?: unknown
-          user?: { uid?: unknown; username?: unknown }
+        const meData = (await meRes.json().catch(() => null)) as {
+          uid?: unknown
+          username?: unknown
         } | null
 
-        const piUid = typeof appStudioData?.user?.uid === 'string' ? appStudioData.user.uid.trim() : ''
-        const piUsername = typeof appStudioData?.user?.username === 'string' ? appStudioData.user.username.trim() : ''
+        const piUid = typeof meData?.uid === 'string' ? meData.uid.trim() : ''
+        const piUsername = typeof meData?.username === 'string' ? meData.username.trim() : ''
         if (!piUid || !piUsername) {
-          return json({ error: 'Pi App Studio returned an invalid user identity.' }, 401)
+          return json({ error: 'Pi authentication returned an invalid user identity.' }, 401)
         }
 
         let row = await env.DB.prepare('SELECT * FROM users WHERE pi_uid = ?').bind(piUid).first()

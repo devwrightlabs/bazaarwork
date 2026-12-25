@@ -1604,10 +1604,10 @@ var mockPayments = {
 };
 
 // server/pi/live.ts
-var DEFAULT_APP_STUDIO_AUTH_URL = "https://backend.appstudio-u7cm9zhmha0ruwv8.piappengine.com/pi/auth/v1/login";
+var DEFAULT_PI_PLATFORM_ME_URL = "https://api.minepi.com/v2/me";
 var PI_API_BASE = process.env.PI_API_BASE || "https://api.minepi.com";
-function getAppStudioAuthUrl() {
-  return process.env.PI_APP_STUDIO_AUTH_URL || DEFAULT_APP_STUDIO_AUTH_URL;
+function getPiPlatformMeUrl() {
+  return process.env.PI_PLATFORM_ME_URL || DEFAULT_PI_PLATFORM_ME_URL;
 }
 var PiAuthError = class extends Error {
   status;
@@ -1616,29 +1616,28 @@ var PiAuthError = class extends Error {
     this.status = status;
   }
 };
-async function exchangePiAccessToken(accessToken, authUrl = getAppStudioAuthUrl()) {
+async function exchangePiAccessToken(accessToken, meUrl = getPiPlatformMeUrl()) {
   const token = typeof accessToken === "string" ? accessToken.trim() : "";
   if (!token) {
     throw new PiAuthError("Pi authentication requires a valid accessToken.", 401);
   }
   let res;
   try {
-    res = await fetch(authUrl, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ accessToken: token })
+    res = await fetch(meUrl, {
+      method: "GET",
+      headers: { Authorization: `Bearer ${token}`, Accept: "application/json" }
     });
   } catch {
-    throw new PiAuthError("Pi App Studio authentication service is unreachable.", 401);
+    throw new PiAuthError("Pi authentication service is unreachable.", 401);
   }
   if (res.status !== 200) {
-    throw new PiAuthError(`Pi App Studio authentication failed (${res.status}).`, 401);
+    throw new PiAuthError(`Pi authentication failed (${res.status}).`, 401);
   }
   const data = await res.json().catch(() => null);
-  const uid = typeof data?.user?.uid === "string" ? data.user.uid.trim() : "";
-  const username = typeof data?.user?.username === "string" ? data.user.username.trim() : "";
+  const uid = typeof data?.uid === "string" ? data.uid.trim() : "";
+  const username = typeof data?.username === "string" ? data.username.trim() : "";
   if (!uid || !username) {
-    throw new PiAuthError("Pi App Studio returned an invalid user identity.", 401);
+    throw new PiAuthError("Pi authentication returned an invalid user identity.", 401);
   }
   return { piUid: uid, username };
 }
