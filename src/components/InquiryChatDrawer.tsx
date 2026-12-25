@@ -212,12 +212,12 @@ export default function InquiryChatDrawer({
                         >
                           <FileText size={13} />
                           <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{att.name}</span>
-                          <span style={{ color: 'var(--text-muted)', fontSize: 11 }}>({Math.max(1, Math.round(att.size / 1024))} KB)</span>
+                          <span style={{ color: 'var(--text-muted)', fontSize: 12 }}>({Math.max(1, Math.round(att.size / 1024))} KB)</span>
                         </a>
                       ))}
                     </div>
                   )}
-                  <div style={{ fontSize: 10, color: 'var(--text-muted)', marginTop: 4, textAlign: mine ? 'right' : 'left' }}>
+                  <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 4, textAlign: mine ? 'right' : 'left' }}>
                     {new Date(m.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                   </div>
                 </div>
@@ -243,7 +243,7 @@ export default function InquiryChatDrawer({
                 <span
                   key={idx}
                   className="badge"
-                  style={{ display: 'inline-flex', alignItems: 'center', gap: 6, background: 'rgba(13, 110, 110,0.18)', fontSize: 11 }}
+                  style={{ display: 'inline-flex', alignItems: 'center', gap: 6, background: 'rgba(13, 110, 110,0.18)', fontSize: 12 }}
                 >
                   <FileText size={11} /> {att.name}
                   <button

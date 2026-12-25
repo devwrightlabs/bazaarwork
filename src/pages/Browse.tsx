@@ -297,7 +297,7 @@ export default function Browse() {
                     }}
                   >
                     <span>{c.icon} {c.name}</span>
-                    <span style={{ color: 'var(--text-muted)', fontSize: 11 }}>{c.gigCount.toLocaleString()}</span>
+                    <span style={{ color: 'var(--text-muted)', fontSize: 12 }}>{c.gigCount.toLocaleString()}</span>
                   </Link>
                 ))}
               </div>

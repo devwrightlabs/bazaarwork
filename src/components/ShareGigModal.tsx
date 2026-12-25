@@ -91,12 +91,12 @@ export default function ShareGigModal({ gig, onClose }: Props) {
             />
             <div style={{ position: 'absolute', top: 10, left: 10, display: 'flex', gap: 6, flexWrap: 'wrap' }}>
               {gig.seller?.foundingFreelancer && (
-                <span className="badge" style={{ background: 'rgba(245,166,35,0.22)', color: 'var(--accent)', border: '1px solid rgba(245,166,35,0.45)', display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11 }}>
+                <span className="badge" style={{ background: 'rgba(245,166,35,0.22)', color: 'var(--accent)', border: '1px solid rgba(245,166,35,0.45)', display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 12 }}>
                   <Award size={11} /> Founding Freelancer
                 </span>
               )}
               {(gig.seller?.verifiedSkills?.length ?? 0) > 0 && (
-                <span className="badge" style={{ background: 'rgba(34,197,94,0.18)', color: 'var(--success)', border: '1px solid rgba(34,197,94,0.4)', display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11 }}>
+                <span className="badge" style={{ background: 'rgba(34,197,94,0.18)', color: 'var(--success)', border: '1px solid rgba(34,197,94,0.4)', display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 12 }}>
                   <ShieldCheck size={11} /> Verified Skills
                 </span>
               )}
@@ -112,13 +112,13 @@ export default function ShareGigModal({ gig, onClose }: Props) {
               )}
               <div>
                 <div style={{ fontSize: 13, fontWeight: 600 }}>{sellerName}</div>
-                <div style={{ fontSize: 11, color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: 4 }}>
+                <div style={{ fontSize: 12, color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: 4 }}>
                   <Clock size={11} color="var(--success)" /> {onTime}% On-Time • ★ {gig.rating > 0 ? gig.rating.toFixed(1) : 'New'}
                 </div>
               </div>
             </div>
             <div style={{ textAlign: 'right' }}>
-              <div style={{ fontSize: 10, color: 'var(--text-muted)', textTransform: 'uppercase' }}>From</div>
+              <div style={{ fontSize: 12, color: 'var(--text-muted)', textTransform: 'uppercase' }}>From</div>
               <div style={{ fontSize: 18, fontWeight: 800, color: 'var(--accent)' }}>{basicPrice} Pi</div>
             </div>
           </div>
@@ -160,7 +160,7 @@ export default function ShareGigModal({ gig, onClose }: Props) {
           </button>
         </div>
 
-        <p style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 12, textAlign: 'center' }}>
+        <p style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 12, textAlign: 'center' }}>
           Links include dynamic Open Graph &amp; Twitter Card metadata for clean previews on X and Pi Fireside.
         </p>
       </div>

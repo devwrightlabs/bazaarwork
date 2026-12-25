@@ -179,7 +179,7 @@ export default function Navbar() {
                       justifyContent: 'space-between',
                     }}>
                       <div>
-                        <p style={{ fontSize: 10, color: 'var(--text-muted)', marginBottom: 3, textTransform: 'uppercase', letterSpacing: '0.06em' }}>Pi Identity</p>
+                        <p style={{ fontSize: 12, color: 'var(--text-muted)', marginBottom: 3, textTransform: 'uppercase', letterSpacing: '0.06em' }}>Pi Identity</p>
                         <p style={{ fontSize: 13, fontFamily: 'monospace', color: 'var(--primary-light)', fontWeight: 600, letterSpacing: '0.04em' }}>
                           {maskPiUid(user.piUid)}
                         </p>
@@ -320,7 +320,7 @@ export default function Navbar() {
                   <img src={user.avatar} alt={user.displayName} style={{ width: 36, height: 36, borderRadius: '50%', border: '2px solid var(--primary)' }} />
                   <div>
                     <p style={{ fontSize: 13, fontWeight: 600 }}>{user.displayName}</p>
-                    <p style={{ fontSize: 11, color: 'var(--text-muted)', fontFamily: 'monospace' }}>{maskPiUid(user.piUid)}</p>
+                    <p style={{ fontSize: 12, color: 'var(--text-muted)', fontFamily: 'monospace' }}>{maskPiUid(user.piUid)}</p>
                   </div>
                 </div>
               </div>

@@ -265,7 +265,7 @@ export default function Home() {
                 ].map((stat) => (
                   <div key={stat.label} style={{ background: 'rgba(0,0,0,0.2)', borderRadius: 'var(--radius-sm)', padding: '14px 10px' }}>
                     <p style={{ fontSize: 20, fontWeight: 700, color: 'var(--primary-light)' }}>{stat.value}</p>
-                    <p style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>{stat.label}</p>
+                    <p style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>{stat.label}</p>
                   </div>
                 ))}
               </div>
