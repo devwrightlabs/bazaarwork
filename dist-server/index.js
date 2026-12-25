@@ -4215,8 +4215,21 @@ async function setupVite(app) {
       const templatePath = path.resolve(root, "index.html");
       let template = await fs.promises.readFile(templatePath, "utf-8");
       template = await vite.transformIndexHtml(req.originalUrl, template);
-      const status = isValidAppRoute(req.path) ? 200 : 404;
-      if (status === 404) template = applyNotFoundSeo(template);
+      const gigMatch = req.path.match(/^\/gig\/([^/]+)$/);
+      let missingGig = false;
+      if (gigMatch) {
+        try {
+          const gig = await storage.getGig(gigMatch[1]);
+          missingGig = !gig;
+        } catch {
+          missingGig = false;
+        }
+      }
+      const status = missingGig || !isValidAppRoute(req.path) ? 404 : 200;
+      if (status === 404) {
+        template = applyNotFoundSeo(template);
+        res.setHeader("X-Robots-Tag", "noindex, nofollow");
+      }
       res.status(status).set({ "Content-Type": "text/html; charset=utf-8" }).end(template);
     } catch (err) {
       vite.ssrFixStacktrace(err);
@@ -4255,14 +4268,18 @@ function serveStatic(app) {
           return res.status(200).set({ "Content-Type": "text/html; charset=utf-8" }).end(injected);
         }
         const missing = applyNotFoundSeo(await fs.promises.readFile(indexPath, "utf-8"));
-        return res.status(200).set({ "Content-Type": "text/html; charset=utf-8" }).end(missing);
+        return res.status(404).set({
+          "Content-Type": "text/html; charset=utf-8",
+          "X-Robots-Tag": "noindex, nofollow"
+        }).end(missing);
       } catch {
       }
     }
-    const status = isValidAppRoute(req.path) ? 200 : 404;
-    if (status === 404 || gigMatch) {
+    const status = isValidAppRoute(req.path) && !gigMatch ? 200 : 404;
+    if (status === 404) {
       const html = applyNotFoundSeo(await fs.promises.readFile(indexPath, "utf-8"));
-      return res.status(gigMatch ? 200 : status).type("text/html; charset=utf-8").send(html);
+      res.setHeader("X-Robots-Tag", "noindex, nofollow");
+      return res.status(404).type("text/html; charset=utf-8").send(html);
     }
     res.status(status).type("text/html; charset=utf-8").sendFile(indexPath);
   });

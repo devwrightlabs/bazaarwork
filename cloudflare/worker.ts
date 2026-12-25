@@ -462,6 +462,7 @@ export default {
         headers.set('content-type', expectedCt)
       }
       const gigPageMatch = method === 'GET' ? path.match(/^\/gig\/([^/]+)$/) : null
+      let gigMissing = false
       if (gigPageMatch && assetRes.status === 200) {
         try {
           const gRow = await env.DB.prepare('SELECT * FROM gigs WHERE id = ?').bind(gigPageMatch[1]).first()
@@ -485,20 +486,21 @@ export default {
             headers.set('content-type', 'text/html; charset=utf-8')
             return new Response(injected, { status: 200, headers })
           }
+          gigMissing = true
         } catch {
           /* fall back to original asset response */
         }
       }
       const responseCt = (headers.get('content-type') || '').toLowerCase()
       const isHtmlFallback = responseCt.includes('text/html')
-      const finalStatus = isHtmlFallback && !isValidAppRoute(path) ? 404 : assetRes.status
-      const missingGig = !!gigPageMatch && isHtmlFallback
-      if (isHtmlFallback && (finalStatus === 404 || missingGig)) {
+      const finalStatus = isHtmlFallback && (!isValidAppRoute(path) || gigMissing) ? 404 : assetRes.status
+      if (isHtmlFallback && finalStatus === 404) {
         const html = applyNotFoundSeo(await assetRes.text())
         headers.set('content-type', 'text/html; charset=utf-8')
+        headers.set('x-robots-tag', 'noindex, nofollow')
         return new Response(html, {
-          status: finalStatus,
-          statusText: finalStatus === 404 ? 'Not Found' : assetRes.statusText,
+          status: 404,
+          statusText: 'Not Found',
           headers,
         })
       }

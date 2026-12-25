@@ -1281,7 +1281,7 @@ console.log('\n[v] Wave 2 Gap Scanner (/gig 404, /favicon.ico, real HTTP 404, OG
     assert('index.html → includes og:image and twitter:image', homeHtml.includes('property="og:image"') && homeHtml.includes('og-image.png') && homeHtml.includes('property="og:image:width"') && homeHtml.includes('property="og:image:height"') && homeHtml.includes('property="og:image:alt"') && homeHtml.includes('name="twitter:image"'))
 
     // Every valid app route returns 200
-    for (const okPath of ['/browse', '/browse/development', '/gig/does-not-exist', '/orders', '/orders/test-1', '/dashboard', '/briefs', '/support', '/login', '/terms', '/privacy', '/refund', '/admin/features', '/admin/flags']) {
+    for (const okPath of ['/browse', '/browse/development', '/orders', '/orders/test-1', '/dashboard', '/briefs', '/support', '/login', '/terms', '/privacy', '/refund', '/admin/features', '/admin/flags']) {
       const r = await fetch(baseUrl + okPath)
       assert(`GET ${okPath} → 200`, r.status === 200)
     }
@@ -1416,10 +1416,20 @@ console.log('\n[z] Wave 7 404 robots/canonical')
     assert('GET /nonexistent-xyz → meta robots noindex, nofollow', missingHtml.includes('<meta name="robots" content="noindex, nofollow">'))
     assert('GET /nonexistent-xyz → no link rel=canonical', !missingHtml.includes('rel="canonical"'))
 
+    assert('GET /nonexistent-xyz → X-Robots-Tag noindex, nofollow', (missing.headers.get('x-robots-tag') || '').toLowerCase() === 'noindex, nofollow')
+
     const missingGig = await fetch(baseUrl + '/gig/does-not-exist')
     const missingGigHtml = await missingGig.text()
+    assert('GET /gig/does-not-exist → HTTP 404', missingGig.status === 404)
+    assert('GET /gig/does-not-exist → X-Robots-Tag noindex, nofollow', (missingGig.headers.get('x-robots-tag') || '').toLowerCase() === 'noindex, nofollow')
     assert('GET /gig/does-not-exist → meta robots noindex, nofollow', missingGigHtml.includes('<meta name="robots" content="noindex, nofollow">'))
     assert('GET /gig/does-not-exist → no link rel=canonical', !missingGigHtml.includes('rel="canonical"'))
+
+    const validGig = await fetch(baseUrl + '/gig/' + gigId)
+    const validGigHtml = await validGig.text()
+    assert('GET valid /gig/:id → HTTP 200', validGig.status === 200)
+    assert('GET valid /gig/:id → no X-Robots-Tag header', !validGig.headers.get('x-robots-tag'))
+    assert('GET valid /gig/:id → has link rel=canonical', validGigHtml.includes('rel="canonical"'))
 
     const home = await fetch(baseUrl + '/')
     assert('GET / → 200', home.status === 200)
