@@ -90,6 +90,26 @@ export function buildApp(): Express {
     return res.status(404).end()
   })
 
+
+  // Sitemap and web manifest: real XML/JSON, never the SPA HTML shell.
+  const sendPublicAsset = (res: Response, filename: string, contentType: string) => {
+    const candidates = [
+      path.resolve(process.cwd(), 'dist', filename),
+      path.resolve(process.cwd(), 'public', filename),
+    ]
+    for (const file of candidates) {
+      if (fs.existsSync(file)) {
+        res.setHeader('Content-Type', contentType)
+        res.setHeader('Cache-Control', 'public, max-age=3600')
+        res.setHeader('X-Content-Type-Options', 'nosniff')
+        return res.status(200).sendFile(file)
+      }
+    }
+    return res.status(404).type('text/plain').send('Not found')
+  }
+  app.get('/sitemap.xml', (_req, res) => sendPublicAsset(res, 'sitemap.xml', 'application/xml; charset=utf-8'))
+  app.get('/manifest.json', (_req, res) => sendPublicAsset(res, 'manifest.json', 'application/manifest+json; charset=utf-8'))
+
   // Domain validation key: always text/plain, never the SPA HTML shell.
   app.get('/validation-key.txt', (_req, res) => {
     const key = (process.env.VALIDATION_KEY_TXT || process.env.VALADATIONKEYTXT || '').trim()

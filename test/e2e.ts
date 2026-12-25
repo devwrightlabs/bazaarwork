@@ -1335,6 +1335,47 @@ console.log('\n[w] Tier 1 monetization pause + malformed flag key')
   else process.env.ALLOW_TIER1_FLAGS = prevTier1
 }
 
+
+// ── [x] Wave 5: sitemap.xml, manifest.json, canonical / theme-color / manifest links ──
+console.log('\n[x] Wave 5 SEO (sitemap.xml, manifest.json, canonical, theme-color)')
+{
+  const staticApp = buildApp()
+  serveStatic(staticApp)
+  const staticServer = staticApp.listen(0)
+  const port = (staticServer.address() as { port: number }).port
+  const baseUrl = `http://127.0.0.1:${port}`
+  try {
+    const sm = await fetch(baseUrl + '/sitemap.xml')
+    assert('GET /sitemap.xml → 200', sm.status === 200)
+    const smCt = (sm.headers.get('content-type') || '').toLowerCase()
+    assert('GET /sitemap.xml → Content-Type includes application/xml', smCt.includes('application/xml'))
+    assert('GET /sitemap.xml → X-Content-Type-Options nosniff', (sm.headers.get('x-content-type-options') || '').toLowerCase() === 'nosniff')
+    const smBody = await sm.text()
+    assert('GET /sitemap.xml → contains <urlset', smBody.includes('<urlset'))
+    assert('GET /sitemap.xml → lists /, /browse, /support', smBody.includes('https://bazaarwork-app.pages.dev/') && smBody.includes('/browse') && smBody.includes('/support'))
+    assert('GET /sitemap.xml → lists /terms, /privacy, /refund', smBody.includes('/terms') && smBody.includes('/privacy') && smBody.includes('/refund'))
+    assert('GET /sitemap.xml → not HTML', !smBody.toLowerCase().includes('<!doctype html'))
+
+    const mf = await fetch(baseUrl + '/manifest.json')
+    assert('GET /manifest.json → 200', mf.status === 200)
+    const mfCt = (mf.headers.get('content-type') || '').toLowerCase()
+    assert('GET /manifest.json → JSON content type', mfCt.includes('application/manifest+json') || mfCt.includes('application/json'))
+    assert('GET /manifest.json → X-Content-Type-Options nosniff', (mf.headers.get('x-content-type-options') || '').toLowerCase() === 'nosniff')
+    const mfBody = await mf.text()
+    const mfJson = JSON.parse(mfBody)
+    assert('GET /manifest.json → parses as valid JSON with name === "BazaarWork"', mfJson.name === 'BazaarWork')
+    assert('GET /manifest.json → zero π', !mfBody.includes('π') && !JSON.stringify(mfJson).includes('π'))
+
+    const home = await fetch(baseUrl + '/')
+    const homeHtml = await home.text()
+    assert('index.html includes rel="canonical"', homeHtml.includes('rel="canonical"'))
+    assert('index.html includes name="theme-color"', homeHtml.includes('name="theme-color"'))
+    assert('index.html includes rel="manifest"', homeHtml.includes('rel="manifest"'))
+  } finally {
+    staticServer.close()
+  }
+}
+
 // ── Summary ──────────────────────────────────────────────────────────────────
 console.log(`\n${'─'.repeat(50)}`)
 console.log(`Results: ${passed} passed, ${failed} failed`)

@@ -18,6 +18,7 @@ export default function Navbar() {
   const navigate = useNavigate()
   const { user, signOut } = useAuth()
   const dropdownRef = useRef<HTMLDivElement>(null)
+  const toggleBtnRef = useRef<HTMLButtonElement>(null)
 
   const handleSearch = (e: React.FormEvent) => {
     e.preventDefault()
@@ -33,6 +34,18 @@ export default function Navbar() {
     setDropdownOpen(false)
     navigate('/')
   }
+
+  useEffect(() => {
+    if (!menuOpen) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setMenuOpen(false)
+        toggleBtnRef.current?.focus()
+      }
+    }
+    document.addEventListener('keydown', onKey)
+    return () => document.removeEventListener('keydown', onKey)
+  }, [menuOpen])
 
   // Close dropdown when clicking outside
   useEffect(() => {
@@ -90,6 +103,7 @@ export default function Navbar() {
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search for any service..."
+              aria-label="Search for any service"
               style={{
                 background: 'none',
                 border: 'none',
@@ -262,10 +276,14 @@ export default function Navbar() {
 
         {/* Mobile menu toggle */}
         <button
+          ref={toggleBtnRef}
+          type="button"
           className="btn btn-ghost nav-mobile-toggle"
           style={{ padding: '8px 10px', marginLeft: 'auto', minWidth: 44, minHeight: 44, justifyContent: 'center' }}
           onClick={() => setMenuOpen(!menuOpen)}
           aria-label="Toggle menu"
+          aria-expanded={menuOpen}
+          aria-controls="mobile-nav-menu"
         >
           {menuOpen ? <X size={20} /> : <Menu size={20} />}
         </button>
@@ -273,7 +291,7 @@ export default function Navbar() {
 
       {/* Mobile menu */}
       {menuOpen && (
-        <div className="nav-mobile-menu">
+        <nav id="mobile-nav-menu" className="nav-mobile-menu" aria-label="Mobile navigation">
           <form onSubmit={handleSearch} style={{ display: 'flex', marginBottom: 6 }}>
             <div style={{
               display: 'flex',
@@ -289,6 +307,7 @@ export default function Navbar() {
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Search for any service..."
+                aria-label="Search for any service"
                 style={{
                   background: 'none',
                   border: 'none',
@@ -339,7 +358,7 @@ export default function Navbar() {
               Sign In with Pi
             </Link>
           )}
-        </div>
+        </nav>
       )}
 
       {/* Category bar */}

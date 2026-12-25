@@ -56,6 +56,15 @@ function RouteTitle() {
   useEffect(() => {
     const next = titleForPath(pathname)
     if (next) document.title = next
+    const clean = pathname.length > 1 ? pathname.replace(/\/+$/, '') : pathname
+    const href = 'https://bazaarwork-app.pages.dev' + (clean === '/' ? '/' : clean)
+    let link = document.querySelector('link[rel="canonical"]') as HTMLLinkElement | null
+    if (!link) {
+      link = document.createElement('link')
+      link.setAttribute('rel', 'canonical')
+      document.head.appendChild(link)
+    }
+    link.setAttribute('href', href)
   }, [pathname])
   return null
 }

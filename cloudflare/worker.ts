@@ -432,6 +432,17 @@ export default {
         }
         return new Response(null, { status: 404, headers })
       }
+
+      if (path === '/sitemap.xml' || path === '/manifest.json') {
+        const ct = (headers.get('content-type') || '').toLowerCase()
+        if (assetRes.status === 200 && !ct.includes('text/html')) {
+          headers.set('content-type', path === '/sitemap.xml' ? 'application/xml; charset=utf-8' : 'application/manifest+json; charset=utf-8')
+          headers.set('x-content-type-options', 'nosniff')
+          headers.set('cache-control', 'public, max-age=3600')
+          return new Response(assetRes.body, { status: 200, headers })
+        }
+        return new Response(null, { status: 404, headers })
+      }
       if (path === '/favicon.ico') {
         const ct = (headers.get('content-type') || '').toLowerCase()
         if (assetRes.status === 200 && !ct.includes('text/html')) {

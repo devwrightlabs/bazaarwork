@@ -1,0 +1,13 @@
+{
+  "name": "BazaarWork",
+  "short_name": "BazaarWork",
+  "description": "Pi Network freelance marketplace with 0% freelancer fee and escrow protection.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#121210",
+  "theme_color": "#0D6E6E",
+  "icons": [
+    { "src": "/favicon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" },
+    { "src": "/favicon.ico", "sizes": "32x32", "type": "image/x-icon" }
+  ]
+}
