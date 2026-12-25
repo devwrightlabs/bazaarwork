@@ -1120,6 +1120,7 @@ console.log('\n[s] Support Hub & Fail-Closed Billing (403 / 503 Guards)')
   const vkUnset = await request(app).get('/validation-key.txt')
   assert('GET /validation-key.txt unset -> 404', vkUnset.status === 404)
   assert('GET /validation-key.txt unset -> text/plain (never text/html)', String(vkUnset.headers['content-type']).startsWith('text/plain'))
+  assert('GET /validation-key.txt unset -> X-Content-Type-Options: nosniff', vkUnset.headers['x-content-type-options'] === 'nosniff')
   assert('GET /validation-key.txt unset -> plain body', vkUnset.text.trim() === 'validation-key.txt not configured')
 
   process.env.VALADATIONKEYTXT = '  test-validation-key-alias  '
@@ -1130,8 +1131,108 @@ console.log('\n[s] Support Hub & Fail-Closed Billing (403 / 503 Guards)')
   const vkSet = await request(app).get('/validation-key.txt')
   assert('GET /validation-key.txt configured -> 200', vkSet.status === 200)
   assert('GET /validation-key.txt configured -> text/plain (never text/html)', String(vkSet.headers['content-type']).startsWith('text/plain'))
+  assert('GET /validation-key.txt configured -> X-Content-Type-Options: nosniff', vkSet.headers['x-content-type-options'] === 'nosniff')
   assert('GET /validation-key.txt configured -> returns trimmed key', vkSet.text === 'test-validation-key-primary')
   vkEnvKeys.forEach((k, i) => { if (vkSaved[i] === undefined) delete process.env[k]; else process.env[k] = vkSaved[i] })
+
+  // ── [u] Wave 1A Fail-Closed Feature Flags (FEATURE_FLAGS_SPEC.md §7) ─────────
+  console.log('\n[u] Wave 1A Fail-Closed Feature Flags')
+  const prevFeatToken = process.env.FEATURE_ADMIN_TOKEN
+  const prevSupToken = process.env.SUPPORT_ADMIN_TOKEN
+  delete process.env.FEATURE_ADMIN_TOKEN
+  delete process.env.SUPPORT_ADMIN_TOKEN
+
+  const pubFlags0 = await request(app).get('/api/features')
+  assertStatus('GET /api/features → 200', pubFlags0, 200)
+  assert('GET /api/features sets Cache-Control: no-store', pubFlags0.headers['cache-control'] === 'no-store')
+  assert('GET /api/features returns degraded=false and all 3 Wave 1 flags default OFF',
+    pubFlags0.body.degraded === false &&
+    pubFlags0.body.flags.saved_gigs === false &&
+    pubFlags0.body.flags.proposal_templates === false &&
+    pubFlags0.body.flags.gig_boosts === false &&
+    Object.keys(pubFlags0.body.flags).length === 3
+  )
+  assert('GET /api/features never leaks audit/updated_by/legal_signoff_ref',
+    pubFlags0.body.audit === undefined && pubFlags0.body.updated_by === undefined
+  )
+
+  const gatedOff = await request(app).get('/api/proposal-templates')
+  assert('GET /api/proposal-templates fails closed (503 FEATURE_DISABLED) when OFF',
+    gatedOff.status === 503 && gatedOff.body.error === 'FEATURE_DISABLED' && gatedOff.body.flag === 'proposal_templates'
+  )
+
+  // Admin auth fail-closed: unset -> 503, too short (<16) -> 503, wrong token -> 401
+  const admUnset = await request(app).get('/api/admin/features')
+  assert('GET /api/admin/features returns 503 ADMIN_UNAVAILABLE when secret unset',
+    admUnset.status === 503 && admUnset.body.error === 'ADMIN_UNAVAILABLE'
+  )
+  process.env.FEATURE_ADMIN_TOKEN = 'short-12-chr'
+  const admShort = await request(app).patch('/api/admin/features/proposal_templates').set('x-admin-token', 'short-12-chr').send({ enabled: true })
+  assert('PATCH /api/admin/features/:key returns 503 when secret < 16 chars',
+    admShort.status === 503 && admShort.body.error === 'ADMIN_UNAVAILABLE'
+  )
+
+  const validFeatToken = 'bw-wave1a-feature-admin-token-2026'
+  process.env.FEATURE_ADMIN_TOKEN = validFeatToken
+  const admBad = await request(app).get('/api/admin/features').set('x-admin-token', 'wrong-token-value')
+  assert('GET /api/admin/features returns 401 UNAUTHORIZED on wrong token',
+    admBad.status === 401 && admBad.body.error === 'UNAUTHORIZED'
+  )
+
+  const admList = await request(app).get('/api/admin/features').set('x-admin-token', validFeatToken)
+  assertStatus('GET /api/admin/features with valid token → 200', admList, 200)
+  assert('GET /api/admin/features returns 3 Wave 1 flags with ZERO Tier 2 flags',
+    Array.isArray(admList.body.flags) &&
+    admList.body.flags.length === 3 &&
+    admList.body.flags.every((f: { complianceTier: number; enabled: boolean }) => f.complianceTier !== 2 && f.enabled === false)
+  )
+
+  // Validation: unknown flag -> 404, invalid body -> 400
+  const admUnknown = await request(app).patch('/api/admin/features/nonexistent_flag').set('x-admin-token', validFeatToken).send({ enabled: true })
+  assertStatus('PATCH /api/admin/features/nonexistent_flag → 404', admUnknown, 404)
+  const admInvalid = await request(app).patch('/api/admin/features/proposal_templates').set('x-admin-token', validFeatToken).send({ enabled: 'yes' })
+  assertStatus('PATCH /api/admin/features/:key non-boolean enabled → 400', admInvalid, 400)
+
+  // Toggle Tier 0 flag ON -> gated route passes (200) + audit row written
+  const flipOn = await request(app)
+    .patch('/api/admin/features/proposal_templates')
+    .set('x-admin-token', validFeatToken)
+    .send({ enabled: true, reason: 'CTO Ship Gate check #4' })
+  assert('PATCH /api/admin/features/proposal_templates (ON) → 200 with audit row',
+    flipOn.status === 200 &&
+    flipOn.body.flag.enabled === true &&
+    flipOn.body.audit.previousEnabled === false &&
+    flipOn.body.audit.newEnabled === true
+  )
+
+  const pubFlags1 = await request(app).get('/api/features')
+  assert('GET /api/features reflects proposal_templates=true after flip', pubFlags1.body.flags.proposal_templates === true)
+  const gatedOn = await request(app).get('/api/proposal-templates')
+  assert('GET /api/proposal-templates returns 200 with templates when enabled',
+    gatedOn.status === 200 && Array.isArray(gatedOn.body.templates) && gatedOn.body.templates.length >= 3
+  )
+
+  // Toggle back OFF -> gated route fails closed again + second audit row written
+  const flipOff = await request(app)
+    .patch('/api/admin/features/proposal_templates')
+    .set('x-admin-token', validFeatToken)
+    .send({ enabled: false, reason: 'Reset to default OFF' })
+  assert('PATCH /api/admin/features/proposal_templates (OFF) → 200 with audit row',
+    flipOff.status === 200 &&
+    flipOff.body.flag.enabled === false &&
+    flipOff.body.audit.previousEnabled === true &&
+    flipOff.body.audit.newEnabled === false
+  )
+  const gatedOff2 = await request(app).get('/api/proposal-templates')
+  assert('GET /api/proposal-templates fails closed (503) again after reset', gatedOff2.status === 503)
+
+  const admListAfter = await request(app).get('/api/admin/features').set('x-admin-token', validFeatToken)
+  assert('GET /api/admin/features returns >= 2 audit trail entries', admListAfter.body.audit.length >= 2)
+
+  if (prevFeatToken === undefined) delete process.env.FEATURE_ADMIN_TOKEN
+  else process.env.FEATURE_ADMIN_TOKEN = prevFeatToken
+  if (prevSupToken === undefined) delete process.env.SUPPORT_ADMIN_TOKEN
+  else process.env.SUPPORT_ADMIN_TOKEN = prevSupToken
 
 // ── Summary ──────────────────────────────────────────────────────────────────
 console.log(`\n${'─'.repeat(50)}`)

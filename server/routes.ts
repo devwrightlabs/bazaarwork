@@ -23,6 +23,14 @@ import { generateWatermarkedPreview } from '../shared/watermark'
 import { redactContactInfo } from '../shared/redaction'
 import { createPiPegQuote, verifyPiPegSettlement } from '../shared/piPeg'
 import { assertPaidRailReady, checkSupportAdminToken, isPaidRailConfigured } from '../shared/paymentRail'
+import {
+  STARTER_PROPOSAL_TEMPLATES,
+  checkFeatureAdminToken,
+  checkTier2PatchLock,
+  isFlagRowRuntimeEnabled,
+  isValidFlagKey,
+  requireFeature,
+} from '../shared/featureFlags'
 import { normalizeGigPackages, getPackageForTier, normalizeTierKey, computeOnTimeScore, type OnTimeStats, type PortfolioItem, type InquiryAttachment } from '../shared/marketplace'
 import { attachUser, requireAuth, requireApprovedFreelancer, signSessionToken } from './auth'
 import {
@@ -1906,10 +1914,112 @@ export function createApiRouter(): Router {
     }),
   )
 
+// ---------- Fail-Closed Feature Flags (FEATURE_FLAGS_SPEC.md v1.0.0) ----------
+  router.get(
+    '/features',
+    h(async (_req, res) => {
+      res.setHeader('Cache-Control', 'no-store')
+      const updatedAt = new Date().toISOString()
+      try {
+        const rows = await storage.listFeatureFlags()
+        const flags: Record<string, boolean> = {}
+        for (const r of rows) {
+          flags[r.key] = isFlagRowRuntimeEnabled(r, process.env)
+        }
+        return res.json({ flags, degraded: false, updatedAt })
+      } catch {
+        return res.json({ flags: {}, degraded: true, updatedAt })
+      }
+    }),
+  )
+
+  router.get(
+    '/admin/features',
+    h(async (req, res) => {
+      res.setHeader('Cache-Control', 'no-store')
+      const authStatus = checkFeatureAdminToken(
+        process.env,
+        typeof req.headers['x-admin-token'] === 'string' ? req.headers['x-admin-token'] : undefined,
+        typeof req.headers.authorization === 'string' ? req.headers.authorization : undefined,
+      )
+      if (authStatus === 'unconfigured') {
+        return res.status(503).json({ error: 'ADMIN_UNAVAILABLE' })
+      }
+      if (authStatus === 'unauthorized') {
+        return res.status(401).json({ error: 'UNAUTHORIZED' })
+      }
+      const [flags, audit] = await Promise.all([
+        storage.listFeatureFlags(),
+        storage.listFeatureFlagAudit(25),
+      ])
+      return res.json({ flags, audit, updatedAt: new Date().toISOString() })
+    }),
+  )
+
+  router.patch(
+    '/admin/features/:key',
+    h(async (req, res) => {
+      res.setHeader('Cache-Control', 'no-store')
+      // 1. Verify admin auth (503 if secret unset / <16 chars, 401 if invalid)
+      const authStatus = checkFeatureAdminToken(
+        process.env,
+        typeof req.headers['x-admin-token'] === 'string' ? req.headers['x-admin-token'] : undefined,
+        typeof req.headers.authorization === 'string' ? req.headers.authorization : undefined,
+      )
+      if (authStatus === 'unconfigured') {
+        return res.status(503).json({ error: 'ADMIN_UNAVAILABLE' })
+      }
+      if (authStatus === 'unauthorized') {
+        return res.status(401).json({ error: 'UNAUTHORIZED' })
+      }
+
+      // 2. Validate key and enabled boolean (400 otherwise)
+      const key = String(req.params.key || '')
+      if (!isValidFlagKey(key) || typeof req.body?.enabled !== 'boolean') {
+        return res.status(400).json({ error: 'INVALID_REQUEST', message: 'Valid flag key and boolean enabled are required.' })
+      }
+      const nextEnabled: boolean = req.body.enabled
+      const reason = typeof req.body?.reason === 'string' ? req.body.reason.trim().slice(0, 240) : ''
+
+      // 3. Fetch existing flag row (404 if unknown — never auto-create)
+      const existing = await storage.getFeatureFlag(key)
+      if (!existing) {
+        return res.status(404).json({ error: 'FLAG_NOT_FOUND', flag: key })
+      }
+
+      // 4. Tier 2 Compliance Lock (403 COMPLIANCE_LOCKED)
+      const lock = checkTier2PatchLock(existing, nextEnabled, process.env)
+      if (lock.locked) {
+        return res.status(lock.status).json(lock.body)
+      }
+
+      // 5. Atomically update flag + append audit record
+      const actor = req.currentUser?.username ? `@${req.currentUser.username}` : 'admin_token'
+      const result = await storage.toggleFeatureFlag({ key, enabled: nextEnabled, actor, reason })
+      if (!result) {
+        return res.status(404).json({ error: 'FLAG_NOT_FOUND', flag: key })
+      }
+      return res.json(result)
+    }),
+  )
+
+  // Layer 1 server-gated Wave 1A endpoint (proposal_templates)
+  router.get(
+    '/proposal-templates',
+    h(async (_req, res) => {
+      res.setHeader('Cache-Control', 'no-store')
+      const blocked = await requireFeature((k) => storage.getFeatureFlag(k), process.env, 'proposal_templates')
+      if (blocked) {
+        return res.status(blocked.status).json(blocked.body)
+      }
+      return res.json({ templates: STARTER_PROPOSAL_TEMPLATES })
+    }),
+  )
+
+
   router.use((req, res) => {
     res.status(404).json({ error: `Unknown API endpoint: ${req.method} ${req.path}` })
   })
-
   return router
 }
 

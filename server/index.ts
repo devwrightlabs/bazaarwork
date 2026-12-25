@@ -58,6 +58,7 @@ export function buildApp(): Express {
     const key = (process.env.VALIDATION_KEY_TXT || process.env.VALADATIONKEYTXT || '').trim()
     res.setHeader('Content-Type', 'text/plain; charset=utf-8')
     res.setHeader('Cache-Control', 'no-store')
+    res.setHeader('X-Content-Type-Options', 'nosniff')
     res.status(key ? 200 : 404).send(key || 'validation-key.txt not configured')
   })
 

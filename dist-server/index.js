@@ -23,6 +23,9 @@ __export(schema_exports, {
   disputeEvents: () => disputeEvents,
   escrow: () => escrow,
   escrowStatusEnum: () => escrowStatusEnum,
+  featureFlagAudit: () => featureFlagAudit,
+  featureFlags: () => featureFlags,
+  featureStageEnum: () => featureStageEnum,
   freelancerApplications: () => freelancerApplications,
   freelancerStatusEnum: () => freelancerStatusEnum,
   gigBoosts: () => gigBoosts,
@@ -60,12 +63,12 @@ __export(schema_exports, {
   users: () => users,
   usersRelations: () => usersRelations
 });
-import { pgTable, text, integer, bigint, boolean, timestamp, real, jsonb, doublePrecision, uniqueIndex } from "drizzle-orm/pg-core";
+import { pgTable, text, integer, serial, bigint, boolean, timestamp, real, jsonb, doublePrecision, uniqueIndex, index } from "drizzle-orm/pg-core";
 import { relations } from "drizzle-orm";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 import { nanoid } from "nanoid";
-var id, freelancerStatusEnum, orderStatusEnum, escrowStatusEnum, milestoneStatusEnum, reviewerRoleEnum, reviewRoleEnum, gigSortEnum, users, gigs, savedGigs, orders, escrow, reviews, orderMilestones, inquiries, inquiryMessages, freelancerApplications, platformFeeLedger, orderDeliverables, gigBoosts, proSubscriptions, jobBriefs, briefProposals, retainers, disputeEvents, orderMessages, usersRelations, gigsRelations, savedGigsRelations, ordersRelations, gigPackageSchema, insertGigSchema, applicationSchema, orderMilestoneInputSchema, createOrderSchema, reviewSchema, gigsQuerySchema, supportKindEnum, supportVisibilityEnum, supportStatusEnum, supportItems, supportUpvotes, consumedPiPayments;
+var id, freelancerStatusEnum, orderStatusEnum, escrowStatusEnum, milestoneStatusEnum, reviewerRoleEnum, reviewRoleEnum, gigSortEnum, users, gigs, savedGigs, orders, escrow, reviews, orderMilestones, inquiries, inquiryMessages, freelancerApplications, platformFeeLedger, orderDeliverables, gigBoosts, proSubscriptions, jobBriefs, briefProposals, retainers, disputeEvents, orderMessages, usersRelations, gigsRelations, savedGigsRelations, ordersRelations, gigPackageSchema, insertGigSchema, applicationSchema, orderMilestoneInputSchema, createOrderSchema, reviewSchema, gigsQuerySchema, supportKindEnum, supportVisibilityEnum, supportStatusEnum, supportItems, supportUpvotes, consumedPiPayments, featureStageEnum, featureFlags, featureFlagAudit;
 var init_schema = __esm({
   "shared/schema.ts"() {
     id = () => text("id").primaryKey().$defaultFn(() => nanoid());
@@ -445,6 +448,29 @@ var init_schema = __esm({
       amountPi: real("amount_pi").notNull(),
       createdAt: timestamp("created_at").notNull().defaultNow()
     });
+    featureStageEnum = ["draft", "wave1", "wave2", "ga"];
+    featureFlags = pgTable("feature_flags", {
+      key: text("key").primaryKey(),
+      enabled: boolean("enabled").notNull().default(false),
+      stage: text("stage", { enum: featureStageEnum }).notNull().default("wave1"),
+      complianceTier: integer("compliance_tier").notNull().default(0),
+      requiresLegalSignoff: boolean("requires_legal_signoff").notNull().default(false),
+      legalSignoffRef: text("legal_signoff_ref"),
+      description: text("description").notNull().default(""),
+      updatedBy: text("updated_by").notNull().default("system"),
+      updatedAt: timestamp("updated_at").notNull().defaultNow()
+    });
+    featureFlagAudit = pgTable("feature_flag_audit", {
+      id: serial("id").primaryKey(),
+      flagKey: text("flag_key").notNull().references(() => featureFlags.key, { onDelete: "cascade" }),
+      previousEnabled: boolean("previous_enabled").notNull(),
+      newEnabled: boolean("new_enabled").notNull(),
+      actor: text("actor").notNull(),
+      reason: text("reason").notNull().default(""),
+      createdAt: timestamp("created_at").notNull().defaultNow()
+    }, (t) => ({
+      keyCreatedIdx: index("idx_feature_flag_audit_key_created").on(t.flagKey, t.createdAt)
+    }));
   }
 });
 
@@ -747,6 +773,231 @@ import connectPgSimple from "connect-pg-simple";
 init_db();
 init_schema();
 import { and, asc, desc, eq, ilike, or, sql as sql2 } from "drizzle-orm";
+
+// shared/paymentRail.ts
+var PAYMENT_RAIL_UNCONFIGURED_ERROR = "Live Pi payment rail is not configured. Paid upgrades are unavailable until live billing is enabled.";
+function isPaidRailConfigured(env) {
+  return Boolean(env.PI_API_KEY?.trim()) || env.ALLOW_SIMULATED_PAYMENTS === "true";
+}
+async function assertPaidRailReady(env, opts) {
+  if (opts.usingCredit) {
+    return { ok: true, mode: "credit" };
+  }
+  if (env.ALLOW_SIMULATED_PAYMENTS === "true" && !opts.piPaymentId?.trim()) {
+    return { ok: true, mode: "simulated" };
+  }
+  const apiKey = env.PI_API_KEY?.trim();
+  if (apiKey) {
+    const pid = opts.piPaymentId?.trim();
+    if (!pid) {
+      return {
+        ok: false,
+        status: 400,
+        error: "A verified Pi payment ID (piPaymentId) is required for live paid upgrades.",
+        code: "PI_PAYMENT_REQUIRED"
+      };
+    }
+    try {
+      const doFetch = opts.fetchImpl ?? fetch;
+      const res = await doFetch(`https://api.minepi.com/v2/payments/${encodeURIComponent(pid)}`, {
+        headers: { Authorization: `Key ${apiKey}` }
+      });
+      if (!res.ok) {
+        return {
+          ok: false,
+          status: 402,
+          error: "Could not verify Pi payment with Pi Network.",
+          code: "PI_PAYMENT_VERIFICATION_FAILED"
+        };
+      }
+      const data = await res.json();
+      if (data.status?.cancelled || data.status?.user_cancelled) {
+        return { ok: false, status: 402, error: "Pi payment was cancelled.", code: "PI_PAYMENT_CANCELLED" };
+      }
+      if (!Boolean(data.status?.transaction_verified || data.status?.developer_completed)) {
+        return {
+          ok: false,
+          status: 402,
+          error: "Pi payment has not been completed and verified on-chain.",
+          code: "PI_PAYMENT_NOT_COMPLETED"
+        };
+      }
+      if (typeof data.amount !== "number" || !Number.isFinite(data.amount) || data.amount + 1e-6 < opts.expectedAmountPi) {
+        return {
+          ok: false,
+          status: 402,
+          error: `Pi payment amount is missing, non-numeric, or less than the required upgrade price (${opts.expectedAmountPi} Pi).`,
+          code: "PI_PAYMENT_UNDERPAID"
+        };
+      }
+      if (opts.expectedPiUid && typeof data.user_uid === "string" && data.user_uid.length > 0 && data.user_uid !== opts.expectedPiUid) {
+        return {
+          ok: false,
+          status: 403,
+          error: "Pi payment belongs to a different Pioneer account.",
+          code: "PI_PAYMENT_USER_MISMATCH"
+        };
+      }
+      if (opts.consumePayment) {
+        const consumed = await opts.consumePayment(pid);
+        if (!consumed) {
+          return {
+            ok: false,
+            status: 409,
+            error: "This Pi payment ID has already been used for an upgrade.",
+            code: "PI_PAYMENT_ALREADY_USED"
+          };
+        }
+      }
+      return { ok: true, mode: "live" };
+    } catch {
+      return {
+        ok: false,
+        status: 502,
+        error: "Pi payment verification service unreachable.",
+        code: "PI_PAYMENT_UPSTREAM_ERROR"
+      };
+    }
+  }
+  if (env.ALLOW_SIMULATED_PAYMENTS === "true") {
+    return { ok: true, mode: "simulated" };
+  }
+  return {
+    ok: false,
+    status: 503,
+    error: PAYMENT_RAIL_UNCONFIGURED_ERROR,
+    code: "PAYMENT_RAIL_UNCONFIGURED"
+  };
+}
+function constantTimeEqual(a, b) {
+  const enc = new TextEncoder();
+  const ba = enc.encode(a);
+  const bb = enc.encode(b);
+  const len = Math.max(ba.length, bb.length);
+  let diff = ba.length ^ bb.length;
+  for (let i = 0; i < len; i++) {
+    diff |= (ba[i] ?? 0) ^ (bb[i] ?? 0);
+  }
+  return diff === 0;
+}
+function checkSupportAdminToken(envToken, headerToken, authHeader) {
+  const expected = envToken?.trim();
+  if (!expected) return "unconfigured";
+  let provided = headerToken?.trim() ?? "";
+  if (!provided && authHeader?.toLowerCase().startsWith("bearer ")) {
+    provided = authHeader.slice(7).trim();
+  }
+  if (!provided) return "invalid";
+  return constantTimeEqual(provided, expected) ? "valid" : "invalid";
+}
+
+// shared/featureFlags.ts
+var FLAG_KEY_REGEX = /^[a-z0-9_]{2,64}$/;
+var MIN_ADMIN_TOKEN_LENGTH = 16;
+var WAVE1_BAZAARWORK_FLAGS = [
+  {
+    key: "saved_gigs",
+    enabled: false,
+    stage: "wave1",
+    complianceTier: 0,
+    requiresLegalSignoff: false,
+    description: "Bookmark gigs for later mobile review."
+  },
+  {
+    key: "proposal_templates",
+    enabled: false,
+    stage: "wave1",
+    complianceTier: 0,
+    requiresLegalSignoff: false,
+    description: "Reusable freelancer pitch snippets when replying to client briefs."
+  },
+  {
+    key: "gig_boosts",
+    enabled: false,
+    stage: "wave1",
+    complianceTier: 1,
+    requiresLegalSignoff: false,
+    description: "Paid 7-day gig boost placements (Monetization \u2014 Paused)."
+  }
+];
+var STARTER_PROPOSAL_TEMPLATES = [
+  {
+    id: "tpl_milestone_build",
+    title: "Pi App Milestone Pitch",
+    category: "development",
+    body: "Hi! I can deliver this in 2 clear escrow milestones: (1) working prototype & architecture review, (2) final build with Pi SDK v2 verification and handoff docs."
+  },
+  {
+    id: "tpl_design_sprint",
+    title: "Design System & Figma Sprint",
+    category: "design",
+    body: "Hi! I will start with mobile-first 390px wireframes for approval before finalizing high-contrast Figma screens and export-ready assets."
+  },
+  {
+    id: "tpl_content_audit",
+    title: "Web3 Copy & Launch Brief",
+    category: "writing",
+    body: "Hi! I will deliver an outline within 24 hours, followed by a clean draft and one full revision round before final approval."
+  }
+];
+function isValidFlagKey(key) {
+  return typeof key === "string" && FLAG_KEY_REGEX.test(key);
+}
+function checkFeatureAdminToken(env, headerToken, authHeader) {
+  const expected = (env.FEATURE_ADMIN_TOKEN || env.SUPPORT_ADMIN_TOKEN || "").trim();
+  if (!expected || expected.length < MIN_ADMIN_TOKEN_LENGTH) {
+    return "unconfigured";
+  }
+  let provided = headerToken?.trim() ?? "";
+  if (!provided && authHeader?.toLowerCase().startsWith("bearer ")) {
+    provided = authHeader.slice(7).trim();
+  }
+  if (!provided) return "unauthorized";
+  return constantTimeEqual(provided, expected) ? "valid" : "unauthorized";
+}
+function isFlagRowRuntimeEnabled(row, env) {
+  if (!row || !row.enabled) return false;
+  if ((row.complianceTier === 2 || row.requiresLegalSignoff) && env.ALLOW_TIER2_FLAGS !== "true") {
+    return false;
+  }
+  return true;
+}
+function checkTier2PatchLock(row, nextEnabled, env) {
+  if (nextEnabled && (row.complianceTier === 2 || row.requiresLegalSignoff)) {
+    const hasLegalRef = Boolean(row.legalSignoffRef && row.legalSignoffRef.trim().length > 0);
+    const serverUnlocked = env.ALLOW_TIER2_FLAGS === "true";
+    if (!hasLegalRef || !serverUnlocked) {
+      return {
+        locked: true,
+        status: 403,
+        body: {
+          error: "COMPLIANCE_LOCKED",
+          flag: row.key,
+          message: "Tier 2 flag requires legal_signoff_ref and server unlock."
+        }
+      };
+    }
+  }
+  return { locked: false };
+}
+async function isFeatureEnabled(readFlagRow, env, key) {
+  if (!key || typeof key !== "string") return false;
+  try {
+    const row = await readFlagRow(key);
+    return isFlagRowRuntimeEnabled(row, env);
+  } catch {
+    return false;
+  }
+}
+async function requireFeature(readFlagRow, env, key) {
+  const enabled = await isFeatureEnabled(readFlagRow, env, key);
+  if (!enabled) {
+    return { status: 503, body: { error: "FEATURE_DISABLED", flag: key } };
+  }
+  return null;
+}
+
+// server/storage.ts
 var AVATAR_BASE = "https://api.dicebear.com/7.x/bottts-neutral/svg?seed=";
 var basicPriceExpr = sql2`(${gigs.packages} -> 'basic' ->> 'price')::double precision`;
 var storage = {
@@ -1161,6 +1412,102 @@ var storage = {
       if (/duplicate key|unique/i.test(msg)) return false;
       throw err;
     }
+  },
+  /** Idempotently ensure the 3 Wave 1 BazaarWork flags exist (all enabled = false, 0 Tier 2 flags). */
+  async ensureWave1FeatureFlags() {
+    for (const def of WAVE1_BAZAARWORK_FLAGS) {
+      await db.insert(featureFlags).values({
+        key: def.key,
+        enabled: false,
+        stage: def.stage,
+        complianceTier: def.complianceTier,
+        requiresLegalSignoff: false,
+        legalSignoffRef: null,
+        description: def.description,
+        updatedBy: "system"
+      }).onConflictDoNothing({ target: featureFlags.key });
+    }
+  },
+  async listFeatureFlags() {
+    const rows = await db.select().from(featureFlags).orderBy(asc(featureFlags.complianceTier), asc(featureFlags.key));
+    return rows.map((r) => ({
+      key: r.key,
+      enabled: Boolean(r.enabled),
+      stage: r.stage,
+      complianceTier: r.complianceTier,
+      requiresLegalSignoff: Boolean(r.requiresLegalSignoff),
+      legalSignoffRef: r.legalSignoffRef ?? null,
+      description: r.description,
+      updatedBy: r.updatedBy,
+      updatedAt: r.updatedAt instanceof Date ? r.updatedAt.toISOString() : String(r.updatedAt)
+    }));
+  },
+  async getFeatureFlag(key) {
+    const r = await db.query.featureFlags.findFirst({ where: eq(featureFlags.key, key) });
+    if (!r) return null;
+    return {
+      key: r.key,
+      enabled: Boolean(r.enabled),
+      stage: r.stage,
+      complianceTier: r.complianceTier,
+      requiresLegalSignoff: Boolean(r.requiresLegalSignoff),
+      legalSignoffRef: r.legalSignoffRef ?? null,
+      description: r.description,
+      updatedBy: r.updatedBy,
+      updatedAt: r.updatedAt instanceof Date ? r.updatedAt.toISOString() : String(r.updatedAt)
+    };
+  },
+  async listFeatureFlagAudit(limit = 25) {
+    const rows = await db.select().from(featureFlagAudit).orderBy(desc(featureFlagAudit.id)).limit(limit);
+    return rows.map((r) => ({
+      id: Number(r.id),
+      flagKey: r.flagKey,
+      previousEnabled: Boolean(r.previousEnabled),
+      newEnabled: Boolean(r.newEnabled),
+      actor: r.actor,
+      reason: r.reason,
+      createdAt: r.createdAt instanceof Date ? r.createdAt.toISOString() : String(r.createdAt)
+    }));
+  },
+  async toggleFeatureFlag(input) {
+    const existing = await this.getFeatureFlag(input.key);
+    if (!existing) return null;
+    const now = /* @__PURE__ */ new Date();
+    const [updated] = await db.update(featureFlags).set({
+      enabled: input.enabled,
+      updatedBy: input.actor,
+      updatedAt: now
+    }).where(eq(featureFlags.key, input.key)).returning();
+    const [auditRow] = await db.insert(featureFlagAudit).values({
+      flagKey: input.key,
+      previousEnabled: existing.enabled,
+      newEnabled: input.enabled,
+      actor: input.actor,
+      reason: input.reason,
+      createdAt: now
+    }).returning();
+    return {
+      flag: {
+        key: updated.key,
+        enabled: Boolean(updated.enabled),
+        stage: updated.stage,
+        complianceTier: updated.complianceTier,
+        requiresLegalSignoff: Boolean(updated.requiresLegalSignoff),
+        legalSignoffRef: updated.legalSignoffRef ?? null,
+        description: updated.description,
+        updatedBy: updated.updatedBy,
+        updatedAt: updated.updatedAt instanceof Date ? updated.updatedAt.toISOString() : String(updated.updatedAt)
+      },
+      audit: {
+        id: Number(auditRow.id),
+        flagKey: auditRow.flagKey,
+        previousEnabled: Boolean(auditRow.previousEnabled),
+        newEnabled: Boolean(auditRow.newEnabled),
+        actor: auditRow.actor,
+        reason: auditRow.reason,
+        createdAt: auditRow.createdAt instanceof Date ? auditRow.createdAt.toISOString() : String(auditRow.createdAt)
+      }
+    };
   }
 };
 
@@ -1827,123 +2174,6 @@ async function verifyPiPegSettlement(input, cfg) {
     settledPi: input.totalPi,
     verifiedAt
   };
-}
-
-// shared/paymentRail.ts
-var PAYMENT_RAIL_UNCONFIGURED_ERROR = "Live Pi payment rail is not configured. Paid upgrades are unavailable until live billing is enabled.";
-function isPaidRailConfigured(env) {
-  return Boolean(env.PI_API_KEY?.trim()) || env.ALLOW_SIMULATED_PAYMENTS === "true";
-}
-async function assertPaidRailReady(env, opts) {
-  if (opts.usingCredit) {
-    return { ok: true, mode: "credit" };
-  }
-  if (env.ALLOW_SIMULATED_PAYMENTS === "true" && !opts.piPaymentId?.trim()) {
-    return { ok: true, mode: "simulated" };
-  }
-  const apiKey = env.PI_API_KEY?.trim();
-  if (apiKey) {
-    const pid = opts.piPaymentId?.trim();
-    if (!pid) {
-      return {
-        ok: false,
-        status: 400,
-        error: "A verified Pi payment ID (piPaymentId) is required for live paid upgrades.",
-        code: "PI_PAYMENT_REQUIRED"
-      };
-    }
-    try {
-      const doFetch = opts.fetchImpl ?? fetch;
-      const res = await doFetch(`https://api.minepi.com/v2/payments/${encodeURIComponent(pid)}`, {
-        headers: { Authorization: `Key ${apiKey}` }
-      });
-      if (!res.ok) {
-        return {
-          ok: false,
-          status: 402,
-          error: "Could not verify Pi payment with Pi Network.",
-          code: "PI_PAYMENT_VERIFICATION_FAILED"
-        };
-      }
-      const data = await res.json();
-      if (data.status?.cancelled || data.status?.user_cancelled) {
-        return { ok: false, status: 402, error: "Pi payment was cancelled.", code: "PI_PAYMENT_CANCELLED" };
-      }
-      if (!Boolean(data.status?.transaction_verified || data.status?.developer_completed)) {
-        return {
-          ok: false,
-          status: 402,
-          error: "Pi payment has not been completed and verified on-chain.",
-          code: "PI_PAYMENT_NOT_COMPLETED"
-        };
-      }
-      if (typeof data.amount !== "number" || !Number.isFinite(data.amount) || data.amount + 1e-6 < opts.expectedAmountPi) {
-        return {
-          ok: false,
-          status: 402,
-          error: `Pi payment amount is missing, non-numeric, or less than the required upgrade price (${opts.expectedAmountPi} Pi).`,
-          code: "PI_PAYMENT_UNDERPAID"
-        };
-      }
-      if (opts.expectedPiUid && typeof data.user_uid === "string" && data.user_uid.length > 0 && data.user_uid !== opts.expectedPiUid) {
-        return {
-          ok: false,
-          status: 403,
-          error: "Pi payment belongs to a different Pioneer account.",
-          code: "PI_PAYMENT_USER_MISMATCH"
-        };
-      }
-      if (opts.consumePayment) {
-        const consumed = await opts.consumePayment(pid);
-        if (!consumed) {
-          return {
-            ok: false,
-            status: 409,
-            error: "This Pi payment ID has already been used for an upgrade.",
-            code: "PI_PAYMENT_ALREADY_USED"
-          };
-        }
-      }
-      return { ok: true, mode: "live" };
-    } catch {
-      return {
-        ok: false,
-        status: 502,
-        error: "Pi payment verification service unreachable.",
-        code: "PI_PAYMENT_UPSTREAM_ERROR"
-      };
-    }
-  }
-  if (env.ALLOW_SIMULATED_PAYMENTS === "true") {
-    return { ok: true, mode: "simulated" };
-  }
-  return {
-    ok: false,
-    status: 503,
-    error: PAYMENT_RAIL_UNCONFIGURED_ERROR,
-    code: "PAYMENT_RAIL_UNCONFIGURED"
-  };
-}
-function constantTimeEqual(a, b) {
-  const enc = new TextEncoder();
-  const ba = enc.encode(a);
-  const bb = enc.encode(b);
-  const len = Math.max(ba.length, bb.length);
-  let diff = ba.length ^ bb.length;
-  for (let i = 0; i < len; i++) {
-    diff |= (ba[i] ?? 0) ^ (bb[i] ?? 0);
-  }
-  return diff === 0;
-}
-function checkSupportAdminToken(envToken, headerToken, authHeader) {
-  const expected = envToken?.trim();
-  if (!expected) return "unconfigured";
-  let provided = headerToken?.trim() ?? "";
-  if (!provided && authHeader?.toLowerCase().startsWith("bearer ")) {
-    provided = authHeader.slice(7).trim();
-  }
-  if (!provided) return "invalid";
-  return constantTimeEqual(provided, expected) ? "valid" : "invalid";
 }
 
 // shared/marketplace.ts
@@ -3787,6 +4017,93 @@ function createApiRouter() {
       res.json({ item: updated });
     })
   );
+  router.get(
+    "/features",
+    h(async (_req, res) => {
+      res.setHeader("Cache-Control", "no-store");
+      const updatedAt = (/* @__PURE__ */ new Date()).toISOString();
+      try {
+        const rows = await storage.listFeatureFlags();
+        const flags = {};
+        for (const r of rows) {
+          flags[r.key] = isFlagRowRuntimeEnabled(r, process.env);
+        }
+        return res.json({ flags, degraded: false, updatedAt });
+      } catch {
+        return res.json({ flags: {}, degraded: true, updatedAt });
+      }
+    })
+  );
+  router.get(
+    "/admin/features",
+    h(async (req, res) => {
+      res.setHeader("Cache-Control", "no-store");
+      const authStatus = checkFeatureAdminToken(
+        process.env,
+        typeof req.headers["x-admin-token"] === "string" ? req.headers["x-admin-token"] : void 0,
+        typeof req.headers.authorization === "string" ? req.headers.authorization : void 0
+      );
+      if (authStatus === "unconfigured") {
+        return res.status(503).json({ error: "ADMIN_UNAVAILABLE" });
+      }
+      if (authStatus === "unauthorized") {
+        return res.status(401).json({ error: "UNAUTHORIZED" });
+      }
+      const [flags, audit] = await Promise.all([
+        storage.listFeatureFlags(),
+        storage.listFeatureFlagAudit(25)
+      ]);
+      return res.json({ flags, audit, updatedAt: (/* @__PURE__ */ new Date()).toISOString() });
+    })
+  );
+  router.patch(
+    "/admin/features/:key",
+    h(async (req, res) => {
+      res.setHeader("Cache-Control", "no-store");
+      const authStatus = checkFeatureAdminToken(
+        process.env,
+        typeof req.headers["x-admin-token"] === "string" ? req.headers["x-admin-token"] : void 0,
+        typeof req.headers.authorization === "string" ? req.headers.authorization : void 0
+      );
+      if (authStatus === "unconfigured") {
+        return res.status(503).json({ error: "ADMIN_UNAVAILABLE" });
+      }
+      if (authStatus === "unauthorized") {
+        return res.status(401).json({ error: "UNAUTHORIZED" });
+      }
+      const key = String(req.params.key || "");
+      if (!isValidFlagKey(key) || typeof req.body?.enabled !== "boolean") {
+        return res.status(400).json({ error: "INVALID_REQUEST", message: "Valid flag key and boolean enabled are required." });
+      }
+      const nextEnabled = req.body.enabled;
+      const reason = typeof req.body?.reason === "string" ? req.body.reason.trim().slice(0, 240) : "";
+      const existing = await storage.getFeatureFlag(key);
+      if (!existing) {
+        return res.status(404).json({ error: "FLAG_NOT_FOUND", flag: key });
+      }
+      const lock = checkTier2PatchLock(existing, nextEnabled, process.env);
+      if (lock.locked) {
+        return res.status(lock.status).json(lock.body);
+      }
+      const actor = req.currentUser?.username ? `@${req.currentUser.username}` : "admin_token";
+      const result = await storage.toggleFeatureFlag({ key, enabled: nextEnabled, actor, reason });
+      if (!result) {
+        return res.status(404).json({ error: "FLAG_NOT_FOUND", flag: key });
+      }
+      return res.json(result);
+    })
+  );
+  router.get(
+    "/proposal-templates",
+    h(async (_req, res) => {
+      res.setHeader("Cache-Control", "no-store");
+      const blocked = await requireFeature((k) => storage.getFeatureFlag(k), process.env, "proposal_templates");
+      if (blocked) {
+        return res.status(blocked.status).json(blocked.body);
+      }
+      return res.json({ templates: STARTER_PROPOSAL_TEMPLATES });
+    })
+  );
   router.use((req, res) => {
     res.status(404).json({ error: `Unknown API endpoint: ${req.method} ${req.path}` });
   });
@@ -3899,6 +4216,7 @@ function buildApp() {
     const key = (process.env.VALIDATION_KEY_TXT || process.env.VALADATIONKEYTXT || "").trim();
     res.setHeader("Content-Type", "text/plain; charset=utf-8");
     res.setHeader("Cache-Control", "no-store");
+    res.setHeader("X-Content-Type-Options", "nosniff");
     res.status(key ? 200 : 404).send(key || "validation-key.txt not configured");
   });
   app.use("/api/health", (_req, res) => res.json({ ok: true, piMode: PI_MODE, paidUpgradesAvailable: isPaidRailConfigured(process.env) }));

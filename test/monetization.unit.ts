@@ -24,6 +24,14 @@ import { generateWatermarkedPreview } from '../shared/watermark'
 import { redactContactInfo } from '../shared/redaction'
 import { createPiPegQuote, verifyPiPegSettlement } from '../shared/piPeg'
 import { assertPaidRailReady, checkSupportAdminToken, isPaidRailConfigured } from '../shared/paymentRail'
+import {
+  WAVE1_BAZAARWORK_FLAGS,
+  checkFeatureAdminToken,
+  checkTier2PatchLock,
+  isFeatureEnabled,
+  isFlagRowRuntimeEnabled,
+  requireFeature,
+} from '../shared/featureFlags'
 
 let passed = 0
 let failed = 0
@@ -343,6 +351,65 @@ await test('valid verified Pi payment -> ok live on first call, 409 PI_PAYMENT_A
   assert.equal(replay.ok, false)
   assert.equal(replay.status, 409)
   assert.equal(replay.code, 'PI_PAYMENT_ALREADY_USED')
+})
+
+// ---------- Wave 1A Fail-Closed Feature Flags (FEATURE_FLAGS_SPEC.md §7) ----------
+await test('Wave 1 BazaarWork flag registry has exactly 3 flags, all default OFF, 0 Tier 2 flags', () => {
+  assert.equal(WAVE1_BAZAARWORK_FLAGS.length, 3)
+  assert.deepEqual(WAVE1_BAZAARWORK_FLAGS.map((f) => f.key), ['saved_gigs', 'proposal_templates', 'gig_boosts'])
+  for (const f of WAVE1_BAZAARWORK_FLAGS) {
+    assert.equal(f.enabled, false)
+    assert.notEqual(f.complianceTier, 2, 'ZERO Tier 2 DARE Act flags allowed in Wave 1')
+    assert.equal(f.requiresLegalSignoff, false)
+  }
+})
+
+await test('Feature flags fail closed: missing flag, disabled flag, and DB throw -> false / 503 FEATURE_DISABLED', async () => {
+  const missing = await isFeatureEnabled(async () => null, {}, 'nonexistent')
+  assert.equal(missing, false)
+  const missingRes = await requireFeature(async () => null, {}, 'nonexistent')
+  assert.deepEqual(missingRes, { status: 503, body: { error: 'FEATURE_DISABLED', flag: 'nonexistent' } })
+
+  const disabled = await requireFeature(async () => ({ enabled: false, complianceTier: 0, requiresLegalSignoff: false }), {}, 'saved_gigs')
+  assert.deepEqual(disabled, { status: 503, body: { error: 'FEATURE_DISABLED', flag: 'saved_gigs' } })
+
+  const dbThrow = await requireFeature(async () => { throw new Error('D1 unavailable') }, {}, 'proposal_templates')
+  assert.deepEqual(dbThrow, { status: 503, body: { error: 'FEATURE_DISABLED', flag: 'proposal_templates' } })
+
+  const enabledOk = await requireFeature(async () => ({ enabled: true, complianceTier: 0, requiresLegalSignoff: false }), {}, 'proposal_templates')
+  assert.equal(enabledOk, null)
+})
+
+await test('Feature admin auth fails closed: unset/<16 chars -> unconfigured (503), mismatch -> unauthorized (401), match -> valid', () => {
+  assert.equal(checkFeatureAdminToken({}, 'anything'), 'unconfigured')
+  assert.equal(checkFeatureAdminToken({ FEATURE_ADMIN_TOKEN: 'too-short-15chr' }, 'too-short-15chr'), 'unconfigured')
+  const secret = 'bw-feature-admin-secret-32-chars!'
+  assert.equal(checkFeatureAdminToken({ FEATURE_ADMIN_TOKEN: secret }, undefined), 'unauthorized')
+  assert.equal(checkFeatureAdminToken({ FEATURE_ADMIN_TOKEN: secret }, 'wrong-token-value'), 'unauthorized')
+  assert.equal(checkFeatureAdminToken({ FEATURE_ADMIN_TOKEN: secret }, secret), 'valid')
+  assert.equal(checkFeatureAdminToken({ FEATURE_ADMIN_TOKEN: secret }, undefined, `Bearer ${secret}`), 'valid')
+  assert.equal(checkFeatureAdminToken({ SUPPORT_ADMIN_TOKEN: secret }, secret), 'valid')
+})
+
+await test('Tier 2 hard lock: PATCH returns 403 COMPLIANCE_LOCKED and runtime evaluation fails closed without ALLOW_TIER2_FLAGS', () => {
+  const tier2NoRef = { key: 'milestone_pi_escrow', enabled: true, complianceTier: 2 as const, requiresLegalSignoff: true, legalSignoffRef: null }
+  const lock1 = checkTier2PatchLock(tier2NoRef, true, {})
+  assert.equal(lock1.locked, true)
+  if (lock1.locked) {
+    assert.equal(lock1.status, 403)
+    assert.equal(lock1.body.error, 'COMPLIANCE_LOCKED')
+  }
+
+  const tier2WithRef = { ...tier2NoRef, legalSignoffRef: 'LEGAL-PR-99' }
+  const lock2 = checkTier2PatchLock(tier2WithRef, true, {})
+  assert.equal(lock2.locked, true)
+
+  const unlocked = checkTier2PatchLock(tier2WithRef, true, { ALLOW_TIER2_FLAGS: 'true' })
+  assert.equal(unlocked.locked, false)
+
+  // Defense-in-depth runtime check: even if DB row is forced enabled=true, runtime returns false without ALLOW_TIER2_FLAGS="true"
+  assert.equal(isFlagRowRuntimeEnabled(tier2WithRef, {}), false)
+  assert.equal(isFlagRowRuntimeEnabled(tier2WithRef, { ALLOW_TIER2_FLAGS: 'true' }), true)
 })
 
 console.log(`\n${'─'.repeat(50)}`)

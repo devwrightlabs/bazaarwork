@@ -1,3 +1,4 @@
+import type { FeatureFlagRow, FeatureFlagAuditRow, ProposalTemplate } from '../../shared/featureFlags'
 import type {
   Category,
   Gig,
@@ -286,4 +287,21 @@ export const api = {
   }) => request<{ item: SupportItem }>('/support/items', { method: 'POST', body: JSON.stringify(data) }),
   upvoteSupportItem: (id: string) =>
     request<{ item: SupportItem; alreadyVoted: boolean }>(`/support/items/${id}/upvote`, { method: 'POST' }),
+
+  // Fail-closed feature flags (FEATURE_FLAGS_SPEC.md v1.0.0)
+  features: () =>
+    request<{ flags: Record<string, boolean>; degraded: boolean; updatedAt: string }>('/features'),
+  adminFeatures: (adminToken: string) =>
+    request<{ flags: FeatureFlagRow[]; audit: FeatureFlagAuditRow[]; updatedAt: string }>('/admin/features', {
+      headers: { 'X-Admin-Token': adminToken },
+    }),
+  toggleAdminFeature: (adminToken: string, key: string, enabled: boolean, reason?: string) =>
+    request<{ flag: FeatureFlagRow; audit: FeatureFlagAuditRow }>(`/admin/features/${encodeURIComponent(key)}`, {
+      method: 'PATCH',
+      headers: { 'X-Admin-Token': adminToken },
+      body: JSON.stringify({ enabled, reason }),
+    }),
+  proposalTemplates: () =>
+    request<{ templates: ProposalTemplate[] }>('/proposal-templates'),
+
 }

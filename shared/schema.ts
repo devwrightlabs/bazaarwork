@@ -1,4 +1,4 @@
-import { pgTable, text, integer, bigint, boolean, timestamp, real, jsonb, doublePrecision, uniqueIndex } from 'drizzle-orm/pg-core'
+import { pgTable, text, integer, serial, bigint, boolean, timestamp, real, jsonb, doublePrecision, uniqueIndex, index } from 'drizzle-orm/pg-core'
 import { relations } from 'drizzle-orm'
 import { createInsertSchema } from 'drizzle-zod'
 import { z } from 'zod'
@@ -481,3 +481,34 @@ export const consumedPiPayments = pgTable('consumed_pi_payments', {
 })
 
 export type ConsumedPiPayment = typeof consumedPiPayments.$inferSelect
+
+export const featureStageEnum = ['draft', 'wave1', 'wave2', 'ga'] as const
+
+/** Canonical fail-closed feature flags table (FEATURE_FLAGS_SPEC.md). */
+export const featureFlags = pgTable('feature_flags', {
+  key: text('key').primaryKey(),
+  enabled: boolean('enabled').notNull().default(false),
+  stage: text('stage', { enum: featureStageEnum }).notNull().default('wave1'),
+  complianceTier: integer('compliance_tier').notNull().default(0),
+  requiresLegalSignoff: boolean('requires_legal_signoff').notNull().default(false),
+  legalSignoffRef: text('legal_signoff_ref'),
+  description: text('description').notNull().default(''),
+  updatedBy: text('updated_by').notNull().default('system'),
+  updatedAt: timestamp('updated_at').notNull().defaultNow(),
+})
+
+/** Append-only audit log for every feature flag toggle. */
+export const featureFlagAudit = pgTable('feature_flag_audit', {
+  id: serial('id').primaryKey(),
+  flagKey: text('flag_key').notNull().references(() => featureFlags.key, { onDelete: 'cascade' }),
+  previousEnabled: boolean('previous_enabled').notNull(),
+  newEnabled: boolean('new_enabled').notNull(),
+  actor: text('actor').notNull(),
+  reason: text('reason').notNull().default(''),
+  createdAt: timestamp('created_at').notNull().defaultNow(),
+}, (t) => ({
+  keyCreatedIdx: index('idx_feature_flag_audit_key_created').on(t.flagKey, t.createdAt),
+}))
+
+export type FeatureFlagRecord = typeof featureFlags.$inferSelect
+export type FeatureFlagAuditRecord = typeof featureFlagAudit.$inferSelect

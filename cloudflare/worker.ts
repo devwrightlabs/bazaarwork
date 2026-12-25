@@ -18,6 +18,19 @@ import { generateWatermarkedPreview } from '../shared/watermark'
 import { redactContactInfo } from '../shared/redaction'
 import { createPiPegQuote, verifyPiPegSettlement } from '../shared/piPeg'
 import { assertPaidRailReady, checkSupportAdminToken, isPaidRailConfigured } from '../shared/paymentRail'
+import {
+  STARTER_PROPOSAL_TEMPLATES,
+  WAVE1_BAZAARWORK_FLAGS,
+  checkFeatureAdminToken,
+  checkTier2PatchLock,
+  isFlagRowRuntimeEnabled,
+  isValidFlagKey,
+  requireFeature,
+  type ComplianceTier,
+  type FeatureFlagAuditRow,
+  type FeatureFlagRow,
+  type FeatureStage,
+} from '../shared/featureFlags'
 
 /** Atomic replay guard for live Pi payments in D1: true only on first insert of pi_payment_id. */
 async function consumeD1PiPayment(env: Env, piPaymentId: string, userId: string, purpose: string, amountPi: number): Promise<boolean> {
@@ -40,6 +53,63 @@ async function consumeD1PiPayment(env: Env, piPaymentId: string, userId: string,
 import { normalizeGigPackages, getPackageForTier, normalizeTierKey, computeOnTimeScore, injectGigMetaTags, type OnTimeStats, type PortfolioItem, type InquiryAttachment } from '../shared/marketplace'
 import { buildReputationIndex, honestGigStats, honestUserStats, honestSellerLevel, type ReputationIndex } from '../shared/reputation'
 
+function mapD1FeatureFlag(r: Record<string, unknown>): FeatureFlagRow {
+  return {
+    key: String(r.key),
+    enabled: Number(r.enabled) === 1 || r.enabled === true,
+    stage: String(r.stage ?? 'wave1') as FeatureStage,
+    complianceTier: Number(r.compliance_tier ?? 0) as ComplianceTier,
+    requiresLegalSignoff: Number(r.requires_legal_signoff) === 1 || r.requires_legal_signoff === true,
+    legalSignoffRef: r.legal_signoff_ref != null ? String(r.legal_signoff_ref) : null,
+    description: String(r.description ?? ''),
+    updatedBy: String(r.updated_by ?? 'system'),
+    updatedAt: String(r.updated_at ?? new Date().toISOString()),
+  }
+}
+
+function mapD1FeatureFlagAudit(r: Record<string, unknown>): FeatureFlagAuditRow {
+  return {
+    id: Number(r.id),
+    flagKey: String(r.flag_key),
+    previousEnabled: Number(r.previous_enabled) === 1 || r.previous_enabled === true,
+    newEnabled: Number(r.new_enabled) === 1 || r.new_enabled === true,
+    actor: String(r.actor ?? 'admin_token'),
+    reason: String(r.reason ?? ''),
+    createdAt: String(r.created_at ?? new Date().toISOString()),
+  }
+}
+
+async function ensureD1FeatureFlags(env: Env): Promise<void> {
+  await env.DB.prepare(`CREATE TABLE IF NOT EXISTS feature_flags (
+    key TEXT PRIMARY KEY,
+    enabled INTEGER NOT NULL DEFAULT 0 CHECK (enabled IN (0, 1)),
+    stage TEXT NOT NULL DEFAULT 'wave1' CHECK (stage IN ('draft', 'wave1', 'wave2', 'ga')),
+    compliance_tier INTEGER NOT NULL DEFAULT 0 CHECK (compliance_tier IN (0, 1, 2)),
+    requires_legal_signoff INTEGER NOT NULL DEFAULT 0 CHECK (requires_legal_signoff IN (0, 1)),
+    legal_signoff_ref TEXT,
+    description TEXT NOT NULL DEFAULT '',
+    updated_by TEXT NOT NULL DEFAULT 'system',
+    updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+    CHECK (compliance_tier != 2 OR requires_legal_signoff = 1)
+  )`).run()
+  await env.DB.prepare(`CREATE TABLE IF NOT EXISTS feature_flag_audit (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    flag_key TEXT NOT NULL,
+    previous_enabled INTEGER NOT NULL CHECK (previous_enabled IN (0, 1)),
+    new_enabled INTEGER NOT NULL CHECK (new_enabled IN (0, 1)),
+    actor TEXT NOT NULL,
+    reason TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+    FOREIGN KEY (flag_key) REFERENCES feature_flags(key)
+  )`).run()
+  await env.DB.prepare(`CREATE INDEX IF NOT EXISTS idx_feature_flag_audit_key_created ON feature_flag_audit (flag_key, created_at DESC)`).run()
+  for (const def of WAVE1_BAZAARWORK_FLAGS) {
+    await env.DB.prepare(
+      'INSERT OR IGNORE INTO feature_flags (key, enabled, stage, compliance_tier, requires_legal_signoff, description, updated_by) VALUES (?, 0, ?, ?, 0, ?, ?)'
+    ).bind(def.key, def.stage, def.complianceTier, def.description, 'system').run()
+  }
+}
+
 interface D1PreparedStatement {
   bind(...values: unknown[]): D1PreparedStatement
   first<T = Record<string, unknown>>(): Promise<T | null>
@@ -49,6 +119,7 @@ interface D1PreparedStatement {
 
 interface D1Database {
   prepare(query: string): D1PreparedStatement
+  batch<T = Record<string, unknown>>(statements: D1PreparedStatement[]): Promise<{ results: T[]; success: boolean }[]>
 }
 
 interface Fetcher {
@@ -67,9 +138,10 @@ interface Env {
   PLATFORM_FEE_MIN_PI?: string
   PIPEG_API_URL?: string
   PIPEG_API_KEY?: string
-  PI_API_KEY?: string
   ALLOW_SIMULATED_PAYMENTS?: string
   SUPPORT_ADMIN_TOKEN?: string
+  FEATURE_ADMIN_TOKEN?: string
+  ALLOW_TIER2_FLAGS?: string
   VALIDATION_KEY_TXT?: string
   VALADATIONKEYTXT?: string
 }
@@ -742,6 +814,85 @@ export default {
         await env.DB.prepare('UPDATE support_items SET status = ?, admin_note = ?, updated_at = ? WHERE id = ?').bind(status, adminNote, now, supAdminMatch[1]).run()
         const updated = await env.DB.prepare('SELECT * FROM support_items WHERE id = ?').bind(supAdminMatch[1]).first()
         return json({ item: mapSupport(updated!) })
+      }
+
+      // ---------- Fail-Closed Feature Flags (FEATURE_FLAGS_SPEC.md v1.0.0) ----------
+      if (path === '/api/features' && method === 'GET') {
+        const updatedAt = new Date().toISOString()
+        try {
+          await ensureD1FeatureFlags(env)
+          const rows = (await env.DB.prepare('SELECT * FROM feature_flags ORDER BY compliance_tier ASC, key ASC').all()).results
+          const flags: Record<string, boolean> = {}
+          for (const raw of rows) {
+            const f = mapD1FeatureFlag(raw)
+            flags[f.key] = isFlagRowRuntimeEnabled(f, env)
+          }
+          return json({ flags, degraded: false, updatedAt }, 200, { 'Cache-Control': 'no-store' })
+        } catch {
+          return json({ flags: {}, degraded: true, updatedAt }, 200, { 'Cache-Control': 'no-store' })
+        }
+      }
+
+      if (path === '/api/admin/features' && method === 'GET') {
+        const authStatus = checkFeatureAdminToken(env, request.headers.get('x-admin-token') ?? undefined, authHeader)
+        if (authStatus === 'unconfigured') return json({ error: 'ADMIN_UNAVAILABLE' }, 503, { 'Cache-Control': 'no-store' })
+        if (authStatus === 'unauthorized') return json({ error: 'UNAUTHORIZED' }, 401, { 'Cache-Control': 'no-store' })
+        await ensureD1FeatureFlags(env)
+        const flagRows = (await env.DB.prepare('SELECT * FROM feature_flags ORDER BY compliance_tier ASC, key ASC').all()).results
+        const auditRows = (await env.DB.prepare('SELECT * FROM feature_flag_audit ORDER BY id DESC LIMIT 25').all()).results
+        return json({
+          flags: flagRows.map(mapD1FeatureFlag),
+          audit: auditRows.map(mapD1FeatureFlagAudit),
+          updatedAt: new Date().toISOString(),
+        }, 200, { 'Cache-Control': 'no-store' })
+      }
+
+      const adminFlagMatch = path.match(/^\/api\/admin\/features\/([^/]+)$/)
+      if (adminFlagMatch && method === 'PATCH') {
+        const authStatus = checkFeatureAdminToken(env, request.headers.get('x-admin-token') ?? undefined, authHeader)
+        if (authStatus === 'unconfigured') return json({ error: 'ADMIN_UNAVAILABLE' }, 503, { 'Cache-Control': 'no-store' })
+        if (authStatus === 'unauthorized') return json({ error: 'UNAUTHORIZED' }, 401, { 'Cache-Control': 'no-store' })
+        const key = decodeURIComponent(adminFlagMatch[1])
+        if (!isValidFlagKey(key) || typeof body.enabled !== 'boolean') {
+          return json({ error: 'INVALID_REQUEST', message: 'Valid flag key and boolean enabled are required.' }, 400, { 'Cache-Control': 'no-store' })
+        }
+        const nextEnabled = body.enabled as boolean
+        const reason = typeof body.reason === 'string' ? body.reason.trim().slice(0, 240) : ''
+        await ensureD1FeatureFlags(env)
+        const rawExisting = await env.DB.prepare('SELECT * FROM feature_flags WHERE key = ?').bind(key).first()
+        if (!rawExisting) {
+          return json({ error: 'FLAG_NOT_FOUND', flag: key }, 404, { 'Cache-Control': 'no-store' })
+        }
+        const existing = mapD1FeatureFlag(rawExisting)
+        const lock = checkTier2PatchLock(existing, nextEnabled, env)
+        if (lock.locked) {
+          return json(lock.body, lock.status, { 'Cache-Control': 'no-store' })
+        }
+        const now = new Date().toISOString()
+        const actor = currentUser?.username ? `@${currentUser.username}` : 'admin_token'
+        await env.DB.batch([
+          env.DB.prepare('UPDATE feature_flags SET enabled = ?, updated_by = ?, updated_at = ? WHERE key = ?')
+            .bind(nextEnabled ? 1 : 0, actor, now, key),
+          env.DB.prepare('INSERT INTO feature_flag_audit (flag_key, previous_enabled, new_enabled, actor, reason, created_at) VALUES (?, ?, ?, ?, ?, ?)')
+            .bind(key, existing.enabled ? 1 : 0, nextEnabled ? 1 : 0, actor, reason, now),
+        ])
+        const updatedRaw = await env.DB.prepare('SELECT * FROM feature_flags WHERE key = ?').bind(key).first()
+        const latestAuditRaw = await env.DB.prepare('SELECT * FROM feature_flag_audit WHERE flag_key = ? ORDER BY id DESC LIMIT 1').bind(key).first()
+        return json({
+          flag: updatedRaw ? mapD1FeatureFlag(updatedRaw) : { ...existing, enabled: nextEnabled, updatedBy: actor, updatedAt: now },
+          audit: latestAuditRaw ? mapD1FeatureFlagAudit(latestAuditRaw) : { id: 0, flagKey: key, previousEnabled: existing.enabled, newEnabled: nextEnabled, actor, reason, createdAt: now },
+        }, 200, { 'Cache-Control': 'no-store' })
+      }
+
+      if (path === '/api/proposal-templates' && method === 'GET') {
+        const readRow = async (k: string) => {
+          await ensureD1FeatureFlags(env)
+          const r = await env.DB.prepare('SELECT * FROM feature_flags WHERE key = ?').bind(k).first()
+          return r ? mapD1FeatureFlag(r) : null
+        }
+        const blocked = await requireFeature(readRow, env, 'proposal_templates')
+        if (blocked) return json(blocked.body, blocked.status, { 'Cache-Control': 'no-store' })
+        return json({ templates: STARTER_PROPOSAL_TEMPLATES }, 200, { 'Cache-Control': 'no-store' })
       }
 
       if (!currentUser) {

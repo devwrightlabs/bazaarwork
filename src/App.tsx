@@ -16,6 +16,8 @@ import Terms from './pages/Terms'
 import Privacy from './pages/Privacy'
 import Refund from './pages/Refund'
 import Support from './pages/Support'
+import AdminFeatures from './pages/AdminFeatures'
+import { FeaturesProvider } from './context/FeaturesContext'
 import { useAuth } from './context/AuthContext'
 import { DetailPageSkeleton, EmptyState } from './components/ScreenStates'
 
@@ -45,6 +47,7 @@ function PageLoader() {
 
 export default function App() {
   return (
+    <FeaturesProvider>
     <BrowserRouter>
       <div style={{ minHeight: '100vh', width: '100%', overflowX: 'hidden', display: 'flex', flexDirection: 'column' }}>
         <Navbar />
@@ -61,6 +64,7 @@ export default function App() {
             <Route path="/privacy" element={<Privacy />} />
             <Route path="/refund" element={<Refund />} />
             <Route path="/support" element={<Support />} />
+            <Route path="/admin/features" element={<AdminFeatures />} />
             <Route path="/dashboard" element={<Protected><Dashboard /></Protected>} />
             <Route path="/onboarding" element={<Protected><Onboarding /></Protected>} />
             <Route path="/post-gig" element={<Protected><PostGig /></Protected>} />
@@ -72,5 +76,6 @@ export default function App() {
         <Footer />
       </div>
     </BrowserRouter>
+    </FeaturesProvider>
   )
 }

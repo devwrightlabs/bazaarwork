@@ -10,6 +10,8 @@ interface Props {
   onToggleSave?: (gigId: string, newSaved: boolean) => void
 }
 
+const SEEDED_DEMO_USERNAMES = new Set(['alexrivera', 'priyasharma', 'marcorossi', 'fatimaalrashid', 'jamesokonkwo'])
+
 const levelColors: Record<string, string> = {
   New: 'var(--text-secondary)',
   Rising: '#10B981',
@@ -19,6 +21,7 @@ const levelColors: Record<string, string> = {
 
 export default function GigCard({ gig, isSaved = false, onToggleSave }: Props) {
   const fromPrice = gig.packages.basic.price
+  const isSampleGig = SEEDED_DEMO_USERNAMES.has(gig.seller.username)
   const fromPriceUsd = gig.pricingMode === 'usd_pegged' ? gig.packages.basic.priceUsd : undefined
 
   const handleBookmark = (e: React.MouseEvent) => {
@@ -47,6 +50,11 @@ export default function GigCard({ gig, isSaved = false, onToggleSave }: Props) {
             )}
             {gig.featured && (
               <span className="badge badge-gold">Featured</span>
+            )}
+            {isSampleGig && (
+              <span className="badge" style={{ background: 'rgba(18, 20, 18, 0.78)', color: 'var(--text-secondary)', border: '1px solid var(--border-light)', fontSize: 10.5 }}>
+                Sample
+              </span>
             )}
             {gig.seller.foundingFreelancer && (
               <span className="badge" style={{ background: 'rgba(18,20,18,0.82)', color: 'var(--accent)', border: '1px solid rgba(217,145,59,0.45)', display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11 }}>

@@ -28,7 +28,16 @@ import {
   supportItems,
   supportUpvotes,
   consumedPiPayments,
+  featureFlags,
+  featureFlagAudit,
 } from '../shared/schema'
+import {
+  WAVE1_BAZAARWORK_FLAGS,
+  type ComplianceTier,
+  type FeatureFlagAuditRow,
+  type FeatureFlagRow,
+  type FeatureStage,
+} from '../shared/featureFlags'
 
 const AVATAR_BASE = 'https://api.dicebear.com/7.x/bottts-neutral/svg?seed='
 
@@ -666,6 +675,130 @@ export const storage = {
       const msg = String(err) + (err instanceof Error && err.cause ? ' ' + String(err.cause) : '')
       if (/duplicate key|unique/i.test(msg)) return false
       throw err
+    }
+  },
+
+
+  /** Idempotently ensure the 3 Wave 1 BazaarWork flags exist (all enabled = false, 0 Tier 2 flags). */
+  async ensureWave1FeatureFlags(): Promise<void> {
+    for (const def of WAVE1_BAZAARWORK_FLAGS) {
+      await db
+        .insert(featureFlags)
+        .values({
+          key: def.key,
+          enabled: false,
+          stage: def.stage,
+          complianceTier: def.complianceTier,
+          requiresLegalSignoff: false,
+          legalSignoffRef: null,
+          description: def.description,
+          updatedBy: 'system',
+        })
+        .onConflictDoNothing({ target: featureFlags.key })
+    }
+  },
+
+  async listFeatureFlags(): Promise<FeatureFlagRow[]> {
+    const rows = await db
+      .select()
+      .from(featureFlags)
+      .orderBy(asc(featureFlags.complianceTier), asc(featureFlags.key))
+    return rows.map((r) => ({
+      key: r.key,
+      enabled: Boolean(r.enabled),
+      stage: r.stage as FeatureStage,
+      complianceTier: r.complianceTier as ComplianceTier,
+      requiresLegalSignoff: Boolean(r.requiresLegalSignoff),
+      legalSignoffRef: r.legalSignoffRef ?? null,
+      description: r.description,
+      updatedBy: r.updatedBy,
+      updatedAt: r.updatedAt instanceof Date ? r.updatedAt.toISOString() : String(r.updatedAt),
+    }))
+  },
+
+  async getFeatureFlag(key: string): Promise<FeatureFlagRow | null> {
+    const r = await db.query.featureFlags.findFirst({ where: eq(featureFlags.key, key) })
+    if (!r) return null
+    return {
+      key: r.key,
+      enabled: Boolean(r.enabled),
+      stage: r.stage as FeatureStage,
+      complianceTier: r.complianceTier as ComplianceTier,
+      requiresLegalSignoff: Boolean(r.requiresLegalSignoff),
+      legalSignoffRef: r.legalSignoffRef ?? null,
+      description: r.description,
+      updatedBy: r.updatedBy,
+      updatedAt: r.updatedAt instanceof Date ? r.updatedAt.toISOString() : String(r.updatedAt),
+    }
+  },
+
+  async listFeatureFlagAudit(limit = 25): Promise<FeatureFlagAuditRow[]> {
+    const rows = await db
+      .select()
+      .from(featureFlagAudit)
+      .orderBy(desc(featureFlagAudit.id))
+      .limit(limit)
+    return rows.map((r) => ({
+      id: Number(r.id),
+      flagKey: r.flagKey,
+      previousEnabled: Boolean(r.previousEnabled),
+      newEnabled: Boolean(r.newEnabled),
+      actor: r.actor,
+      reason: r.reason,
+      createdAt: r.createdAt instanceof Date ? r.createdAt.toISOString() : String(r.createdAt),
+    }))
+  },
+
+  async toggleFeatureFlag(input: {
+    key: string
+    enabled: boolean
+    actor: string
+    reason: string
+  }): Promise<{ flag: FeatureFlagRow; audit: FeatureFlagAuditRow } | null> {
+    const existing = await this.getFeatureFlag(input.key)
+    if (!existing) return null
+    const now = new Date()
+    const [updated] = await db
+      .update(featureFlags)
+      .set({
+        enabled: input.enabled,
+        updatedBy: input.actor,
+        updatedAt: now,
+      })
+      .where(eq(featureFlags.key, input.key))
+      .returning()
+    const [auditRow] = await db
+      .insert(featureFlagAudit)
+      .values({
+        flagKey: input.key,
+        previousEnabled: existing.enabled,
+        newEnabled: input.enabled,
+        actor: input.actor,
+        reason: input.reason,
+        createdAt: now,
+      })
+      .returning()
+    return {
+      flag: {
+        key: updated.key,
+        enabled: Boolean(updated.enabled),
+        stage: updated.stage as FeatureStage,
+        complianceTier: updated.complianceTier as ComplianceTier,
+        requiresLegalSignoff: Boolean(updated.requiresLegalSignoff),
+        legalSignoffRef: updated.legalSignoffRef ?? null,
+        description: updated.description,
+        updatedBy: updated.updatedBy,
+        updatedAt: updated.updatedAt instanceof Date ? updated.updatedAt.toISOString() : String(updated.updatedAt),
+      },
+      audit: {
+        id: Number(auditRow.id),
+        flagKey: auditRow.flagKey,
+        previousEnabled: Boolean(auditRow.previousEnabled),
+        newEnabled: Boolean(auditRow.newEnabled),
+        actor: auditRow.actor,
+        reason: auditRow.reason,
+        createdAt: auditRow.createdAt instanceof Date ? auditRow.createdAt.toISOString() : String(auditRow.createdAt),
+      },
     }
   },
 
