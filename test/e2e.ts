@@ -1444,6 +1444,61 @@ console.log('\n[z] Wave 7 404 robots/canonical')
   }
 }
 
+
+// ── PegPay public price + quote ─────────────────────────────────────────────
+console.log('\n[pegpay] GET /api/pegpay/price and POST /api/pegpay/quote')
+{
+  const httpMod = await import('node:http')
+  const stub = httpMod.createServer((req, res) => {
+    if (req.method === 'GET' && req.url?.startsWith('/v1/dashboard/price')) {
+      res.writeHead(200, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ piUsdRate: 0.2 }))
+      return
+    }
+    res.writeHead(404)
+    res.end()
+  })
+  await new Promise<void>((resolve) => stub.listen(0, '127.0.0.1', () => resolve()))
+  const port = (stub.address() as { port: number }).port
+  const prevUrl = process.env.PEGPAY_API_URL
+  process.env.PEGPAY_API_URL = 'http://127.0.0.1:' + port
+  const { resetPegPayCache } = await import('../shared/pegpay')
+  resetPegPayCache()
+  try {
+    const price = await request(app).get('/api/pegpay/price')
+    assert('GET /api/pegpay/price → 200', price.status === 200)
+    assert('GET /api/pegpay/price parses piUsdRate', price.body?.piUsdRate === 0.2)
+    assert('GET /api/pegpay/price source upstream', price.body?.source === 'upstream')
+    assert('GET /api/pegpay/price attribution', price.body?.attribution === 'Powered by PegPay')
+    assert('GET /api/pegpay/price cacheTtlMs 900000', price.body?.cacheTtlMs === 900000)
+    assert('GET /api/pegpay/price degraded false', price.body?.degraded === false)
+
+    const cached = await request(app).get('/api/pegpay/price')
+    assert('GET /api/pegpay/price cached source', cached.body?.source === 'cache')
+
+    const quote = await request(app).post('/api/pegpay/quote').send({ usdAmount: 10 })
+    assert('POST /api/pegpay/quote → 200', quote.status === 200)
+    assert('POST /api/pegpay/quote piAmount = usd/rate', quote.body?.piAmount === 50)
+    assert('POST /api/pegpay/quote rateUsdPerPi', quote.body?.rateUsdPerPi === 0.2)
+    assert('POST /api/pegpay/quote attribution', quote.body?.attribution === 'Powered by PegPay')
+
+    const cents = await request(app).post('/api/pegpay/quote').send({ usdCents: 500 })
+    assert('POST /api/pegpay/quote usdCents → piAmount 25', cents.status === 200 && cents.body?.piAmount === 25)
+  } finally {
+    stub.close()
+  }
+
+  process.env.PEGPAY_API_URL = 'http://127.0.0.1:9'
+  resetPegPayCache()
+  const down = await request(app).get('/api/pegpay/price')
+  assert('GET /api/pegpay/price PegPay-down → 200 fallback', down.status === 200 && down.body?.source === 'fallback' && down.body?.degraded === true)
+  const downQuote = await request(app).post('/api/pegpay/quote').send({ usdAmount: 5.26 })
+  assert('POST /api/pegpay/quote PegPay-down → 200 degraded', downQuote.status === 200 && downQuote.body?.degraded === true && downQuote.body?.source === 'fallback')
+  if (prevUrl === undefined) delete process.env.PEGPAY_API_URL
+  else process.env.PEGPAY_API_URL = prevUrl
+  resetPegPayCache()
+}
+
 // ── Summary ──────────────────────────────────────────────────────────────────
 console.log(`\n${'─'.repeat(50)}`)
 console.log(`Results: ${passed} passed, ${failed} failed`)

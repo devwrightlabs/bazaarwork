@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { useParams, Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { Star, Clock, RefreshCw, Shield, ChevronRight, MessageCircle, Heart, Share2, CheckCircle, X, Award, ShieldCheck, Layers } from 'lucide-react'
 import ShareGigModal from '../components/ShareGigModal'
+import PegPayMilestoneEstimator from '../components/PegPayMilestoneEstimator'
 import InquiryChatDrawer from '../components/InquiryChatDrawer'
 import { DetailPageSkeleton, EmptyState, ErrorState, SuccessToast } from '../components/ScreenStates'
 import { api, ApiError } from '../lib/api'
@@ -513,7 +514,7 @@ export default function GigDetail() {
                   </span>
                   {isUsdPegged && pkg.priceUsd && (
                     <div style={{ fontSize: 12, color: 'var(--accent)', marginTop: 2 }}>
-                      ${pkg.priceUsd.toFixed(2)} USD · Rate locked 15m
+                      USD-pegged · Rate locked 15m · Powered by PegPay
                     </div>
                   )}
                 </div>
@@ -624,6 +625,7 @@ export default function GigDetail() {
               </div>
             </div>
           </div>
+          <PegPayMilestoneEstimator amountPi={feeBreakdown.subtotalPi} />
         </div>
       </div>
 

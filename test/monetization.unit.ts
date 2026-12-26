@@ -647,6 +647,77 @@ await test('Pi sandbox detection matches sandbox.minepi.com hostname, referrer, 
   assert.equal(Object.prototype.hasOwnProperty.call(outside, 'sandbox'), false)
 })
 
+
+await test('PegPay parser reads piUsdRate before other price fields', async () => {
+  const { parsePegPayRate } = await import('../shared/pegpay')
+  assert.equal(parsePegPayRate({ piUsdRate: 0.41, priceUsd: 0.2, piUsd: 0.3, price: 0.1, rate: 0.05 }), 0.41)
+  assert.equal(parsePegPayRate({ priceUsd: 0.22 }), 0.22)
+  assert.equal(parsePegPayRate({ piUsd: 0.33 }), 0.33)
+  assert.equal(parsePegPayRate({ price: 0.44 }), 0.44)
+  assert.equal(parsePegPayRate({ rate: 0.55 }), 0.55)
+})
+
+await test('PegPay service binding is preferred, 15m cache and refresh, and down fallback is degraded', async () => {
+  const peg = await import('../shared/pegpay')
+  peg.resetPegPayCache()
+  const calls: string[] = []
+  const binding = {
+    fetch: async (input: RequestInfo | URL) => {
+      calls.push(String(input))
+      return new Response(JSON.stringify({ piUsdRate: 0.25 }), { status: 200, headers: { 'content-type': 'application/json' } })
+    },
+  }
+  const originalFetch = globalThis.fetch
+  let globalCalls = 0
+  globalThis.fetch = (async () => {
+    globalCalls += 1
+    throw new Error('global fetch should not run when PEGPAY is bound')
+  }) as typeof fetch
+  try {
+    const live = await peg.getPegPayPrice({ PEGPAY: binding, PEGPAY_API_URL: 'https://pi-gateway-app.pages.dev' })
+    assert.equal(live.source, 'service-binding')
+    assert.equal(live.piUsdRate, 0.25)
+    assert.equal(live.degraded, false)
+    assert.equal(live.attribution, 'Powered by PegPay')
+    assert.equal(live.cacheTtlMs, 900000)
+    assert.equal(calls[0], 'https://pi-gateway.internal/v1/dashboard/price')
+    assert.equal(globalCalls, 0)
+
+    const cached = await peg.getPegPayPrice({ PEGPAY: binding })
+    assert.equal(cached.source, 'cache')
+    assert.equal(calls.length, 1)
+
+    const refreshed = await peg.getPegPayPrice({ PEGPAY: binding }, true)
+    assert.equal(refreshed.source, 'service-binding')
+    assert.equal(calls.length, 2)
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+
+  peg.resetPegPayCache()
+  const down = await peg.getPegPayPrice({ PEGPAY_API_URL: 'http://127.0.0.1:9' })
+  assert.equal(down.source, 'fallback')
+  assert.equal(down.degraded, true)
+  assert.equal(down.piUsdRate, 0.0526)
+})
+
+await test('Milestone estimator splits sum cleanly with 5% buyer fee and Pi-only formatting', async () => {
+  const peg = await import('../shared/pegpay')
+  for (const count of [2, 3, 4] as const) {
+    const parts = peg.splitMilestonePi(100, count)
+    const sum = parts.reduce((a, b) => a + b, 0)
+    assert.equal(Math.round(sum * 1e6) / 1e6, 100)
+    assert.equal(parts.length, count)
+  }
+  assert.deepEqual(peg.splitMilestonePi(100, 2), [50, 50])
+  assert.deepEqual(peg.splitMilestonePi(100, 3), [30, 40, 30])
+  assert.equal(peg.buyerServiceFeePi(100), 5)
+  const label = peg.formatPiAmount(42.5)
+  assert.equal(label, '42.5 Pi')
+  assert.equal(label.includes('$'), false)
+  assert.equal(label.includes('π'), false)
+})
+
 console.log(`\n${'─'.repeat(50)}`)
 console.log(`Unit Results: ${passed} passed, ${failed} failed`)
 if (failed > 0) process.exit(1)

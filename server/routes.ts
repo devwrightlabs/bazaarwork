@@ -3,6 +3,7 @@ import { z } from 'zod'
 import { storage } from './storage'
 import { piPayments, PI_MODE } from './pi'
 import { exchangePiAccessToken, PiAuthError } from './pi/live'
+import { getPegPayPrice, quotePegPayUsd } from '../shared/pegpay'
 import { getBuyerProtectionStatus } from '../shared/buyerProtection'
 import {
   calculateBuyerFee,
@@ -168,6 +169,46 @@ export function createApiRouter(): Router {
       const status = err instanceof PiAuthError ? err.status : 401
       const message = err instanceof Error ? err.message : 'Pi authentication failed.'
       return res.status(status).json({ error: message })
+    }
+  })
+
+  router.get('/pegpay/price', async (req, res) => {
+    try {
+      const refresh = String(req.query.refresh || '') === '1'
+      const price = await getPegPayPrice(process.env, refresh)
+      res.setHeader('Cache-Control', 'no-store')
+      return res.status(200).json(price)
+    } catch {
+      return res.status(200).json({
+        piUsdRate: 0.0526,
+        rateUsdPerPi: 0.0526,
+        fetchedAt: new Date().toISOString(),
+        cacheTtlMs: 900000,
+        source: 'fallback',
+        degraded: true,
+        attribution: 'Powered by PegPay',
+      })
+    }
+  })
+
+  router.post('/pegpay/quote', async (req, res) => {
+    try {
+      const refresh = String(req.query.refresh || '') === '1'
+      const quote = await quotePegPayUsd(process.env, req.body || {}, refresh)
+      res.setHeader('Cache-Control', 'no-store')
+      if ('error' in quote) return res.status(400).json(quote)
+      return res.status(200).json(quote)
+    } catch {
+      return res.status(200).json({
+        piUsdRate: 0.0526,
+        rateUsdPerPi: 0.0526,
+        piAmount: null,
+        fetchedAt: new Date().toISOString(),
+        cacheTtlMs: 900000,
+        source: 'fallback',
+        degraded: true,
+        attribution: 'Powered by PegPay',
+      })
     }
   })
 

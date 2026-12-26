@@ -22,7 +22,6 @@ const levelColors: Record<string, string> = {
 export default function GigCard({ gig, isSaved = false, onToggleSave }: Props) {
   const fromPrice = gig.packages.basic.price
   const isSampleGig = SEEDED_DEMO_USERNAMES.has(gig.seller.username)
-  const fromPriceUsd = gig.pricingMode === 'usd_pegged' ? gig.packages.basic.priceUsd : undefined
 
   const handleBookmark = (e: React.MouseEvent) => {
     e.preventDefault()
@@ -145,9 +144,10 @@ export default function GigCard({ gig, isSaved = false, onToggleSave }: Props) {
           <div style={{ textAlign: 'right' }}>
             <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>From </span>
             <span style={{ fontSize: 16, fontWeight: 700, color: 'var(--primary-light)' }}>
-              {fromPriceUsd ? <span style={{ fontSize: 12, color: 'var(--text-secondary)', marginRight: 5 }}>${fromPriceUsd.toFixed(0)} ·</span> : null}
+              
               {fromPrice} Pi
             </span>
+            <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 2 }}>Powered by PegPay</div>
           </div>
         </div>
       </Link>

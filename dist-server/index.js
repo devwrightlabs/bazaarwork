@@ -1690,6 +1690,143 @@ var livePayments = {
 var PI_MODE = process.env.PI_MODE === "live" ? "live" : "mock";
 var piPayments = PI_MODE === "live" ? livePayments : mockPayments;
 
+// shared/pegpay.ts
+var DEFAULT_PEGPAY_PUBLIC_API_URL = "https://pi-gateway-app.pages.dev";
+var PEGPAY_SERVICE_ORIGIN = "https://pi-gateway.internal";
+var PEGPAY_CACHE_TTL_MS = 9e5;
+var PEGPAY_FALLBACK_RATE = 0.0526;
+var PEGPAY_ATTRIBUTION = "Powered by PegPay";
+var cache = /* @__PURE__ */ new Map();
+function parsePegPayRate(json) {
+  if (!json || typeof json !== "object") return null;
+  const data = json;
+  const raw = data.piUsdRate ?? data.priceUsd ?? data.piUsd ?? data.price ?? data.rate;
+  const rate = typeof raw === "string" || typeof raw === "number" ? Number(raw) : NaN;
+  return Number.isFinite(rate) && rate > 0 ? rate : null;
+}
+function apiKeyOf(env) {
+  return String(env.PEGPAY_API_KEY || env.PEGPAYAPIKEY || env.PIPEG_API_KEY || "").trim();
+}
+function configOf(env) {
+  const useBinding = Boolean(env.PEGPAY && typeof env.PEGPAY.fetch === "function");
+  const rawUrl = String(env.PEGPAY_API_URL || env.PIPEG_API_URL || "").trim();
+  const fallbackUrl = (rawUrl || DEFAULT_PEGPAY_PUBLIC_API_URL).replace(/\/+$/, "");
+  return {
+    useBinding,
+    baseUrl: useBinding ? PEGPAY_SERVICE_ORIGIN : fallbackUrl,
+    cacheKey: useBinding ? "service:PEGPAY" : fallbackUrl,
+    apiKey: apiKeyOf(env),
+    liveSource: useBinding ? "service-binding" : "upstream"
+  };
+}
+async function pegpayFetch(env, url, init) {
+  const cfg = configOf(env);
+  const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+  const timer = ctrl ? setTimeout(() => ctrl.abort(), 6e3) : null;
+  try {
+    const reqInit = { ...init, signal: ctrl ? ctrl.signal : void 0 };
+    if (cfg.useBinding && env.PEGPAY) return await env.PEGPAY.fetch(url, reqInit);
+    return await fetch(url, reqInit);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+async function fetchLiveRate(env) {
+  const cfg = configOf(env);
+  const headers = { Accept: "application/json" };
+  if (cfg.apiKey) headers.Authorization = "Bearer " + cfg.apiKey;
+  try {
+    const res = await pegpayFetch(env, cfg.baseUrl + "/v1/dashboard/price", { method: "GET", headers });
+    if (!res || !res.ok) return null;
+    const json = await res.json().catch(() => null);
+    const rate = parsePegPayRate(json);
+    if (!rate) return null;
+    return { rate, source: cfg.liveSource };
+  } catch {
+    return null;
+  }
+}
+function result(rate, fetchedAtMs, source, degraded) {
+  return {
+    piUsdRate: rate,
+    rateUsdPerPi: rate,
+    fetchedAt: new Date(fetchedAtMs).toISOString(),
+    cacheTtlMs: PEGPAY_CACHE_TTL_MS,
+    source,
+    degraded,
+    attribution: PEGPAY_ATTRIBUTION
+  };
+}
+async function getPegPayPrice(env, refresh = false) {
+  const cfg = configOf(env);
+  const now = Date.now();
+  const cached = cache.get(cfg.cacheKey);
+  if (!refresh && cached && now - cached.fetchedAtMs <= PEGPAY_CACHE_TTL_MS && cached.rate > 0) {
+    return result(cached.rate, cached.fetchedAtMs, "cache", false);
+  }
+  const live = await fetchLiveRate(env);
+  if (live) {
+    cache.set(cfg.cacheKey, { rate: live.rate, fetchedAtMs: now, source: live.source });
+    return result(live.rate, now, live.source, false);
+  }
+  if (cached && cached.rate > 0) {
+    return result(cached.rate, cached.fetchedAtMs, "cache", true);
+  }
+  return result(PEGPAY_FALLBACK_RATE, now, "fallback", true);
+}
+function roundPi(usdAmount, rate) {
+  const pi = usdAmount / rate;
+  return Math.round(pi * 1e4) / 1e4;
+}
+async function quotePegPayUsd(env, input, refresh = false) {
+  let usdAmount = null;
+  if (input.usdAmount !== void 0 && input.usdAmount !== null && input.usdAmount !== "") {
+    usdAmount = Number(input.usdAmount);
+  } else if (input.usdCents !== void 0 && input.usdCents !== null && input.usdCents !== "") {
+    usdAmount = Number(input.usdCents) / 100;
+  }
+  if (usdAmount === null || !Number.isFinite(usdAmount) || usdAmount <= 0 || usdAmount > 1e5) {
+    return { error: "Provide a positive usdAmount or usdCents." };
+  }
+  usdAmount = Math.round(usdAmount * 100) / 100;
+  const cfg = configOf(env);
+  if (cfg.apiKey) {
+    try {
+      const res = await pegpayFetch(env, cfg.baseUrl + "/v1/quotes", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "application/json",
+          Authorization: "Bearer " + cfg.apiKey
+        },
+        body: JSON.stringify({ usdAmount })
+      });
+      if (res.ok) {
+        const json = await res.json().catch(() => null);
+        const rate = parsePegPayRate(json);
+        const piRaw = json && (json.piAmount ?? json.amountPi);
+        const piAmount = typeof piRaw === "number" || typeof piRaw === "string" ? Number(piRaw) : NaN;
+        if (rate && Number.isFinite(piAmount) && piAmount > 0) {
+          const now = Date.now();
+          cache.set(cfg.cacheKey, { rate, fetchedAtMs: now, source: cfg.liveSource });
+          return {
+            ...result(rate, now, cfg.liveSource, false),
+            usdAmount,
+            piAmount: Math.round(piAmount * 1e4) / 1e4
+          };
+        }
+      }
+    } catch {
+    }
+  }
+  const price = await getPegPayPrice(env, refresh);
+  return {
+    ...price,
+    usdAmount,
+    piAmount: roundPi(usdAmount, price.piUsdRate)
+  };
+}
+
 // shared/buyerProtection.ts
 var DISPUTE_REVIEW_WINDOW_HOURS = 48;
 var MS_PER_HOUR = 60 * 60 * 1e3;
@@ -2405,6 +2542,44 @@ function createApiRouter() {
       const status = err instanceof PiAuthError ? err.status : 401;
       const message = err instanceof Error ? err.message : "Pi authentication failed.";
       return res.status(status).json({ error: message });
+    }
+  });
+  router.get("/pegpay/price", async (req, res) => {
+    try {
+      const refresh = String(req.query.refresh || "") === "1";
+      const price = await getPegPayPrice(process.env, refresh);
+      res.setHeader("Cache-Control", "no-store");
+      return res.status(200).json(price);
+    } catch {
+      return res.status(200).json({
+        piUsdRate: 0.0526,
+        rateUsdPerPi: 0.0526,
+        fetchedAt: (/* @__PURE__ */ new Date()).toISOString(),
+        cacheTtlMs: 9e5,
+        source: "fallback",
+        degraded: true,
+        attribution: "Powered by PegPay"
+      });
+    }
+  });
+  router.post("/pegpay/quote", async (req, res) => {
+    try {
+      const refresh = String(req.query.refresh || "") === "1";
+      const quote = await quotePegPayUsd(process.env, req.body || {}, refresh);
+      res.setHeader("Cache-Control", "no-store");
+      if ("error" in quote) return res.status(400).json(quote);
+      return res.status(200).json(quote);
+    } catch {
+      return res.status(200).json({
+        piUsdRate: 0.0526,
+        rateUsdPerPi: 0.0526,
+        piAmount: null,
+        fetchedAt: (/* @__PURE__ */ new Date()).toISOString(),
+        cacheTtlMs: 9e5,
+        source: "fallback",
+        degraded: true,
+        attribution: "Powered by PegPay"
+      });
     }
   });
   router.post("/auth/pi", handlePiAuth);
@@ -3984,8 +4159,8 @@ function createApiRouter() {
         return res.status(403).json({ error: "Cannot upvote another user\u2019s private ticket." });
       }
       const voterKey = req.currentUser ? "u:" + req.currentUser.id : "anon:" + (req.header("x-voter-id") || req.ip || "guest");
-      const result = await storage.upvoteSupportItem(item.id, voterKey);
-      res.json(result);
+      const result2 = await storage.upvoteSupportItem(item.id, voterKey);
+      res.json(result2);
     })
   );
   router.get(
@@ -4126,11 +4301,11 @@ function createApiRouter() {
       }
       const actor = req.currentUser?.username ? `@${req.currentUser.username}` : "admin_token";
       try {
-        const result = await storage.toggleFeatureFlag({ key, enabled: nextEnabled, actor, reason });
-        if (!result) {
+        const result2 = await storage.toggleFeatureFlag({ key, enabled: nextEnabled, actor, reason });
+        if (!result2) {
           return res.status(404).json({ error: "FLAG_NOT_FOUND", flag: key });
         }
-        return res.json(result);
+        return res.json(result2);
       } catch {
         return res.status(503).json({ error: "FLAGS_UNAVAILABLE", message: "Feature flag tables are not available yet." });
       }

@@ -490,7 +490,7 @@ export default function OrderDetail() {
               </div>
               {order.subtotalUsd && order.lockedPiUsdRate && (
                 <div style={{ fontSize: 12, color: 'var(--accent)', marginTop: 2 }}>
-                  USD-Pegged: ${order.subtotalUsd.toFixed(2)} USD locked at ${order.lockedPiUsdRate.toFixed(4)}/Pi
+                  USD-pegged · locked at {order.lockedPiUsdRate.toFixed(4)} USD per Pi · Powered by PegPay
                 </div>
               )}
             </div>

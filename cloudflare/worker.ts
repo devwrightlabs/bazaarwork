@@ -50,6 +50,7 @@ async function consumeD1PiPayment(env: Env, piPaymentId: string, userId: string,
   }
 }
 import { isValidAppRoute, applyNotFoundSeo } from '../shared/routes'
+import { getPegPayPrice, quotePegPayUsd } from '../shared/pegpay'
 import { normalizeGigPackages, getPackageForTier, normalizeTierKey, computeOnTimeScore, injectGigMetaTags, type OnTimeStats, type PortfolioItem, type InquiryAttachment } from '../shared/marketplace'
 import { buildReputationIndex, honestGigStats, honestUserStats, honestSellerLevel, type ReputationIndex } from '../shared/reputation'
 
@@ -107,6 +108,10 @@ interface Env {
   PLATFORM_FEE_MIN_PI?: string
   PIPEG_API_URL?: string
   PIPEG_API_KEY?: string
+  PEGPAY?: { fetch: typeof fetch }
+  PEGPAY_API_URL?: string
+  PEGPAY_API_KEY?: string
+  PEGPAYAPIKEY?: string
   ALLOW_SIMULATED_PAYMENTS?: string
   SUPPORT_ADMIN_TOKEN?: string
   FEATURE_ADMIN_TOKEN?: string
@@ -515,6 +520,45 @@ export default {
     }
 
     try {
+      if (path === '/api/pegpay/price' && method === 'GET') {
+        try {
+          const refresh = url.searchParams.get('refresh') === '1'
+          const price = await getPegPayPrice(env, refresh)
+          return json(price, 200, { 'Cache-Control': 'no-store' })
+        } catch {
+          return json({
+            piUsdRate: 0.0526,
+            rateUsdPerPi: 0.0526,
+            fetchedAt: new Date().toISOString(),
+            cacheTtlMs: 900000,
+            source: 'fallback',
+            degraded: true,
+            attribution: 'Powered by PegPay',
+          }, 200, { 'Cache-Control': 'no-store' })
+        }
+      }
+
+      if (path === '/api/pegpay/quote' && method === 'POST') {
+        try {
+          const refresh = url.searchParams.get('refresh') === '1'
+          const body = await request.json().catch(() => ({}))
+          const quote = await quotePegPayUsd(env, body || {}, refresh)
+          if ('error' in quote) return json(quote, 400, { 'Cache-Control': 'no-store' })
+          return json(quote, 200, { 'Cache-Control': 'no-store' })
+        } catch {
+          return json({
+            piUsdRate: 0.0526,
+            rateUsdPerPi: 0.0526,
+            piAmount: null,
+            fetchedAt: new Date().toISOString(),
+            cacheTtlMs: 900000,
+            source: 'fallback',
+            degraded: true,
+            attribution: 'Powered by PegPay',
+          }, 200, { 'Cache-Control': 'no-store' })
+        }
+      }
+
       if (path === '/api/health' && method === 'GET') {
         return json({ ok: true, piMode, runtime: 'cloudflare-workers-d1', paidUpgradesAvailable: isPaidRailConfigured(env) })
       }
