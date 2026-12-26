@@ -839,3 +839,18 @@ textarea:focus-visible,
 .browse-mobile-search input {
   background: var(--bg-card);
 }
+
+/* Update: gig milestone tools sit after the description; the scoped brief accordion
+   drops its inner card chrome so it reads as one clean section. */
+.gig-brief-accordion > summary { list-style: none; }
+.gig-brief-accordion > summary::-webkit-details-marker { display: none; }
+.gig-brief-accordion > summary::after { content: '\25BE'; color: var(--text-secondary); font-size: 14px; transition: transform 0.2s; }
+.gig-brief-accordion[open] > summary::after { transform: rotate(180deg); }
+.gig-brief-accordion > summary:focus-visible { outline: 2px solid var(--primary-light); outline-offset: 2px; border-radius: var(--radius-md); }
+.gig-brief-accordion .gig-brief-inner > section,
+.gig-brief-accordion section[aria-labelledby="scoped-brief-builder-title"] {
+  margin-top: 0 !important;
+  padding: 4px 4px 0 !important;
+  border: none !important;
+  background: transparent !important;
+}
