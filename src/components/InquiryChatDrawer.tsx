@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { X, Send, Paperclip, FileText, Trash2, MessageSquare } from 'lucide-react'
 import { api, ApiError } from '../lib/api'
 import { useAuth } from '../context/AuthContext'
+import ChatSafetyBanner from './ChatSafetyBanner'
 import type { InquiryAttachment, InquiryMessage } from '../types'
 
 interface Props {
@@ -30,6 +31,7 @@ export default function InquiryChatDrawer({
   const [messages, setMessages] = useState<InquiryMessage[]>([])
   const [loading, setLoading] = useState(true)
   const [body, setBody] = useState(initialMessage ?? '')
+  const [safetyDismissed, setSafetyDismissed] = useState(false)
   const [attachments, setAttachments] = useState<InquiryAttachment[]>([])
   const [sending, setSending] = useState(false)
   const [redactedNotice, setRedactedNotice] = useState(false)
@@ -229,6 +231,15 @@ export default function InquiryChatDrawer({
           <div ref={endRef} />
         </div>
 
+        <div style={{ padding: '0 14px' }}>
+          <ChatSafetyBanner
+            text={body}
+            incoming={messages.map((m) => m.body)}
+            dismissed={safetyDismissed}
+            onDismiss={() => setSafetyDismissed(true)}
+          />
+        </div>
+
         {/* Composer */}
         <form onSubmit={sendMessage} style={{ padding: 14, borderTop: '1px solid var(--border)', background: 'var(--bg-dark)' }}>
           {redactedNotice && (
@@ -283,7 +294,7 @@ export default function InquiryChatDrawer({
               className="input"
               rows={2}
               value={body}
-              onChange={(e) => setBody(e.target.value)}
+              onChange={(e) => { setBody(e.target.value); setSafetyDismissed(false) }}
               placeholder="Write a message or describe your project brief…"
               style={{ flex: 1, resize: 'none', fontSize: 13 }}
               onKeyDown={(e) => {

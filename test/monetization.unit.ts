@@ -783,6 +783,85 @@ await test('gig card layout uses canonical URL and Pi-only price, with a QR matr
   assert.ok(dark > 20)
 })
 
+
+await test('BW-1 extra request stroops math is exact and Pi-only', async () => {
+  const trust = await import('../shared/orderTrust')
+  assert.equal(trust.piToStroops('0.1') + trust.piToStroops('0.2'), trust.piToStroops('0.3'))
+  assert.equal(trust.stroopsToPi(trust.piToStroops('0.1') + trust.piToStroops('0.2')), '0.3')
+  const tricky = trust.computeExtraRequestTotals('19.99', [
+    { id: 'a', label: 'Extra pass', extraPi: '0.1', extraDays: 1 },
+    { id: 'b', label: 'Second pass', extraPi: '0.2', extraDays: 2 },
+  ])
+  assert.equal(tricky.extraPi, '0.3')
+  assert.equal(tricky.addedDays, 3)
+  const priced = trust.computeExtraRequestTotals('300', [
+    { id: 'c', label: 'Extra screens', extraPi: '40', extraDays: 2 },
+  ])
+  assert.equal(priced.originalPi, '300')
+  assert.equal(priced.extraPi, '40')
+  assert.equal(priced.buyerFeePi, '2')
+  assert.equal(priced.freelancerCommissionPi, '0')
+  assert.equal(priced.freelancerCommissionStroops, 0n)
+  assert.equal(priced.newTotalPi, '342')
+  const text = trust.formatExtraRequestProposal('300', [
+    { id: 'c', label: 'Extra screens', extraPi: '40', extraDays: 2 },
+  ])
+  assert.match(text, /5% buyer fee on extra \+2 Pi/)
+  assert.match(text, /Freelancer commission: 0 Pi/)
+  assert.equal(text.includes('$'), false)
+  assert.equal(text.includes('π'), false)
+  assert.equal(/USD/i.test(text), false)
+})
+
+await test('BW-2 gone-quiet detection and editable nudge presets', async () => {
+  const trust = await import('../shared/orderTrust')
+  const now = Date.parse('2026-12-25T12:00:00.000Z')
+  const quiet = trust.evaluateGoneQuiet({
+    status: 'in_progress',
+    createdAt: '2026-12-20T12:00:00.000Z',
+    fundedAt: '2026-12-20T12:00:00.000Z',
+    deliveryDays: 10,
+    lastMessageAt: '2026-12-21T12:00:00.000Z',
+    now,
+  })
+  assert.equal(quiet.quiet, true)
+  assert.equal(quiet.showStrip, true)
+  const dueSoon = trust.evaluateGoneQuiet({
+    status: 'in_progress',
+    createdAt: '2026-12-23T12:00:00.000Z',
+    fundedAt: '2026-12-23T12:00:00.000Z',
+    deliveryDays: 2,
+    lastMessageAt: '2026-12-25T10:00:00.000Z',
+    now,
+  })
+  assert.equal(dueSoon.dueSoon, true)
+  assert.equal(dueSoon.showStrip, true)
+  const fresh = trust.evaluateGoneQuiet({
+    status: 'in_progress',
+    createdAt: '2026-12-25T08:00:00.000Z',
+    fundedAt: '2026-12-25T08:00:00.000Z',
+    deliveryDays: 7,
+    lastMessageAt: '2026-12-25T11:00:00.000Z',
+    now,
+  })
+  assert.equal(fresh.showStrip, false)
+  assert.deepEqual(trust.NUDGE_TEMPLATES.map((t) => t.label), [
+    'Friendly progress check',
+    'Confirm delivery timeline',
+    'Ask if any input is needed',
+  ])
+})
+
+await test('BW-3 chat safety detector flags risks and ignores normal project chat', async () => {
+  const trust = await import('../shared/orderTrust')
+  assert.equal(trust.detectChatSafetyRisks('Message me on Telegram t.me/seller').kinds.includes('off_platform'), true)
+  assert.equal(trust.detectChatSafetyRisks('Please send upfront before we start').kinds.includes('upfront_fee'), true)
+  assert.equal(trust.detectChatSafetyRisks('Share your 24-word passphrase').kinds.includes('passphrase'), true)
+  const safe = trust.detectChatSafetyRisks('Logo looks great, ready for milestone 2!')
+  assert.equal(safe.risky, false)
+  assert.equal(safe.kinds.length, 0)
+})
+
 console.log(`\n${'─'.repeat(50)}`)
 console.log(`Unit Results: ${passed} passed, ${failed} failed`)
 if (failed > 0) process.exit(1)

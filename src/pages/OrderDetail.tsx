@@ -6,6 +6,10 @@ import { api, ApiError } from '../lib/api'
 import { fundEscrowPayment } from '../lib/pi'
 import { statusColors, statusLabels, formatDate } from '../lib/orderStatus'
 import { DetailPageSkeleton, ErrorState, SuccessToast } from '../components/ScreenStates'
+import ExtraRequestCard from '../components/ExtraRequestCard'
+import GoneQuietStrip from '../components/GoneQuietStrip'
+import ChatSafetyBanner from '../components/ChatSafetyBanner'
+import { looksLikeNewRequest } from '../../shared/orderTrust'
 import { getBuyerProtectionStatus } from '../../shared/buyerProtection'
 import type { Order, OrderDeliverable , DisputeEvent, OrderMessage} from '../types'
 
@@ -55,6 +59,7 @@ export default function OrderDetail() {
   const [orderMessages, setOrderMessages] = useState<OrderMessage[]>([])
   const [chatInput, setChatInput] = useState('')
   const [chatRedactedNotice, setChatRedactedNotice] = useState(false)
+  const [safetyDismissed, setSafetyDismissed] = useState(false)
   const [delivFileName, setDelivFileName] = useState('')
   const [delivMime, setDelivMime] = useState('text/plain')
   const [delivData, setDelivData] = useState('')
@@ -64,12 +69,14 @@ export default function OrderDetail() {
     if (!id) return
     try {
       setLoadError(false)
-      const [res, delRes] = await Promise.all([
+      const [res, delRes, msgRes] = await Promise.all([
         api.order(id),
         api.deliverables(id).catch(() => ({ locked: true, deliverables: [] as OrderDeliverable[] })),
+        api.orderMessages(id).catch(() => ({ messages: [] as OrderMessage[] })),
       ])
       setOrder(res.order)
       setDeliverables(delRes.deliverables)
+      setOrderMessages(msgRes.messages)
     } catch (err) {
       setLoadError(true)
       setError(err instanceof ApiError ? err.message : 'Could not load order')
@@ -692,6 +699,33 @@ export default function OrderDetail() {
           ) : null}
         </div>
 
+        <GoneQuietStrip
+          input={{
+            status: order.status,
+            createdAt: order.createdAt,
+            fundedAt: order.fundedAt,
+            deliveredAt: order.deliveredAt,
+            deliveryDays: order.deliveryDays,
+            lastMessageAt: orderMessages.length ? orderMessages[orderMessages.length - 1].createdAt : null,
+          }}
+          onToast={(message) => setToast(message)}
+          onSend={async (body) => {
+            const res = await api.sendOrderMessage(order.id, body)
+            setOrderMessages((prev) => [...prev, res.message])
+          }}
+        />
+        <ExtraRequestCard
+          originalPi={order.subtotalPi ?? order.amountPi}
+          onToast={(message) => setToast(message)}
+          onSend={async (proposal) => {
+            const res = await api.sendOrderMessage(order.id, proposal)
+            setOrderMessages((prev) => [...prev, res.message])
+          }}
+        />
+        {isSeller && orderMessages.some((m) => m.senderId === order.buyerId && looksLikeNewRequest(m.body)) && (
+          <p style={{ marginTop: 10, fontSize: 13, color: 'var(--text-secondary)' }}>Looks like a new request — propose it as extra work</p>
+        )}
+
         {/* In-App Order Chat (Contact Redaction active until order completed) */}
         <div className="card" style={{ padding: 20, marginTop: 20 }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
@@ -700,6 +734,12 @@ export default function OrderDetail() {
               {order.status === 'completed' ? 'Unlocked (Order Completed)' : 'Contact Redaction Active'}
             </span>
           </div>
+          <ChatSafetyBanner
+            text={chatInput}
+            incoming={orderMessages.map((m) => m.body)}
+            dismissed={safetyDismissed}
+            onDismiss={() => setSafetyDismissed(true)}
+          />
           {chatRedactedNotice && (
             <div style={{ padding: '8px 12px', borderRadius: 8, background: 'rgba(217, 145, 59, 0.12)', color: 'var(--accent)', fontSize: 12, marginBottom: 10 }}>
               External contact info was automatically redacted — keep chat in BazaarWork until order completion.
@@ -730,7 +770,7 @@ export default function OrderDetail() {
           >
             <input
               value={chatInput}
-              onChange={(e) => setChatInput(e.target.value)}
+              onChange={(e) => { setChatInput(e.target.value); setSafetyDismissed(false) }}
               placeholder="Send an order update…"
               style={{ flex: 1, padding: '8px 12px', borderRadius: 8, border: '1px solid var(--border)', background: 'var(--bg-surface)', color: 'var(--text-primary)', fontSize: 13 }}
             />
