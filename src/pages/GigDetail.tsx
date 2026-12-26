@@ -635,6 +635,10 @@ export default function GigDetail() {
             amountPi={feeBreakdown.subtotalPi}
             onToast={(message) => setToast(message)}
             onSendInquiry={(briefText) => {
+              if (!user) {
+                navigate('/login', { state: { from: `/gig/${gig.id}?tier=${selectedPackage}` } })
+                return
+              }
               setInquiryPrefill(briefText)
               setShowInquiryDrawer(true)
             }}
