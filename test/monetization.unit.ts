@@ -718,6 +718,71 @@ await test('Milestone estimator splits sum cleanly with 5% buyer fee and Pi-only
   assert.equal(label.includes('π'), false)
 })
 
+
+await test('scoped milestone brief presets, checklist edits, and Pi fee text', async () => {
+  const brief = await import('../shared/scopedBrief')
+  const quick = brief.buildPresetBrief('design', 2, 'quick')
+  const standard = brief.buildPresetBrief('design', 7, 'standard')
+  const full = brief.buildPresetBrief('design', 14, 'full')
+  assert.equal(quick.milestoneCount, 2)
+  assert.equal(standard.milestoneCount, 3)
+  assert.equal(full.milestoneCount, 4)
+  assert.equal(quick.deliverables.length, 2)
+  assert.equal(standard.deliverables.length, 3)
+  assert.equal(full.deliverables.length, 4)
+
+  const first = quick.deliverables[0]
+  const toggled = brief.toggleDeliverable(quick, first.id)
+  assert.equal(toggled.deliverables[0].done, true)
+  assert.equal(brief.toggleDeliverable(toggled, first.id).deliverables[0].done, false)
+
+  const added = brief.addDeliverable(quick, 'Custom logo lockup')
+  assert.equal(added.deliverables.length, 3)
+  assert.equal(added.deliverables[2].text, 'Custom logo lockup')
+  const removed = brief.removeDeliverable(added, added.deliverables[2].id)
+  assert.equal(removed.deliverables.length, 2)
+
+  const fees = brief.briefFeeSummary(100)
+  assert.equal(fees.subtotalPi, 100)
+  assert.equal(fees.buyerFeePi, 5)
+  assert.equal(fees.freelancerCommissionPi, 0)
+  assert.equal(fees.freelancerPayoutPi, 100)
+  assert.equal(fees.totalPi, 105)
+
+  const text = brief.formatScopedBrief(added, 'Logo design', 100)
+  assert.match(text, /Buyer service fee \(5%\): 5 Pi/)
+  assert.match(text, /Freelancer commission: 0 Pi/)
+  assert.match(text, /Custom logo lockup/)
+  assert.equal(text.includes('$'), false)
+  assert.equal(text.includes('π'), false)
+})
+
+await test('gig card layout uses canonical URL and Pi-only price, with a QR matrix', async () => {
+  const card = await import('../src/lib/gigCardPng')
+  const url = card.canonicalGigUrl('gig-123')
+  assert.equal(url, 'https://bazaarwork-app.pages.dev/gig/gig-123')
+  const layout = card.gigCardLayout({
+    id: 'gig-123',
+    title: 'Logo design',
+    category: 'design',
+    username: 'ada',
+    pricePi: 150,
+    deliveryDays: 3,
+    verified: true,
+  })
+  assert.equal(layout.url, url)
+  assert.equal(layout.price, '150 Pi')
+  assert.equal(card.formatGigCardPrice(150), '150 Pi')
+  const blob = JSON.stringify(layout)
+  assert.equal(blob.includes('$'), false)
+  assert.equal(blob.includes('π'), false)
+  const qr = card.qrMatrix(url)
+  assert.ok(qr.size >= 21)
+  let dark = 0
+  for (let y = 0; y < qr.size; y++) for (let x = 0; x < qr.size; x++) if (qr.dark(x, y)) dark++
+  assert.ok(dark > 20)
+})
+
 console.log(`\n${'─'.repeat(50)}`)
 console.log(`Unit Results: ${passed} passed, ${failed} failed`)
 if (failed > 0) process.exit(1)
