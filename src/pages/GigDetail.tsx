@@ -3,6 +3,7 @@ import { useParams, Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { Star, Clock, RefreshCw, Shield, ChevronRight, MessageCircle, Heart, Share2, CheckCircle, X, Award, ShieldCheck, Layers } from 'lucide-react'
 import ShareGigModal from '../components/ShareGigModal'
 import PegPayMilestoneEstimator from '../components/PegPayMilestoneEstimator'
+import ScopedBriefBuilder from '../components/ScopedBriefBuilder'
 import InquiryChatDrawer from '../components/InquiryChatDrawer'
 import { DetailPageSkeleton, EmptyState, ErrorState, SuccessToast } from '../components/ScreenStates'
 import { api, ApiError } from '../lib/api'
@@ -75,6 +76,7 @@ export default function GigDetail() {
   const [saveBusy, setSaveBusy] = useState(false)
   const [showShareModal, setShowShareModal] = useState(false)
   const [showInquiryDrawer, setShowInquiryDrawer] = useState(false)
+  const [inquiryPrefill, setInquiryPrefill] = useState('')
   const [milestonePreset, setMilestonePreset] = useState<MilestonePreset>('single')
   const [rateQuote, setRateQuote] = useState<PiUsdRateQuote | null>(null)
 
@@ -626,6 +628,17 @@ export default function GigDetail() {
             </div>
           </div>
           <PegPayMilestoneEstimator amountPi={feeBreakdown.subtotalPi} />
+          <ScopedBriefBuilder
+            gigTitle={gig.title}
+            category={gig.category}
+            deliveryDays={gig.packages.basic?.deliveryDays ?? gig.deliveryDays}
+            amountPi={feeBreakdown.subtotalPi}
+            onToast={(message) => setToast(message)}
+            onSendInquiry={(briefText) => {
+              setInquiryPrefill(briefText)
+              setShowInquiryDrawer(true)
+            }}
+          />
         </div>
       </div>
 
@@ -716,7 +729,11 @@ export default function GigDetail() {
           sellerAvatar={gig.seller.avatar}
           gigId={gig.id}
           gigTitle={gig.title}
-          onClose={() => setShowInquiryDrawer(false)}
+          initialMessage={inquiryPrefill}
+          onClose={() => {
+            setShowInquiryDrawer(false)
+            setInquiryPrefill('')
+          }}
         />
       )}
     </div>

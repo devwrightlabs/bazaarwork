@@ -11,6 +11,7 @@ interface Props {
   gigId?: string
   gigTitle?: string
   existingInquiryId?: string
+  initialMessage?: string
   onClose: () => void
 }
 
@@ -21,13 +22,14 @@ export default function InquiryChatDrawer({
   gigId,
   gigTitle,
   existingInquiryId,
+  initialMessage,
   onClose,
 }: Props) {
   const { user } = useAuth()
   const [inquiryId, setInquiryId] = useState<string | null>(existingInquiryId ?? null)
   const [messages, setMessages] = useState<InquiryMessage[]>([])
   const [loading, setLoading] = useState(true)
-  const [body, setBody] = useState('')
+  const [body, setBody] = useState(initialMessage ?? '')
   const [attachments, setAttachments] = useState<InquiryAttachment[]>([])
   const [sending, setSending] = useState(false)
   const [redactedNotice, setRedactedNotice] = useState(false)
