@@ -371,6 +371,35 @@ export default function GigDetail() {
             <p style={{ color: 'var(--text-secondary)', lineHeight: 1.8, fontSize: 15, whiteSpace: 'pre-wrap' }}>{gig.description}</p>
           </div>
 
+          {/* Update: milestone tools live after the gig description, so buyers read the gig first.
+              The scoped brief is collapsed into an accordion to avoid stacked calculators. */}
+          <section className="gig-milestone-tools" aria-labelledby="gig-milestone-tools-title" style={{ marginBottom: 32 }}>
+            <h2 id="gig-milestone-tools-title" style={{ fontSize: 20, marginBottom: 4 }}>Plan Your Milestones in Pi</h2>
+            <PegPayMilestoneEstimator amountPi={feeBreakdown.subtotalPi} />
+            <details className="gig-brief-accordion" style={{ marginTop: 12, borderRadius: 'var(--radius-md)', background: 'var(--bg-card)', border: '1px solid var(--border)' }}>
+              <summary style={{ minHeight: 44, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, padding: '10px 16px', cursor: 'pointer', fontSize: 15, fontWeight: 600, color: 'var(--text-primary)' }}>
+                Customize milestone brief
+              </summary>
+              <div style={{ padding: '0 12px 12px' }}>
+                <ScopedBriefBuilder
+                gigTitle={gig.title}
+                category={gig.category}
+                deliveryDays={gig.packages.basic?.deliveryDays ?? gig.deliveryDays}
+                amountPi={feeBreakdown.subtotalPi}
+                onToast={(message) => setToast(message)}
+                onSendInquiry={(briefText) => {
+                  if (!user) {
+                    navigate('/login', { state: { from: `/gig/${gig.id}?tier=${selectedPackage}` } })
+                    return
+                  }
+                  setInquiryPrefill(briefText)
+                  setShowInquiryDrawer(true)
+                }}
+                />
+              </div>
+            </details>
+          </section>
+
           {/* Side-by-side Package Comparison */}
           <div style={{ marginBottom: 32 }}>
             <h2 style={{ fontSize: 20, marginBottom: 14 }}>Compare Service Packages</h2>
@@ -627,22 +656,6 @@ export default function GigDetail() {
               </div>
             </div>
           </div>
-          <PegPayMilestoneEstimator amountPi={feeBreakdown.subtotalPi} />
-          <ScopedBriefBuilder
-            gigTitle={gig.title}
-            category={gig.category}
-            deliveryDays={gig.packages.basic?.deliveryDays ?? gig.deliveryDays}
-            amountPi={feeBreakdown.subtotalPi}
-            onToast={(message) => setToast(message)}
-            onSendInquiry={(briefText) => {
-              if (!user) {
-                navigate('/login', { state: { from: `/gig/${gig.id}?tier=${selectedPackage}` } })
-                return
-              }
-              setInquiryPrefill(briefText)
-              setShowInquiryDrawer(true)
-            }}
-          />
         </div>
       </div>
 
