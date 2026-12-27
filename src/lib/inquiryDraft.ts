@@ -51,11 +51,14 @@ export function findExistingInquiry(
   inquiries: ReadonlyArray<InquirySummary>,
   target: { userId: string; sellerId: string; gigId?: string | null },
 ): InquirySummary | null {
+  // Profile contact opens the chat without a gig. The server then reuses the
+  // most recent thread between the two users, so match any gig in that case.
+  const anyGig = target.gigId === undefined
   const gigId = target.gigId ?? null
   return (
     inquiries.find(
       (inq) =>
-        (inq.gigId ?? null) === gigId &&
+        (anyGig || (inq.gigId ?? null) === gigId) &&
         ((inq.buyerId === target.userId && inq.sellerId === target.sellerId) ||
           (inq.sellerId === target.userId && inq.buyerId === target.sellerId)),
     ) ?? null
