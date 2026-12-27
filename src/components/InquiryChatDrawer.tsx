@@ -4,6 +4,7 @@ import { api, ApiError } from '../lib/api'
 import { useAuth } from '../context/AuthContext'
 import ChatSafetyBanner from './ChatSafetyBanner'
 import type { InquiryAttachment, InquiryMessage } from '../types'
+import { findExistingInquiry } from '../lib/inquiryDraft'
 
 interface Props {
   sellerId: string
@@ -46,12 +47,17 @@ export default function InquiryChatDrawer({
       setError(null)
       try {
         let id = existingInquiryId ?? null
-        if (!id) {
-          const res = await api.startInquiry({ sellerId, gigId })
-          id = res.inquiry.id
+        if (!id && user) {
+          // Look up an existing thread only. Opening the chat must not create one.
+          const list = await api.inquiries()
+          id = findExistingInquiry(list.inquiries, { userId: user.id, sellerId, gigId })?.id ?? null
         }
         if (!active) return
         setInquiryId(id)
+        if (!id) {
+          setMessages([])
+          return
+        }
         const thread = await api.inquiryMessages(id)
         if (active) setMessages(thread.messages)
       } catch (e) {
@@ -63,7 +69,7 @@ export default function InquiryChatDrawer({
     return () => {
       active = false
     }
-  }, [sellerId, gigId, existingInquiryId])
+  }, [sellerId, gigId, existingInquiryId, user?.id])
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: 'smooth' })
@@ -100,14 +106,34 @@ export default function InquiryChatDrawer({
 
   const sendMessage = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (!inquiryId || (!body.trim() && attachments.length === 0)) return
+    if (!inquiryId && !user) return
+    if (!body.trim() && attachments.length === 0) return
     setSending(true)
     setError(null)
     try {
       const text = body.trim() || `Attached ${attachments.map((a) => a.name).join(', ')}`
-      const { message, contactRedacted } = await api.sendInquiryMessage(inquiryId, text, attachments)
+      let threadId = inquiryId
+      let message
+      let contactRedacted = false
+      if (!threadId) {
+        // Create the thread only when the buyer presses send.
+        const started = await api.startInquiry({ sellerId, gigId, message: text, attachments })
+        threadId = started.inquiry.id
+        setInquiryId(threadId)
+        message = started.message
+        contactRedacted = Boolean(started.contactRedacted)
+        if (!message) {
+          const sent = await api.sendInquiryMessage(threadId, text, attachments)
+          message = sent.message
+          contactRedacted = Boolean(sent.contactRedacted)
+        }
+      } else {
+        const sent = await api.sendInquiryMessage(threadId, text, attachments)
+        message = sent.message
+        contactRedacted = Boolean(sent.contactRedacted)
+      }
         if (contactRedacted) setRedactedNotice(true)
-      setMessages((prev) => [...prev, message])
+      if (message) setMessages((prev) => [...prev, message!])
         if (contactRedacted) setRedactedNotice(true)
       setBody('')
       setAttachments([])
