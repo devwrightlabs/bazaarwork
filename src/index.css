@@ -847,10 +847,3 @@ textarea:focus-visible,
 .gig-brief-accordion > summary::after { content: '\25BE'; color: var(--text-secondary); font-size: 14px; transition: transform 0.2s; }
 .gig-brief-accordion[open] > summary::after { transform: rotate(180deg); }
 .gig-brief-accordion > summary:focus-visible { outline: 2px solid var(--primary-light); outline-offset: 2px; border-radius: var(--radius-md); }
-.gig-brief-accordion .gig-brief-inner > section,
-.gig-brief-accordion section[aria-labelledby="scoped-brief-builder-title"] {
-  margin-top: 0 !important;
-  padding: 4px 4px 0 !important;
-  border: none !important;
-  background: transparent !important;
-}

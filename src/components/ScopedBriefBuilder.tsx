@@ -32,6 +32,7 @@ export default function ScopedBriefBuilder({
   amountPi,
   onSendInquiry,
   onToast,
+  embedded = false,
 }: {
   gigTitle: string
   category: string
@@ -39,6 +40,8 @@ export default function ScopedBriefBuilder({
   amountPi: number
   onSendInquiry: (briefText: string) => void
   onToast: (message: string) => void
+  /** When true, drop the outer card chrome so the builder sits inside the gig accordion. */
+  embedded?: boolean
 }) {
   const initial = defaultPresetForGig(deliveryDays)
   const [brief, setBrief] = useState<ScopedBrief>(() => buildPresetBrief(category, deliveryDays, initial))
@@ -78,7 +81,15 @@ export default function ScopedBriefBuilder({
   }
 
   return (
-    <section aria-labelledby="scoped-brief-builder-title" style={{ marginTop: 16, padding: 16, borderRadius: 'var(--radius-md)', background: 'var(--bg-card)', border: '1px solid var(--border)' }}>
+    <section
+      aria-labelledby="scoped-brief-builder-title"
+      data-embedded={embedded ? 'true' : undefined}
+      style={
+        embedded
+          ? { marginTop: 0, padding: '4px 4px 0', border: 'none', background: 'transparent' }
+          : { marginTop: 16, padding: 16, borderRadius: 'var(--radius-md)', background: 'var(--bg-card)', border: '1px solid var(--border)' }
+      }
+    >
       <h2 id="scoped-brief-builder-title" style={{ fontSize: 16, marginBottom: 10 }}>Scoped milestone brief</h2>
       <div role="group" aria-label="Scope presets" style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 12 }}>
         {BRIEF_PRESETS.map((preset) => (
