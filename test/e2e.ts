@@ -1499,6 +1499,86 @@ console.log('\n[pegpay] GET /api/pegpay/price and POST /api/pegpay/quote')
   resetPegPayCache()
 }
 
+// ── Follow-up: Express inquiry routes recheck attachment links ─────────────
+{
+  const { inquiryMessages } = await import('../shared/schema')
+  const bob = request.agent(app)
+  const sam = request.agent(app)
+  const bobLogin = await bob.post('/api/auth/pi').send({ accessToken: 'tok_buyerbob' })
+  const samLogin = await sam.post('/api/auth/pi').send({ accessToken: 'tok_sellersam' })
+  assert('Attachment follow-up: buyer and seller sign in', bobLogin.status === 200 && samLogin.status === 200)
+  const samId = samLogin.body?.user?.id as string
+  const started = await bob.post('/api/inquiries').send({ sellerId: samId, message: 'Attachment filter check' })
+  assertStatus('Attachment follow-up: start inquiry → 201', started, 201)
+  const threadId = started.body.inquiry.id as string
+
+  const unsafeSend = await bob.post(`/api/inquiries/${threadId}/messages`).send({
+    body: 'see this',
+    attachments: [{ name: 'evil.png', mimeType: 'image/png', size: 10, url: 'javascript:alert(1)' }],
+  })
+  assertStatus('Express rejects a javascript: attachment on send → 400', unsafeSend, 400)
+  const unsafeStart = await bob.post('/api/inquiries').send({
+    sellerId: samId,
+    message: 'start',
+    attachments: [{ name: 'page.html', mimeType: 'text/html', size: 10, url: 'data:text/html;base64,PHNjcmlwdD4=' }],
+  })
+  assertStatus('Express rejects a data:text/html attachment when starting → 400', unsafeStart, 400)
+  const safeSend = await bob.post(`/api/inquiries/${threadId}/messages`).send({
+    body: 'safe brief',
+    attachments: [{ name: 'brief.pdf', mimeType: 'application/pdf', size: 10, url: 'data:application/pdf;base64,JVBERi0=' }],
+  })
+  assertStatus('Express still accepts a supported PDF attachment → 201', safeSend, 201)
+
+  const legacyId = 'imsg_legacy_unsafe_express'
+  const stored = [
+    { name: 'brief.pdf', mimeType: 'application/pdf', size: 10, url: 'data:application/pdf;base64,JVBERi0=' },
+    { name: 'link.txt', mimeType: 'text/plain', size: 0, url: 'https://example.com/brief.txt' },
+    { name: 'evil.png', mimeType: 'image/png', size: 10, url: 'javascript:alert(1)' },
+    { name: 'plain.png', mimeType: 'image/png', size: 10, url: 'http://example.com/x.png' },
+  ]
+  await db.insert(inquiryMessages).values({
+    id: legacyId,
+    inquiryId: threadId,
+    senderId: samId,
+    body: 'legacy attachments',
+    attachments: stored,
+    createdAt: new Date(Date.now() + 60_000),
+  })
+  const read = await bob.get(`/api/inquiries/${threadId}/messages`)
+  const legacy = (read.body.messages as Array<{ id: string; attachments: Array<{ name: string }> }>).find((m) => m.id === legacyId)
+  assert('Express hides unsafe stored attachments when messages are displayed', !!legacy && legacy.attachments.map((a) => a.name).join(',') === 'brief.pdf,link.txt')
+  const list = await sam.get('/api/inquiries')
+  const thread = (list.body.inquiries as Array<{ id: string; lastMessage: { id: string; attachments: Array<{ name: string }> } | null }>).find((i) => i.id === threadId)
+  assert('Express hides unsafe stored attachments in the conversation list last message', !!thread && thread.lastMessage?.id === legacyId && thread.lastMessage.attachments.map((a) => a.name).join(',') === 'brief.pdf,link.txt')
+  const rows = await db.select().from(inquiryMessages).where(eq(inquiryMessages.id, legacyId))
+  assert('Stored legacy attachments are left unchanged', rows.length === 1 && rows[0].attachments.length === stored.length)
+}
+
+// ── Follow-up: attachments are checked even when the first inquiry message has no text ──
+{
+  const bob = request.agent(app)
+  const sam = request.agent(app)
+  await bob.post('/api/auth/pi').send({ accessToken: 'tok_buyerbob' })
+  const samLogin = await sam.post('/api/auth/pi').send({ accessToken: 'tok_sellersam' })
+  const samId = samLogin.body?.user?.id as string
+  const unsafeNoText = await bob.post('/api/inquiries').send({
+    sellerId: samId,
+    attachments: [{ name: 'evil.png', mimeType: 'image/png', size: 10, url: 'javascript:alert(1)' }],
+  })
+  assertStatus('Express rejects an unsafe attachment when the first inquiry message has no text → 400', unsafeNoText, 400)
+  const unsafeBlankText = await bob.post('/api/inquiries').send({
+    sellerId: samId,
+    message: '   ',
+    attachments: [{ name: 'page.html', mimeType: 'text/html', size: 10, url: 'data:text/html;base64,PHNjcmlwdD4=' }],
+  })
+  assertStatus('Express rejects an unsafe attachment when the first inquiry message is blank → 400', unsafeBlankText, 400)
+  const safeNoText = await bob.post('/api/inquiries').send({
+    sellerId: samId,
+    attachments: [{ name: 'brief.pdf', mimeType: 'application/pdf', size: 10, url: 'data:application/pdf;base64,JVBERi0=' }],
+  })
+  assertStatus('Express still opens an inquiry with a safe attachment and no text → 201', safeNoText, 201)
+}
+
 // ── Summary ──────────────────────────────────────────────────────────────────
 console.log(`\n${'─'.repeat(50)}`)
 console.log(`Results: ${passed} passed, ${failed} failed`)
