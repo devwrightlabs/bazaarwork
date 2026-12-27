@@ -169,6 +169,29 @@ await test('validation: self inquiry, unknown seller, gig of another seller, emp
   assert.equal((await call('buyer1', 'POST', `/api/inquiries/${threadId}/messages`, { body: 'x', attachments: 'bad' })).status, 400)
 })
 
+await test('profile contact without a gig reuses the existing gig thread', async () => {
+  const before = count('inquiries')
+  const open = await call('buyer1', 'POST', '/api/inquiries', { sellerId: 'seller1' })
+  assert.equal(open.status, 200)
+  assert.equal(open.data.inquiry.id, threadId)
+  const sellerSide = await call('seller1', 'POST', '/api/inquiries', { sellerId: 'buyer1' })
+  assert.equal(sellerSide.status, 200)
+  assert.equal(sellerSide.data.inquiry.id, threadId)
+  const send = await call('buyer1', 'POST', '/api/inquiries', { sellerId: 'seller1', message: 'Following up from your profile' })
+  assert.equal(send.status, 201)
+  assert.equal(send.data.inquiry.id, threadId)
+  assert.equal(count('inquiries'), before)
+})
+
+await test('signed-in unrelated user cannot list, read, or write buyer and seller threads', async () => {
+  const list = await call('other1', 'GET', '/api/inquiries')
+  assert.equal(list.status, 200)
+  assert.ok(list.data.inquiries.every((inq: any) => inq.buyerId === 'other1' || inq.sellerId === 'other1'))
+  assert.ok(!list.data.inquiries.some((inq: any) => inq.id === threadId))
+  assert.equal((await call('buyer2', 'GET', `/api/inquiries/${threadId}/messages`)).status, 403)
+  assert.equal((await call('buyer2', 'POST', `/api/inquiries/${threadId}/messages`, { body: 'intrude' })).status, 403)
+})
+
 await test('missing inquiry tables return a clear unavailable error', async () => {
   const broken = new DatabaseSync(':memory:')
   broken.exec(readFileSync(new URL('../cloudflare/d1-schema.sql', import.meta.url), 'utf8'))

@@ -496,7 +496,9 @@ function draftInquiry(id: string, ref: InquiryDraftRef) {
   return { id, gigId: ref.gigId, buyerId: ref.buyerId, sellerId: ref.sellerId, createdAt: now, updatedAt: now, pending: true }
 }
 
-// Find the thread between two users for a gig, in either direction.
+// Find the thread between two users, in either direction.
+// With a gig, match that gig. Without a gig (profile contact), reuse the most
+// recent thread between the two users, the same way the Express server does.
 async function findInquiryBetween(db: D1Database, a: string, b: string, gigId: string | null) {
   const row = gigId
     ? await db
@@ -504,7 +506,7 @@ async function findInquiryBetween(db: D1Database, a: string, b: string, gigId: s
         .bind(a, b, b, a, gigId)
         .first()
     : await db
-        .prepare('SELECT * FROM inquiries WHERE ((buyer_id = ? AND seller_id = ?) OR (buyer_id = ? AND seller_id = ?)) AND gig_id IS NULL ORDER BY updated_at DESC LIMIT 1')
+        .prepare('SELECT * FROM inquiries WHERE ((buyer_id = ? AND seller_id = ?) OR (buyer_id = ? AND seller_id = ?)) ORDER BY updated_at DESC LIMIT 1')
         .bind(a, b, b, a)
         .first()
   return row ? mapInquiry(row as Record<string, unknown>) : null

@@ -107,6 +107,9 @@ export default function InquiryChatDrawer({
   const sendMessage = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!inquiryId && !user) return
+    // Wait for the existing-thread lookup. A late lookup would otherwise reset
+    // the drawer and hide a message that was just sent.
+    if (loading) return
     if (!body.trim() && attachments.length === 0) return
     setSending(true)
     setError(null)
@@ -330,7 +333,7 @@ export default function InquiryChatDrawer({
                 }
               }}
             />
-            <button type="submit" className="btn btn-accent" style={{ padding: '10px 14px' }} disabled={sending || (!body.trim() && attachments.length === 0)}>
+            <button type="submit" className="btn btn-accent" style={{ padding: '10px 14px' }} disabled={loading || sending || (!body.trim() && attachments.length === 0)}>
               <Send size={16} />
             </button>
           </div>

@@ -66,4 +66,15 @@ test('opening chat finds an existing thread and does not invent one', () => {
   assert.equal(findExistingInquiry([], { userId: 'buyer', sellerId: 'seller', gigId: 'gig_1' }), null)
 })
 
+test('profile contact without a gig finds the thread the server reuses', () => {
+  const threads = [
+    { id: 'inq_recent', buyerId: 'seller', sellerId: 'buyer', gigId: 'gig_2' },
+    { id: 'inq_older', buyerId: 'buyer', sellerId: 'seller', gigId: null },
+    { id: 'inq_unrelated', buyerId: 'buyer', sellerId: 'someone_else', gigId: 'gig_3' },
+  ]
+  assert.equal(findExistingInquiry(threads, { userId: 'buyer', sellerId: 'seller' })?.id, 'inq_recent')
+  assert.equal(findExistingInquiry(threads, { userId: 'buyer', sellerId: 'seller', gigId: null })?.id, 'inq_older')
+  assert.equal(findExistingInquiry(threads, { userId: 'buyer', sellerId: 'nobody' }), null)
+})
+
 console.log(passed + ' passed')
