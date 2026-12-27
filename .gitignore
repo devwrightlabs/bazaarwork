@@ -5,3 +5,6 @@ dist
 
 # local dev database (pglite) — never commit
 .data/
+
+# Local Cloudflare Worker secrets (wrangler dev). Never commit real values.
+.dev.vars

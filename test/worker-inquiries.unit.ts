@@ -237,5 +237,106 @@ await test('missing inquiry tables return a clear unavailable error', async () =
   }
 })
 
+
+await test('missing SESSION_SECRET rejects sign-in and inquiry drafts instead of using a built-in secret', async () => {
+  const saved = env.SESSION_SECRET
+  // A token signed with the old built-in fallback must not be trusted.
+  const fallback = 'bazaarwork-cf-session-secret'
+  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(fallback), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign'])
+  const sig = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode('buyer1'))
+  const forged = 'buyer1.' + Array.from(new Uint8Array(sig), (b) => b.toString(16).padStart(2, '0')).join('')
+  const before = await count('inquiries')
+  const realFetch = globalThis.fetch
+  let piCalls = 0
+  globalThis.fetch = (async () => { piCalls++; return new Response(JSON.stringify({ uid: 'pi-buyer1', username: 'buyer1' }), { status: 200 }) }) as typeof fetch
+  try {
+    for (const missing of [undefined, '', '   ']) {
+      if (missing === undefined) delete env.SESSION_SECRET
+      else env.SESSION_SECRET = missing
+      for (const path of ['/api/auth/pi', '/api/auth/login']) {
+        const res = await worker.fetch(new Request('https://bazaarwork.test' + path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ accessToken: 'local-test-token' }) }), env)
+        const data: any = await res.json().catch(() => null)
+        assert.equal(res.status, 503, path + ' should be refused when SESSION_SECRET is missing')
+        assert.equal(data?.sessionToken, undefined)
+        assert.equal(res.headers.get('set-cookie'), null)
+      }
+      const draft = await worker.fetch(new Request('https://bazaarwork.test/api/inquiries', { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + forged }, body: JSON.stringify({ sellerId: 'seller1', gigId: 'gig1' }) }), env)
+      assert.ok(draft.status === 401 || draft.status === 503, 'draft open rejected, got ' + draft.status)
+      const draftBody: any = await draft.json().catch(() => null)
+      assert.equal(draftBody?.inquiry, undefined)
+      const send = await worker.fetch(new Request('https://bazaarwork.test/api/inquiries', { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + forged }, body: JSON.stringify({ sellerId: 'seller1', gigId: 'gig1', message: 'hello' }) }), env)
+      assert.ok(send.status === 401 || send.status === 503, 'inquiry send rejected, got ' + send.status)
+      const me = await worker.fetch(new Request('https://bazaarwork.test/api/auth/me', { headers: { authorization: 'Bearer ' + forged } }), env)
+      const meBody: any = await me.json().catch(() => null)
+      assert.equal(meBody?.user ?? null, null, 'fallback-signed session is not trusted')
+    }
+    assert.equal(piCalls, 0, 'sign-in refused before contacting Pi')
+    assert.equal(await count('inquiries'), before)
+  } finally {
+    globalThis.fetch = realFetch
+    env.SESSION_SECRET = saved
+  }
+  // With the test secret restored, the same draft flow works again.
+  const ok = await call('buyer1', 'POST', '/api/inquiries', { sellerId: 'seller1', gigId: 'gig1' })
+  assert.equal(ok.status, 200)
+})
+
+await test('attachment URLs must be https or a supported data type', async () => {
+  const open = await call('buyer2', 'POST', '/api/inquiries', { sellerId: 'seller1', gigId: 'gig1' })
+  assert.equal(open.status, 200)
+  const id = open.data.inquiry.id as string
+  const bad = [
+    { name: 'x.html', mimeType: 'text/html', size: 10, url: 'data:text/html;base64,PGh0bWw+' },
+    { name: 'x.svg', mimeType: 'image/svg+xml', size: 10, url: 'data:image/svg+xml;base64,PHN2Zz4=' },
+    { name: 'x.png', mimeType: 'image/png', size: 10, url: 'javascript:alert(1)' },
+    { name: 'x.png', mimeType: 'image/png', size: 10, url: 'http://example.com/x.png' },
+    { name: 'x.txt', mimeType: 'text/plain', size: 10, url: 'data:text/html,hello' },
+  ]
+  for (const a of bad) {
+    const r = await call('buyer2', 'POST', '/api/inquiries/' + id + '/messages', { body: 'see file', attachments: [a] })
+    assert.equal(r.status, 400, 'rejected ' + a.url.slice(0, 30))
+  }
+  const good = [
+    { name: 'brief.pdf', mimeType: 'application/pdf', size: 10, url: 'data:application/pdf;base64,JVBERi0=' },
+    { name: 'photo.png', mimeType: 'image/png', size: 10, url: 'data:image/png;base64,iVBORw0KGgo=' },
+    { name: 'notes.md', mimeType: 'application/octet-stream', size: 10, url: 'data:application/octet-stream;base64,IyBub3Rlcw==' },
+    { name: 'link.txt', mimeType: 'text/plain', size: 0, url: 'https://example.com/brief.txt' },
+  ]
+  for (const a of good) {
+    const r = await call('buyer2', 'POST', '/api/inquiries/' + id + '/messages', { body: 'see file', attachments: [a] })
+    assert.equal(r.status, 201, 'accepted ' + a.name + ' ' + JSON.stringify(r.data))
+  }
+})
+
+await test('concurrent first messages share one conversation', async () => {
+  const before = Number((await sqlite.call({ op: 'get', sql: "SELECT COUNT(*) AS n FROM inquiries WHERE (buyer_id = 'other1' AND seller_id = 'seller1') OR (buyer_id = 'seller1' AND seller_id = 'other1')" })).row.n)
+  assert.equal(before, 0)
+  const opened = await call('other1', 'POST', '/api/inquiries', { sellerId: 'seller1' })
+  assert.equal(opened.status, 200)
+  const draft = opened.data.inquiry.id as string
+  assert.ok(draft.startsWith('inqdraft_'))
+  const results = await Promise.all([
+    call('other1', 'POST', '/api/inquiries/' + draft + '/messages', { body: 'first from tab A' }),
+    call('other1', 'POST', '/api/inquiries/' + draft + '/messages', { body: 'first from tab B' }),
+    call('other1', 'POST', '/api/inquiries', { sellerId: 'seller1', message: 'first from profile contact' }),
+  ])
+  for (const r of results) assert.equal(r.status, 201, JSON.stringify(r.data))
+  const threads = (await sqlite.call({ op: 'all', sql: "SELECT id FROM inquiries WHERE (buyer_id = 'other1' AND seller_id = 'seller1') OR (buyer_id = 'seller1' AND seller_id = 'other1')" })).rows
+  assert.equal(threads.length, 1, 'concurrent first messages must not split the conversation')
+  const msgs = Number((await sqlite.call({ op: 'get', sql: 'SELECT COUNT(*) AS n FROM inquiry_messages WHERE inquiry_id = ?', params: [threads[0].id] })).row.n)
+  assert.equal(msgs, 3)
+  const ids = new Set(results.map((r) => r.data.message?.inquiryId ?? r.data.inquiry?.id))
+  assert.deepEqual([...ids], [threads[0].id])
+})
+
+await test('malformed thread id returns 404 instead of 500', async () => {
+  for (const bad of ['%E0%A4%A', '%', '%ZZ']) {
+    for (const method of ['GET', 'POST']) {
+      const r = await call('buyer1', method, '/api/inquiries/' + bad + '/messages', method === 'POST' ? { body: 'hi' } : undefined)
+      assert.equal(r.status, 404, method + ' ' + bad + ' got ' + r.status)
+    }
+  }
+})
+
 console.log(`\n${passed} worker inquiry tests passed`)
 sqlite.close()

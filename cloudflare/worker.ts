@@ -512,6 +512,33 @@ async function findInquiryBetween(db: D1Database, a: string, b: string, gigId: s
   return row ? mapInquiry(row as Record<string, unknown>) : null
 }
 
+
+// Create the thread only if no matching thread exists, in one statement, so two
+// first messages sent at the same moment share one conversation. Uses the
+// existing inquiries table; no schema change.
+async function ensureInquiryThread(db: D1Database, buyerId: string, sellerId: string, gigId: string | null) {
+  const existing = await findInquiryBetween(db, buyerId, sellerId, gigId)
+  if (existing) return existing
+  const id = uid('inq_')
+  const now = new Date().toISOString()
+  if (gigId) {
+    await db
+      .prepare(
+        'INSERT INTO inquiries (id, gig_id, buyer_id, seller_id, created_at, updated_at) SELECT ?, ?, ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM inquiries WHERE ((buyer_id = ? AND seller_id = ?) OR (buyer_id = ? AND seller_id = ?)) AND gig_id = ?)',
+      )
+      .bind(id, gigId, buyerId, sellerId, now, now, buyerId, sellerId, sellerId, buyerId, gigId)
+      .run()
+  } else {
+    await db
+      .prepare(
+        'INSERT INTO inquiries (id, gig_id, buyer_id, seller_id, created_at, updated_at) SELECT ?, NULL, ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM inquiries WHERE (buyer_id = ? AND seller_id = ?) OR (buyer_id = ? AND seller_id = ?))',
+      )
+      .bind(id, buyerId, sellerId, now, now, buyerId, sellerId, sellerId, buyerId)
+      .run()
+  }
+  return await findInquiryBetween(db, buyerId, sellerId, gigId)
+}
+
 type InquiryAttachmentCheck = { ok: true; attachments: InquiryAttachment[] } | { ok: false; error: string }
 
 function checkInquiryAttachments(raw: unknown): InquiryAttachmentCheck {
@@ -529,9 +556,51 @@ function checkInquiryAttachments(raw: unknown): InquiryAttachmentCheck {
     if (!name || name.length > 160 || !mimeType || mimeType.length > 100) return { ok: false, error: 'Invalid attachment.' }
     if (!Number.isInteger(size) || size < 0 || size > 5 * 1024 * 1024) return { ok: false, error: 'Attachment is too large.' }
     if (!url || url.length > 200_000) return { ok: false, error: 'Invalid attachment.' }
+    if (!inquiryAttachmentUrlAllowed(url, mimeType, name)) {
+      return { ok: false, error: 'Attachments must be an https link or a supported file (image, PDF, text, CSV, or JSON).' }
+    }
     out.push({ name, mimeType, size, url })
   }
   return { ok: true, attachments: out }
+}
+
+
+// Attachment links: https URLs, or inline data URLs of the file types the chat
+// lets people attach (.txt, .md, .pdf, .png, .jpg, .jpeg, .webp, .json, .csv).
+const INQUIRY_ATTACHMENT_DATA_TYPES = new Set([
+  'text/plain',
+  'text/markdown',
+  'text/x-markdown',
+  'application/pdf',
+  'image/png',
+  'image/jpeg',
+  'image/webp',
+  'application/json',
+  'text/csv',
+  'application/csv',
+])
+const INQUIRY_ATTACHMENT_EXTENSIONS = new Set(['txt', 'md', 'pdf', 'png', 'jpg', 'jpeg', 'webp', 'json', 'csv'])
+
+function inquiryAttachmentUrlAllowed(url: string, mimeType: string, name: string): boolean {
+  if (/^https:\/\//i.test(url)) {
+    try {
+      const parsed = new URL(url)
+      return parsed.protocol === 'https:' && !parsed.username && !parsed.password
+    } catch {
+      return false
+    }
+  }
+  const match = /^data:([^;,]*)((?:;[^;,=]+(?:=[^;,]*)?)*)(;base64)?,/i.exec(url)
+  if (!match) return false
+  const dataType = match[1].trim().toLowerCase()
+  if (INQUIRY_ATTACHMENT_DATA_TYPES.has(dataType)) return true
+  // Browsers sometimes leave the type empty or use application/octet-stream.
+  if (dataType === '' || dataType === 'application/octet-stream') {
+    const ext = name.toLowerCase().split('.').pop() || ''
+    const declared = mimeType.toLowerCase().split(';')[0].trim()
+    return INQUIRY_ATTACHMENT_EXTENSIONS.has(ext) && (declared === '' || declared === 'application/octet-stream' || INQUIRY_ATTACHMENT_DATA_TYPES.has(declared))
+  }
+  return false
 }
 
 function inquiryTablesMissing(err: unknown): boolean {
@@ -544,7 +613,10 @@ export default {
     const path = url.pathname
     const method = request.method.toUpperCase()
     const piMode = env.PI_MODE === 'live' ? 'live' : 'mock'
-    const secret = env.SESSION_SECRET || 'bazaarwork-cf-session-secret'
+    // Fail closed: never fall back to a built-in secret. Without SESSION_SECRET,
+    // sessions are not trusted and sign-in / inquiry drafts are refused.
+    const configuredSecret = typeof env.SESSION_SECRET === 'string' ? env.SESSION_SECRET.trim() : ''
+    const secret: string | null = configuredSecret ? configuredSecret : null
 
     // Domain validation key: always text/plain, never the SPA HTML shell.
     if (path === '/validation-key.txt' && (method === 'GET' || method === 'HEAD')) {
@@ -709,7 +781,7 @@ export default {
       const bearerToken = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : null
       const rawToken = bearerToken || getCookie(request, 'bw_sid')
       if (rawToken) {
-        const verifiedUid = await verifySession(rawToken, secret)
+        const verifiedUid = secret ? await verifySession(rawToken, secret) : null
         if (verifiedUid) {
           const row = await env.DB.prepare('SELECT * FROM users WHERE id = ?').bind(verifiedUid).first()
           if (row) currentUser = mapUser(row)
@@ -727,6 +799,9 @@ export default {
       }
 
       if ((path === '/api/auth/pi' || path === '/api/auth/login') && method === 'POST') {
+        if (!secret) {
+          return json({ error: 'Sign-in is unavailable right now. Please try again later.', code: 'SESSION_UNAVAILABLE' }, 503)
+        }
         // Extract ONLY accessToken; explicitly ignore any client-supplied uid, username, user, query params, or headers.
         const payload = (body.payload as Record<string, unknown> | undefined) ?? body
         const accessToken =
@@ -1768,6 +1843,9 @@ export default {
       // ---------- Pre-Booking Inquiries & Chat ----------
       const inquiryMessagesMatch = path.match(/^\/api\/inquiries\/([^/]+)\/messages$/)
       if (path === '/api/inquiries' || inquiryMessagesMatch) {
+        if (!secret) {
+          return json({ error: INQUIRY_UNAVAILABLE, code: 'INQUIRIES_UNAVAILABLE' }, 503)
+        }
         const me = currentUser.id
         try {
           if (path === '/api/inquiries' && method === 'GET') {
@@ -1827,13 +1905,9 @@ export default {
 
             let inquiry = existing
             if (!inquiry) {
-              const id = uid('inq_')
-              const now = new Date().toISOString()
-              await env.DB.prepare('INSERT INTO inquiries (id, gig_id, buyer_id, seller_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)')
-                .bind(id, gigId, me, sellerId, now, now)
-                .run()
-              inquiry = { id, gigId, buyerId: me, sellerId, createdAt: now, updatedAt: now }
+              inquiry = await ensureInquiryThread(env.DB, me, sellerId, gigId)
             }
+            if (!inquiry) return json({ error: 'Inquiry not found.' }, 404)
             const outgoing = messageText || 'Attached ' + att.attachments.map((a) => a.name).join(', ')
             const red = redactContactInfo(outgoing.slice(0, 2000))
             const msgId = uid('imsg_')
@@ -1853,7 +1927,12 @@ export default {
           }
 
           if (inquiryMessagesMatch && (method === 'GET' || method === 'POST')) {
-            const rawId = decodeURIComponent(inquiryMessagesMatch[1])
+            let rawId: string
+            try {
+              rawId = decodeURIComponent(inquiryMessagesMatch[1])
+            } catch {
+              return json({ error: 'Inquiry not found.' }, 404)
+            }
             let inquiry: ReturnType<typeof mapInquiry> | null = null
             let draft: InquiryDraftRef | null = null
 
@@ -1887,15 +1966,10 @@ export default {
             if (text.length > 2000) return json({ error: 'Message must be 2000 characters or fewer.' }, 400)
 
             if (!inquiry && draft) {
-              // First send creates the thread.
+              // First send creates the thread, or joins the one a simultaneous first send created.
               const sellerRow = await env.DB.prepare('SELECT id FROM users WHERE id = ?').bind(draft.sellerId).first()
               if (!sellerRow) return json({ error: 'Seller not found.' }, 404)
-              const id = uid('inq_')
-              const now = new Date().toISOString()
-              await env.DB.prepare('INSERT INTO inquiries (id, gig_id, buyer_id, seller_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)')
-                .bind(id, draft.gigId, draft.buyerId, draft.sellerId, now, now)
-                .run()
-              inquiry = { id, gigId: draft.gigId, buyerId: draft.buyerId, sellerId: draft.sellerId, createdAt: now, updatedAt: now }
+              inquiry = await ensureInquiryThread(env.DB, draft.buyerId, draft.sellerId, draft.gigId)
             }
             if (!inquiry) return json({ error: 'Inquiry not found.' }, 404)
 
