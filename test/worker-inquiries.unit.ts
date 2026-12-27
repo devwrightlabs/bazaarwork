@@ -1,18 +1,44 @@
 // Worker inquiry endpoint tests. Runs the production Cloudflare Worker against
 // an in-memory SQLite database that implements the D1 prepare/bind API.
 import assert from 'node:assert/strict'
-import { DatabaseSync } from 'node:sqlite'
+import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { readFileSync } from 'node:fs'
+import { createInterface } from 'node:readline'
 import worker from '../cloudflare/worker'
 
 const SECRET = 'local-inquiry-test-secret-not-production'
 
-function makeD1(db: DatabaseSync) {
+// SQLite through Python's standard library, so the tests run on Node 20 in CI
+// (node:sqlite is not available there).
+class PySqlite {
+  private proc: ChildProcessWithoutNullStreams
+  private lines: AsyncIterator<string>
+  private queue: Promise<unknown> = Promise.resolve()
+  constructor() {
+    this.proc = spawn('python3', [new URL('./sqlite-bridge.py', import.meta.url).pathname], { stdio: ['pipe', 'pipe', 'inherit'] })
+    this.lines = createInterface({ input: this.proc.stdout })[Symbol.asyncIterator]()
+  }
+  call(req: Record<string, unknown>): Promise<any> {
+    const run = async () => {
+      this.proc.stdin.write(JSON.stringify(req) + '\n')
+      const next = await this.lines.next()
+      const res = JSON.parse(String(next.value))
+      if (!res.ok) throw new Error(res.error)
+      return res
+    }
+    const p = this.queue.then(run, run)
+    this.queue = p.catch(() => undefined)
+    return p
+  }
+  close() { this.proc.stdin.end(); this.proc.kill() }
+}
+
+function makeD1(db: PySqlite) {
   const wrap = (sql: string, params: unknown[] = []): any => ({
     bind(...args: unknown[]) { return wrap(sql, args.map((a) => (a === undefined ? null : a))) },
-    async first() { const row = db.prepare(sql).get(...(params as any[])); return row ?? null },
-    async all() { return { results: db.prepare(sql).all(...(params as any[])), success: true } },
-    async run() { const r = db.prepare(sql).run(...(params as any[])); return { success: true, meta: { changes: Number(r.changes) } } },
+    async first() { return (await db.call({ op: 'get', sql, params })).row ?? null },
+    async all() { return { results: (await db.call({ op: 'all', sql, params })).rows, success: true } },
+    async run() { const r = await db.call({ op: 'run', sql, params }); return { success: true, meta: { changes: Number(r.changes) } } },
   })
   return { prepare: (sql: string) => wrap(sql) }
 }
@@ -23,14 +49,16 @@ async function sign(userId: string) {
   return userId + '.' + Array.from(new Uint8Array(sig), (b) => b.toString(16).padStart(2, '0')).join('')
 }
 
-const sqlite = new DatabaseSync(':memory:')
-sqlite.exec(readFileSync(new URL('../cloudflare/d1-schema.sql', import.meta.url), 'utf8'))
+const schema = readFileSync(new URL('../cloudflare/d1-schema.sql', import.meta.url), 'utf8')
+const sqlite = new PySqlite()
+await sqlite.call({ op: 'exec', sql: schema })
 const now = new Date().toISOString()
 for (const [id, name] of [['buyer1', 'Buyer One'], ['seller1', 'Seller One'], ['other1', 'Other User'], ['buyer2', 'Buyer Two']]) {
-  sqlite.prepare('INSERT INTO users (id, pi_uid, username, display_name, avatar, created_at) VALUES (?, ?, ?, ?, ?, ?)').run(id, 'pi-' + id, id, name, '', now)
+  await sqlite.call({ op: 'run', sql: 'INSERT INTO users (id, pi_uid, username, display_name, avatar, created_at) VALUES (?, ?, ?, ?, ?, ?)', params: [id, 'pi-' + id, id, name, '', now] })
 }
-sqlite.prepare("INSERT INTO gigs (id, seller_id, title, description, category, image, packages, created_at) VALUES ('gig1', 'seller1', 'Logo design', 'Desc', 'design', '', '{}', ?)").run(now)
-sqlite.prepare("INSERT INTO gigs (id, seller_id, title, description, category, image, packages, created_at) VALUES ('gig2', 'other1', 'Other gig', 'Desc', 'design', '', '{}', ?)").run(now)
+for (const [gid, sid, title] of [['gig1', 'seller1', 'Logo design'], ['gig2', 'other1', 'Other gig']]) {
+  await sqlite.call({ op: 'run', sql: 'INSERT INTO gigs (id, seller_id, title, description, category, image, packages, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', params: [gid, sid, title, 'Desc', 'design', '', '{}', now] })
+}
 
 const env: any = { DB: makeD1(sqlite), ASSETS: { fetch: async () => new Response('', { status: 404 }) }, SESSION_SECRET: SECRET, PI_MODE: 'live' }
 
@@ -45,7 +73,7 @@ async function call(user: string | null, method: string, path: string, body?: un
   return { status: res.status, data }
 }
 
-const count = (table: string) => Number((sqlite.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get() as any).n)
+const count = async (table: string) => Number((await sqlite.call({ op: 'get', sql: `SELECT COUNT(*) AS n FROM ${table}` })).row.n)
 let passed = 0
 async function test(name: string, fn: () => Promise<void>) {
   await fn()
@@ -69,11 +97,11 @@ await test('opening the chat (POST without a message) creates no thread', async 
   assert.ok(String(r.data.inquiry.id).startsWith('inqdraft_'), 'expected a pending draft id')
   assert.equal(r.data.message, null)
   draftId = r.data.inquiry.id
-  assert.equal(count('inquiries'), 0)
+  assert.equal(await count('inquiries'), 0)
   const g = await call('buyer1', 'GET', `/api/inquiries/${encodeURIComponent(draftId)}/messages`)
   assert.equal(g.status, 200)
   assert.deepEqual(g.data.messages, [])
-  assert.equal(count('inquiries'), 0)
+  assert.equal(await count('inquiries'), 0)
   const list = await call('buyer1', 'GET', '/api/inquiries')
   assert.equal(list.status, 200)
   assert.deepEqual(list.data.inquiries, [])
@@ -87,19 +115,19 @@ await test('another user cannot read or write a pending draft', async () => {
   const tampered = draftId.slice(0, -1) + (draftId.endsWith('0') ? '1' : '0')
   const t = await call('buyer1', 'GET', `/api/inquiries/${encodeURIComponent(tampered)}/messages`)
   assert.equal(t.status, 404)
-  assert.equal(count('inquiries'), 0)
+  assert.equal(await count('inquiries'), 0)
 })
 
 await test('first send creates the thread and stores the message (contact info redacted)', async () => {
   const r = await call('buyer1', 'POST', `/api/inquiries/${encodeURIComponent(draftId)}/messages`, { body: 'Can you deliver in 2 days? Email me at buyer@example.com' })
   assert.equal(r.status, 201)
-  assert.equal(count('inquiries'), 1)
-  assert.equal(count('inquiry_messages'), 1)
+  assert.equal(await count('inquiries'), 1)
+  assert.equal(await count('inquiry_messages'), 1)
   threadId = r.data.message.inquiryId
   assert.ok(!threadId.startsWith('inqdraft_'))
   assert.equal(r.data.contactRedacted, true)
   assert.ok(!String(r.data.message.body).includes('buyer@example.com'))
-  const row = sqlite.prepare('SELECT buyer_id, seller_id, gig_id FROM inquiries').get() as any
+  const row = (await sqlite.call({ op: 'get', sql: 'SELECT buyer_id, seller_id, gig_id FROM inquiries' })).row as any
   assert.deepEqual([row.buyer_id, row.seller_id, row.gig_id], ['buyer1', 'seller1', 'gig1'])
 })
 
@@ -107,7 +135,7 @@ await test('later sends from the same draft id append to the same thread', async
   const r = await call('buyer1', 'POST', `/api/inquiries/${encodeURIComponent(draftId)}/messages`, { body: 'Also, do you include source files?' })
   assert.equal(r.status, 201)
   assert.equal(r.data.message.inquiryId, threadId)
-  assert.equal(count('inquiries'), 1)
+  assert.equal(await count('inquiries'), 1)
 })
 
 await test('seller can read and reply; both see the thread in their list', async () => {
@@ -136,7 +164,7 @@ await test('a third user cannot read or write the thread', async () => {
   assert.equal(g.status, 403)
   const p = await call('other1', 'POST', `/api/inquiries/${threadId}/messages`, { body: 'let me in' })
   assert.equal(p.status, 403)
-  assert.equal(count('inquiry_messages'), 3)
+  assert.equal(await count('inquiry_messages'), 3)
   const missing = await call('buyer1', 'GET', '/api/inquiries/nope/messages')
   assert.equal(missing.status, 404)
 })
@@ -145,20 +173,20 @@ await test('reopening the chat returns the existing thread without creating anot
   const r = await call('buyer1', 'POST', '/api/inquiries', { sellerId: 'seller1', gigId: 'gig1' })
   assert.equal(r.status, 200)
   assert.equal(r.data.inquiry.id, threadId)
-  assert.equal(count('inquiries'), 1)
+  assert.equal(await count('inquiries'), 1)
 })
 
 await test('PR #7 flow: first send via POST /api/inquiries with a message creates the thread', async () => {
-  const before = count('inquiries')
+  const before = await count('inquiries')
   const r = await call('buyer2', 'POST', '/api/inquiries', { sellerId: 'seller1', gigId: 'gig1', message: 'Do you offer revisions?', attachments: [] })
   assert.equal(r.status, 201)
   assert.ok(r.data.message)
   assert.equal(r.data.message.body, 'Do you offer revisions?')
-  assert.equal(count('inquiries'), before + 1)
+  assert.equal(await count('inquiries'), before + 1)
   const again = await call('buyer2', 'POST', '/api/inquiries', { sellerId: 'seller1', gigId: 'gig1', message: 'And rush delivery?' })
   assert.equal(again.status, 201)
   assert.equal(again.data.inquiry.id, r.data.inquiry.id)
-  assert.equal(count('inquiries'), before + 1)
+  assert.equal(await count('inquiries'), before + 1)
 })
 
 await test('validation: self inquiry, unknown seller, gig of another seller, empty message', async () => {
@@ -170,7 +198,7 @@ await test('validation: self inquiry, unknown seller, gig of another seller, emp
 })
 
 await test('profile contact without a gig reuses the existing gig thread', async () => {
-  const before = count('inquiries')
+  const before = await count('inquiries')
   const open = await call('buyer1', 'POST', '/api/inquiries', { sellerId: 'seller1' })
   assert.equal(open.status, 200)
   assert.equal(open.data.inquiry.id, threadId)
@@ -180,7 +208,7 @@ await test('profile contact without a gig reuses the existing gig thread', async
   const send = await call('buyer1', 'POST', '/api/inquiries', { sellerId: 'seller1', message: 'Following up from your profile' })
   assert.equal(send.status, 201)
   assert.equal(send.data.inquiry.id, threadId)
-  assert.equal(count('inquiries'), before)
+  assert.equal(await count('inquiries'), before)
 })
 
 await test('signed-in unrelated user cannot list, read, or write buyer and seller threads', async () => {
@@ -193,10 +221,10 @@ await test('signed-in unrelated user cannot list, read, or write buyer and selle
 })
 
 await test('missing inquiry tables return a clear unavailable error', async () => {
-  const broken = new DatabaseSync(':memory:')
-  broken.exec(readFileSync(new URL('../cloudflare/d1-schema.sql', import.meta.url), 'utf8'))
-  broken.prepare('INSERT INTO users (id, pi_uid, username, display_name, avatar, created_at) VALUES (?, ?, ?, ?, ?, ?)').run('buyer1', 'pi-b', 'b', 'B', '', now)
-  broken.exec('DROP TABLE inquiry_messages; DROP TABLE inquiries;')
+  const broken = new PySqlite()
+  await broken.call({ op: 'exec', sql: schema })
+  await broken.call({ op: 'run', sql: 'INSERT INTO users (id, pi_uid, username, display_name, avatar, created_at) VALUES (?, ?, ?, ?, ?, ?)', params: ['buyer1', 'pi-b', 'b', 'B', '', now] })
+  await broken.call({ op: 'drop', tables: ['inquiry_messages', 'inquiries'] })
   const saved = env.DB
   env.DB = makeD1(broken)
   try {
@@ -205,7 +233,9 @@ await test('missing inquiry tables return a clear unavailable error', async () =
     assert.equal(r.data.code, 'INQUIRIES_UNAVAILABLE')
   } finally {
     env.DB = saved
+    broken.close()
   }
 })
 
 console.log(`\n${passed} worker inquiry tests passed`)
+sqlite.close()
