@@ -13,7 +13,7 @@
     "seed:local": "tsx server/seed.ts",
     "test:e2e": "NODE_ENV=test tsx --conditions=node test/e2e.ts",
     "check": "tsc -b",
-    "test:unit": "NODE_ENV=test tsx --conditions=node test/monetization.unit.ts && NODE_ENV=test tsx --conditions=node test/proposal-gig-card.unit.ts"
+    "test:unit": "NODE_ENV=test tsx --conditions=node test/monetization.unit.ts && NODE_ENV=test tsx --conditions=node test/proposal-gig-card.unit.ts && NODE_ENV=test tsx --conditions=node test/inquiry-draft.unit.ts"
   },
   "dependencies": {
     "clsx": "^2.1.1",

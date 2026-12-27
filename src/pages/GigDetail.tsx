@@ -4,6 +4,7 @@ import { Star, Clock, RefreshCw, Shield, ChevronRight, MessageCircle, Heart, Sha
 import ShareGigModal from '../components/ShareGigModal'
 import { canonicalGigUrl } from '../lib/gigCardPng'
 import { buildPreOrderQuestions, estimatedDeliveryDate, formatDeliveryDate } from '../lib/preOrderQuestions'
+import { ASK_PARAM, draftForContactSeller, draftForQuestion, gigReturnPath, restoredQuestionMessage } from '../lib/inquiryDraft'
 import PegPayMilestoneEstimator from '../components/PegPayMilestoneEstimator'
 import ScopedBriefBuilder from '../components/ScopedBriefBuilder'
 import InquiryChatDrawer from '../components/InquiryChatDrawer'
@@ -154,6 +155,30 @@ export default function GigDetail() {
     }
   }, [gig, notFound, id])
 
+  // Restore a question tapped before sign-in, once the buyer is back and the gig is loaded.
+  const askParam = searchParams.get(ASK_PARAM)
+  useEffect(() => {
+    if (!askParam || !user || !gig || gig.seller.id === user.id) return
+    const pkgForAsk = gig.packages[selectedPackage] ?? gig.packages.premium ?? gig.packages.basic
+    if (!pkgForAsk) return
+    const questions = buildPreOrderQuestions({
+      gigTitle: gig.title,
+      packageName: pkgForAsk.name,
+      deliveryDays: pkgForAsk.deliveryDays,
+      revisions: pkgForAsk.revisions,
+    })
+    const message = restoredQuestionMessage(askParam, questions)
+    const next = new URLSearchParams(searchParams)
+    next.delete(ASK_PARAM)
+    setSearchParams(next, { replace: true })
+    if (message) {
+      const draft = draftForQuestion(message)
+      setInquiryPrefill(draft.prefill)
+      setShowInquiryDrawer(draft.open)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [askParam, user, gig])
+
   if (loading) return <DetailPageSkeleton />
   if (notFound) {
     return (
@@ -240,11 +265,26 @@ export default function GigDetail() {
   }
 
   const openContactSeller = () => {
+    if (!gig) return
     if (!user) {
-      navigate('/login', { state: { from: `/gig/${gig.id}?tier=${selectedPackage}` } })
+      navigate('/login', { state: { from: gigReturnPath(gig.id, selectedPackage) } })
       return
     }
-    setShowInquiryDrawer(true)
+    // Contact Seller starts a blank draft, even if a question was tapped earlier.
+    const draft = draftForContactSeller()
+    setInquiryPrefill(draft.prefill)
+    setShowInquiryDrawer(draft.open)
+  }
+
+  const openPreOrderQuestion = (question: { id: string; message: string }) => {
+    if (!gig) return
+    if (!user) {
+      navigate('/login', { state: { from: gigReturnPath(gig.id, selectedPackage, question.id) } })
+      return
+    }
+    const draft = draftForQuestion(question.message)
+    setInquiryPrefill(draft.prefill)
+    setShowInquiryDrawer(draft.open)
   }
 
   const placeOrder = async () => {
@@ -476,14 +516,7 @@ export default function GigDetail() {
                       className="btn btn-outline"
                       data-pre-order-question={q.id}
                       style={{ width: '100%', justifyContent: 'flex-start', textAlign: 'left', minHeight: 44, padding: '10px 14px', whiteSpace: 'normal' }}
-                      onClick={() => {
-                        if (!user) {
-                          navigate('/login', { state: { from: `/gig/${gig.id}?tier=${selectedPackage}` } })
-                          return
-                        }
-                        setInquiryPrefill(q.message)
-                        setShowInquiryDrawer(true)
-                      }}
+                      onClick={() => openPreOrderQuestion(q)}
                     >
                       <MessageCircle size={15} aria-hidden="true" /> {q.label}
                     </button>
