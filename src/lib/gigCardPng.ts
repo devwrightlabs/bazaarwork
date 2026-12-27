@@ -14,7 +14,7 @@ export const GIG_CARD_WIDTH = 1200
 export const GIG_CARD_HEIGHT = 630
 
 export function canonicalGigUrl(gigId: string): string {
-  return 'https://bazaarwork-app.pages.dev/gig/' + gigId
+  return 'https://bazaarwork-app.pages.dev/gig/' + encodeURIComponent(gigId)
 }
 
 export function formatGigCardPrice(pricePi: number): string {
