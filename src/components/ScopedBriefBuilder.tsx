@@ -12,6 +12,7 @@ import {
   type BriefPresetId,
   type ScopedBrief,
 } from '../../shared/scopedBrief'
+import { buildProposalPdf, proposalFilename } from '../lib/proposalPdf'
 
 const btn: CSSProperties = {
   minWidth: 44,
@@ -33,6 +34,8 @@ export default function ScopedBriefBuilder({
   onSendInquiry,
   onToast,
   embedded = false,
+  gigId,
+  freelancerName,
 }: {
   gigTitle: string
   category: string
@@ -42,10 +45,15 @@ export default function ScopedBriefBuilder({
   onToast: (message: string) => void
   /** When true, drop the outer card chrome so the builder sits inside the gig accordion. */
   embedded?: boolean
+  /** Gig id used for the proposal's Accept & Pay QR link. */
+  gigId?: string
+  freelancerName?: string
 }) {
   const initial = defaultPresetForGig(deliveryDays)
   const [brief, setBrief] = useState<ScopedBrief>(() => buildPresetBrief(category, deliveryDays, initial))
   const [custom, setCustom] = useState('')
+  const [clientName, setClientName] = useState('')
+  const [pdfState, setPdfState] = useState<'idle' | 'working' | 'done' | 'error'>('idle')
   const fees = useMemo(() => briefFeeSummary(amountPi), [amountPi])
   const text = useMemo(() => formatScopedBrief(brief, gigTitle, amountPi), [brief, gigTitle, amountPi])
 
@@ -78,6 +86,33 @@ export default function ScopedBriefBuilder({
     a.remove()
     URL.revokeObjectURL(url)
     onToast('Scoped brief downloaded')
+  }
+
+  function downloadProposalPdf() {
+    setPdfState('working')
+    try {
+      const bytes = buildProposalPdf({
+        gigId: gigId ?? '',
+        gigTitle,
+        freelancerName: freelancerName ?? 'Freelancer',
+        clientName,
+        brief,
+        amountPi,
+      })
+      const blob = new Blob([bytes as BlobPart], { type: 'application/pdf' })
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = proposalFilename(gigTitle)
+      document.body.appendChild(a)
+      a.click()
+      a.remove()
+      window.setTimeout(() => URL.revokeObjectURL(url), 2000)
+      setPdfState('done')
+      onToast('Proposal PDF downloaded')
+    } catch {
+      setPdfState('error')
+    }
   }
 
   return (
@@ -157,6 +192,45 @@ export default function ScopedBriefBuilder({
         <button type="button" style={btn} onClick={() => onSendInquiry(text)}>Send Brief in Inquiry</button>
         <button type="button" style={btn} onClick={downloadBrief}>Download Brief</button>
       </div>
+      <div
+        data-proposal-export
+        style={{ marginTop: 14, padding: 12, borderRadius: 10, border: '1px dashed var(--border)', display: 'grid', gap: 8 }}
+      >
+        <p style={{ fontSize: 14, fontWeight: 600, margin: 0 }}>Need to send this scope to a client?</p>
+        <p style={{ fontSize: 13, color: 'var(--text-secondary)', margin: 0 }}>
+          Download a one-page proposal PDF with the milestones, the Pi fee summary, an "Accept &amp; Pay via BazaarWork" QR, and a short checklist the client can tick before accepting.
+        </p>
+        <label style={{ display: 'grid', gap: 4, fontSize: 13 }}>
+          Client name (optional)
+          <input
+            value={clientName}
+            onChange={(e) => setClientName(e.target.value)}
+            maxLength={60}
+            placeholder="e.g. Asha's Bakery"
+            style={{ minHeight: 44, borderRadius: 8, border: '1px solid var(--border)', background: 'var(--bg-surface)', color: 'var(--text-primary)', padding: '8px 12px', fontSize: 14 }}
+          />
+        </label>
+        <button
+          type="button"
+          data-download-proposal-pdf
+          onClick={downloadProposalPdf}
+          disabled={pdfState === 'working' || !gigId}
+          style={{ ...btn, background: 'var(--primary)', color: '#fff', fontWeight: 700, width: '100%' }}
+        >
+          {pdfState === 'working' ? 'Preparing proposal PDF...' : 'Download proposal PDF'}
+        </button>
+        {pdfState === 'done' && (
+          <p role="status" data-proposal-status="done" style={{ fontSize: 13, color: 'var(--success)', margin: 0 }}>
+            Proposal PDF downloaded. Send it to your client; they scan the QR to accept and pay in Pi.
+          </p>
+        )}
+        {pdfState === 'error' && (
+          <p role="alert" data-proposal-status="error" style={{ fontSize: 13, color: 'var(--danger, #B91C1C)', margin: 0 }}>
+            Could not build the proposal PDF. Try again, or use Download Brief instead.
+          </p>
+        )}
+      </div>
+
       <p style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 10 }}>Powered by PegPay</p>
     </section>
   )

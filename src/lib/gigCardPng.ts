@@ -33,7 +33,7 @@ export function gigCardLayout(input: {
   verified?: boolean
 }) {
   const price = formatGigCardPrice(input.pricePi)
-  const badge = input.founding ? 'Founding Freelancer' : input.verified ? 'Verified Freelancer' : 'Freelancer'
+  const badge = input.founding ? 'Founding Freelancer' : 'Freelancer'
   return {
     url: canonicalGigUrl(input.id),
     title: input.title,

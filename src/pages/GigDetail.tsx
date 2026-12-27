@@ -383,6 +383,8 @@ export default function GigDetail() {
               <div style={{ padding: '0 12px 12px' }}>
                 <ScopedBriefBuilder
                 embedded
+                gigId={gig.id}
+                freelancerName={gig.seller?.displayName}
                 gigTitle={gig.title}
                 category={gig.category}
                 deliveryDays={gig.packages.basic?.deliveryDays ?? gig.deliveryDays}

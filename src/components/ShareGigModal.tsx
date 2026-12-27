@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { X, Copy, Check, Share2, Flame, Download } from 'lucide-react'
 import type { Gig } from '../types'
 import { canonicalGigUrl, renderGigCardPng } from '../lib/gigCardPng'
+import { renderFreelancerCardPng } from '../lib/freelancerCardPng'
 
 interface Props {
   gig: Gig
@@ -13,6 +14,8 @@ export default function ShareGigModal({ gig, onClose }: Props) {
   const [cardUrl, setCardUrl] = useState<string | null>(null)
   const [cardState, setCardState] = useState<'loading' | 'ready' | 'error'>('loading')
   const [toast, setToast] = useState<string | null>(null)
+  const [freelancerUrl, setFreelancerUrl] = useState<string | null>(null)
+  const [freelancerState, setFreelancerState] = useState<'loading' | 'ready' | 'error'>('loading')
   const shareUrl = canonicalGigUrl(gig.id)
   const basicPrice = gig.packages.basic?.price ?? 0
   const sellerName = gig.seller?.displayName ?? 'Pi Freelancer'
@@ -54,6 +57,46 @@ export default function ShareGigModal({ gig, onClose }: Props) {
       active = false
     }
   }, [gig, basicPrice])
+
+  useEffect(() => {
+    let active = true
+    setFreelancerState('loading')
+    renderFreelancerCardPng({
+      sellerId: gig.seller?.id ?? gig.sellerId,
+      displayName: gig.seller?.displayName ?? 'Pi freelancer',
+      username: gig.seller?.username ?? 'freelancer',
+      gigTitle: gig.title,
+      category: gig.category,
+      pricePi: basicPrice,
+      deliveryDays: gig.packages.basic?.deliveryDays ?? gig.deliveryDays,
+      founding: Boolean(gig.seller?.foundingFreelancer),
+      rating: gig.rating,
+      reviewCount: gig.reviewCount,
+    })
+      .then((url) => {
+        if (!active) return
+        setFreelancerUrl(url)
+        setFreelancerState('ready')
+      })
+      .catch(() => {
+        if (!active) return
+        setFreelancerState('error')
+      })
+    return () => {
+      active = false
+    }
+  }, [gig, basicPrice])
+
+  function downloadFreelancerCard() {
+    if (!freelancerUrl) return
+    const a = document.createElement('a')
+    a.href = freelancerUrl
+    a.download = 'bazaarwork-freelancer-card.png'
+    document.body.appendChild(a)
+    a.click()
+    a.remove()
+    setToast('Freelancer card PNG downloaded')
+  }
 
   const copyText = async (text: string, kind: 'link' | 'fireside') => {
     try {
@@ -117,15 +160,15 @@ export default function ShareGigModal({ gig, onClose }: Props) {
 
         <div style={{ borderRadius: 14, overflow: 'hidden', border: '1px solid var(--border)', marginBottom: 16, background: '#121412', minHeight: 140 }}>
           {cardState === 'loading' && (
-            <div aria-busy="true" aria-label="Generating verified gig card" style={{ height: 180, background: 'linear-gradient(90deg, #1c1f1c, #2a2e2a, #1c1f1c)' }} />
+            <div aria-busy="true" aria-label="Generating gig card" style={{ height: 180, background: 'linear-gradient(90deg, #1c1f1c, #2a2e2a, #1c1f1c)' }} />
           )}
           {cardState === 'error' && (
             <div role="alert" style={{ padding: 20, fontSize: 14, color: 'var(--text-secondary)' }}>
-              Could not generate the verified gig card. You can still copy the gig link.
+              Could not generate the gig card. You can still copy the gig link.
             </div>
           )}
           {cardState === 'ready' && cardUrl && (
-            <img src={cardUrl} alt="Verified BazaarWork gig card preview" data-testid="gig-card-preview" style={{ display: 'block', width: '100%', height: 'auto' }} />
+            <img src={cardUrl} alt="BazaarWork gig card preview" data-testid="gig-card-preview" style={{ display: 'block', width: '100%', height: 'auto' }} />
           )}
         </div>
 
@@ -174,6 +217,34 @@ export default function ShareGigModal({ gig, onClose }: Props) {
             {copied === 'link' ? 'Gig Link Copied!' : 'Copy Gig Link'}
           </button>
         </div>
+
+        <section aria-labelledby="freelancer-card-title" data-freelancer-card style={{ marginTop: 18, paddingTop: 16, borderTop: '1px solid var(--border)' }}>
+          <h3 id="freelancer-card-title" style={{ fontSize: 16, fontWeight: 700, marginBottom: 4 }}>Freelancer gig card</h3>
+          <p style={{ fontSize: 13, color: 'var(--text-secondary)', marginBottom: 10 }}>
+            Hard to stand out in a chat? Share a portrait card with your name, gig, Pi price, and a QR to your freelancer profile.
+          </p>
+          <div style={{ borderRadius: 14, overflow: 'hidden', border: '1px solid var(--border)', background: '#FFFBF2', minHeight: 120, maxWidth: 260, margin: '0 auto 12px' }}>
+            {freelancerState === 'loading' && <div aria-busy="true" aria-label="Generating freelancer card" style={{ height: 200 }} />}
+            {freelancerState === 'error' && (
+              <div role="alert" style={{ padding: 16, fontSize: 13, color: 'var(--text-secondary)' }}>
+                Could not generate the freelancer card. You can still copy the gig link.
+              </div>
+            )}
+            {freelancerState === 'ready' && freelancerUrl && (
+              <img src={freelancerUrl} alt="BazaarWork freelancer gig card preview" data-testid="freelancer-card-preview" style={{ display: 'block', width: '100%', height: 'auto' }} />
+            )}
+          </div>
+          <button
+            type="button"
+            className="btn btn-outline"
+            data-testid="download-freelancer-card"
+            disabled={freelancerState !== 'ready'}
+            style={{ width: '100%', justifyContent: 'center', minHeight: 44, padding: '11px 16px' }}
+            onClick={downloadFreelancerCard}
+          >
+            <Download size={16} /> Download Freelancer Card (PNG)
+          </button>
+        </section>
 
         {toast && (
           <p role="status" style={{ fontSize: 13, color: 'var(--success)', marginTop: 12, textAlign: 'center' }}>{toast}</p>
