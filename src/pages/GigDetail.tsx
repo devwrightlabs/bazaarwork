@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react'
 import { useParams, Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { Star, Clock, RefreshCw, Shield, ChevronRight, MessageCircle, Heart, Share2, CheckCircle, X, Award, ShieldCheck, Layers } from 'lucide-react'
 import ShareGigModal from '../components/ShareGigModal'
+import { canonicalGigUrl } from '../lib/gigCardPng'
+import { buildPreOrderQuestions, estimatedDeliveryDate, formatDeliveryDate } from '../lib/preOrderQuestions'
 import PegPayMilestoneEstimator from '../components/PegPayMilestoneEstimator'
 import ScopedBriefBuilder from '../components/ScopedBriefBuilder'
 import InquiryChatDrawer from '../components/InquiryChatDrawer'
@@ -141,7 +143,7 @@ export default function GigDetail() {
     }
     if (gig && id) {
       if (robots && (robots.getAttribute('content') || '').includes('noindex')) robots.remove()
-      const href = 'https://bazaarwork-app.pages.dev/gig/' + id
+      const href = canonicalGigUrl(id)
       let link = document.querySelector('link[rel="canonical"]') as HTMLLinkElement | null
       if (!link) {
         link = document.createElement('link')
@@ -450,6 +452,46 @@ export default function GigDetail() {
               <span key={tag} className="badge badge-primary">{tag}</span>
             ))}
           </div>
+
+          {!isOwnGig && (() => {
+            const questions = buildPreOrderQuestions({
+              gigTitle: gig.title,
+              packageName: pkg.name,
+              deliveryDays: pkg.deliveryDays,
+              revisions: pkg.revisions,
+            })
+            const eta = estimatedDeliveryDate(pkg.deliveryDays)
+            return (
+              <section aria-labelledby="ask-before-order-title" data-ask-before-order style={{ background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 'var(--radius-lg)', padding: 20, marginBottom: 32 }}>
+                <h2 id="ask-before-order-title" style={{ fontSize: 20, marginBottom: 6 }}>Not sure this covers what you need?</h2>
+                <p style={{ fontSize: 14, color: 'var(--text-secondary)', lineHeight: 1.5, marginBottom: 12 }}>
+                  Ask {gig.seller.displayName} before you pay. Tap a question to open a message you can edit. Nothing is sent until you press send.
+                  {eta ? ' If you order the ' + pkg.name + ' package today, delivery is estimated by ' + formatDeliveryDate(eta) + '.' : ''}
+                </p>
+                <div style={{ display: 'grid', gap: 8 }}>
+                  {questions.map((q) => (
+                    <button
+                      key={q.id}
+                      type="button"
+                      className="btn btn-outline"
+                      data-pre-order-question={q.id}
+                      style={{ width: '100%', justifyContent: 'flex-start', textAlign: 'left', minHeight: 44, padding: '10px 14px', whiteSpace: 'normal' }}
+                      onClick={() => {
+                        if (!user) {
+                          navigate('/login', { state: { from: `/gig/${gig.id}?tier=${selectedPackage}` } })
+                          return
+                        }
+                        setInquiryPrefill(q.message)
+                        setShowInquiryDrawer(true)
+                      }}
+                    >
+                      <MessageCircle size={15} aria-hidden="true" /> {q.label}
+                    </button>
+                  ))}
+                </div>
+              </section>
+            )
+          })()}
 
           <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 'var(--radius-lg)', padding: 24, marginBottom: 32 }}>
             <h2 style={{ fontSize: 20, marginBottom: 20 }}>About the Seller</h2>

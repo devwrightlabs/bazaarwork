@@ -70,4 +70,30 @@ test('existing landscape gig card no longer labels self-reported skills as verif
   assert.ok(!layout.badge.toLowerCase().includes('verified'))
 })
 
+import { canonicalGigUrl } from '../src/lib/gigCardPng'
+import { buildPreOrderQuestions, estimatedDeliveryDate } from '../src/lib/preOrderQuestions'
+
+test('canonical gig URL percent-encodes the gig ID', () => {
+  assert.equal(canonicalGigUrl('gig-123'), 'https://bazaarwork-app.pages.dev/gig/gig-123')
+  assert.equal(canonicalGigUrl('a b/c?d#e'), 'https://bazaarwork-app.pages.dev/gig/a%20b%2Fc%3Fd%23e')
+  const bytes = buildProposalPdf({ gigId: 'x/y', gigTitle: 'Logo design', freelancerName: 'Asha', brief, amountPi: 100 })
+  assert.ok(pdfText(bytes).includes('bazaarwork-app.pages.dev/gig/x%2Fy'))
+})
+
+test('ask-before-you-order starters name the package and stay Pi-only', () => {
+  const qs = buildPreOrderQuestions({ gigTitle: 'Logo   design', packageName: 'Standard', deliveryDays: 3, revisions: 2 })
+  assert.equal(qs.length, 4)
+  assert.ok(qs.every((q) => q.message.includes('Standard')))
+  assert.ok(qs[0].message.includes('"Logo design"'))
+  assert.ok(qs[2].message.includes('within 3 days'))
+  assert.ok(qs[3].message.includes('2 revisions'))
+  assert.ok(!JSON.stringify(qs).includes('$'))
+  const unlimited = buildPreOrderQuestions({ gigTitle: '', packageName: '', deliveryDays: 0, revisions: 999 })
+  assert.ok(unlimited[3].message.includes('unlimited revisions'))
+  assert.ok(unlimited[2].message.startsWith('Hi! How soon'))
+  const from = new Date(2026, 11, 27)
+  assert.equal(estimatedDeliveryDate(3, from)?.getDate(), 30)
+  assert.equal(estimatedDeliveryDate(0, from), null)
+})
+
 console.log(passed + ' passed')
