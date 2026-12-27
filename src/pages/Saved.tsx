@@ -4,6 +4,7 @@ import { Bookmark, Search } from 'lucide-react'
 import GigCard from '../components/GigCard'
 import { api } from '../lib/api'
 import type { Gig } from '../types'
+import { SavedSearchesSection } from '../components/SavedSearches'
 
 export default function Saved() {
   const [gigs, setGigs] = useState<Gig[]>([])
@@ -111,6 +112,8 @@ export default function Saved() {
           </Link>
         </div>
       )}
+
+      <SavedSearchesSection />
 
       {/* Gig grid */}
       {!loading && !error && gigs.length > 0 && (

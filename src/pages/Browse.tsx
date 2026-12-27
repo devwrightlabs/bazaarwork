@@ -6,6 +6,8 @@ import { api } from '../lib/api'
 import { ErrorState } from '../components/ScreenStates'
 import { useAuth } from '../context/AuthContext'
 import type { Category, Gig, GigSort } from '../types'
+import { SavedSearchChips, SaveSearchButton } from '../components/SavedSearches'
+import { filtersFromSearchParams, markSavedSearchChecked, findSavedSearchFor, loadSavedSearches, type SearchFilters } from '../lib/savedSearches'
 
 const SORT_OPTIONS: { value: GigSort | 'relevance'; label: string }[] = [
   { value: 'relevance', label: 'Best Match' },
@@ -22,7 +24,7 @@ function liveTotalLabel(categories: Category[]): string {
 
 export default function Browse() {
   const { category } = useParams()
-  const [searchParams] = useSearchParams()
+  const [searchParams, setSearchParams] = useSearchParams()
   const query = searchParams.get('q') || ''
   const { user } = useAuth()
   const navigate = useNavigate()
@@ -47,6 +49,29 @@ export default function Browse() {
   const [deliveryDays, setDeliveryDays] = useState(30)
   const [view, setView] = useState<'grid' | 'list'>('grid')
   const [reloadKey, setReloadKey] = useState(0)
+  const [savedSearchVersion, setSavedSearchVersion] = useState(0)
+  const [openedSavedSearch, setOpenedSavedSearch] = useState<string | null>(null)
+
+  // A saved-search link carries its filters in the URL (?ss=1). Apply them once,
+  // then drop the marker so later typing in the search box keeps working.
+  useEffect(() => {
+    const fromLink = filtersFromSearchParams(searchParams, category)
+    if (!fromLink) return
+    setMinBudget(fromLink.minBudget)
+    setMaxBudget(fromLink.maxBudget)
+    setSort(fromLink.sort)
+    setMinRating(fromLink.minRating)
+    setDeliveryDays(fromLink.deliveryDays)
+    const match = findSavedSearchFor(fromLink, loadSavedSearches())
+    if (match) {
+      markSavedSearchChecked(match.id)
+      setOpenedSavedSearch(match.name)
+      setSavedSearchVersion((v) => v + 1)
+    }
+    const next = new URLSearchParams(searchParams)
+    next.delete('ss')
+    setSearchParams(next, { replace: true })
+  }, [searchParams, category, setSearchParams])
 
   useEffect(() => {
     api.categories().then(setCategories).catch(() => {})
@@ -55,19 +80,31 @@ export default function Browse() {
   useEffect(() => { setSearchDraft(query) }, [query])
 
   // Debounced live search (~250ms); immediately clear ?q= and reset when emptied.
+  // Only react to typing. When the URL query changes from outside the box (a
+  // saved-search chip, back/forward), the draft is synced instead, so the
+  // stale draft cannot wipe the incoming ?q=.
+  const lastUrlQuery = useRef(query)
   useEffect(() => {
     const trimmed = searchDraft.trim()
+    if (lastUrlQuery.current !== query) {
+      lastUrlQuery.current = query
+      if (searchDraft !== query) return
+    }
     if (trimmed === query) return
     const base = category ? '/browse/' + category : '/browse'
+    const kept = new URLSearchParams(searchParams)
+    kept.delete('q')
+    kept.delete('ss')
+    const keptSuffix = kept.toString()
     if (trimmed === '') {
-      navigate(base, { replace: true })
+      navigate(keptSuffix ? base + '?' + keptSuffix : base, { replace: true })
       return
     }
     const timer = window.setTimeout(() => {
-      navigate(base + '?q=' + encodeURIComponent(trimmed), { replace: true })
+      navigate(base + '?q=' + encodeURIComponent(trimmed) + (keptSuffix ? '&' + keptSuffix : ''), { replace: true })
     }, 250)
     return () => window.clearTimeout(timer)
-  }, [searchDraft, query, category, navigate])
+  }, [searchDraft, query, category, navigate, searchParams])
 
   // Drawer: Escape closes, body scroll locked, focus moves into the sheet.
   useEffect(() => {
@@ -171,6 +208,16 @@ export default function Browse() {
     navigate(q ? base + '?q=' + encodeURIComponent(q) : base)
   }
 
+  const currentFilters: SearchFilters = {
+    category: category ?? '',
+    query,
+    minBudget,
+    maxBudget,
+    sort,
+    minRating,
+    deliveryDays,
+  }
+
   const closeDrawer = () => {
     setDrawerOpen(false)
     filtersBtnRef.current?.focus()
@@ -197,6 +244,19 @@ export default function Browse() {
         </p>
       </div>
 
+
+      <SavedSearchChips current={currentFilters} refreshKey={savedSearchVersion} />
+      {openedSavedSearch && (
+        <p role="status" className="saved-search-opened">
+          Showing your saved search "{openedSavedSearch}".
+          <button type="button" className="saved-search-link-btn" onClick={() => setOpenedSavedSearch(null)} aria-label="Dismiss saved search notice">Dismiss</button>
+        </p>
+      )}
+      <SaveSearchButton
+        filters={currentFilters}
+        categoryName={categoryData?.name}
+        onChanged={() => setSavedSearchVersion((v) => v + 1)}
+      />
 
       {/* Mobile-only: search + Filters trigger + category chip rail (drawer collapsed by default) */}
       <div className="browse-mobile-controls">
