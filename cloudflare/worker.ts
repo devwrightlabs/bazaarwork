@@ -398,6 +398,144 @@ function contentTypeForPath(pathname: string): string | null {
   return null
 }
 
+// ---------- Pre-booking inquiries (production Worker) ----------
+// Uses the existing D1 tables inquiries and inquiry_messages. No schema changes.
+// A thread row is created only when the first message is sent. Opening the chat
+// (the current client calls POST /api/inquiries with no message) returns the
+// existing thread, or a signed "pending" draft id that is not stored anywhere.
+const INQUIRY_PENDING_PREFIX = 'inqdraft_'
+const INQUIRY_UNAVAILABLE = 'Messaging is unavailable right now. Your question was not sent. Copy it and try again later.'
+
+function inquiryB64urlEncode(text: string): string {
+  const bytes = new TextEncoder().encode(text)
+  let bin = ''
+  for (const b of bytes) bin += String.fromCharCode(b)
+  return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+}
+
+function inquiryB64urlDecode(text: string): string | null {
+  try {
+    const padded = text.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((text.length + 3) % 4)
+    const bin = atob(padded)
+    const bytes = Uint8Array.from(bin, (c) => c.charCodeAt(0))
+    return new TextDecoder('utf-8', { fatal: true }).decode(bytes)
+  } catch {
+    return null
+  }
+}
+
+async function inquiryDraftSignature(payload: string, secret: string): Promise<string> {
+  const key = await crypto.subtle.importKey(
+    'raw',
+    new TextEncoder().encode(secret),
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['sign'],
+  )
+  const sig = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode('bazaarwork-inquiry-draft:' + payload))
+  return Array.from(new Uint8Array(sig), (b) => b.toString(16).padStart(2, '0')).join('').slice(0, 32)
+}
+
+interface InquiryDraftRef {
+  buyerId: string
+  sellerId: string
+  gigId: string | null
+}
+
+async function makeInquiryDraftId(ref: InquiryDraftRef, secret: string): Promise<string> {
+  const payload = inquiryB64urlEncode(JSON.stringify([ref.buyerId, ref.sellerId, ref.gigId]))
+  return INQUIRY_PENDING_PREFIX + payload + '.' + (await inquiryDraftSignature(payload, secret))
+}
+
+async function readInquiryDraftId(id: string, secret: string): Promise<InquiryDraftRef | null> {
+  if (!id.startsWith(INQUIRY_PENDING_PREFIX)) return null
+  const rest = id.slice(INQUIRY_PENDING_PREFIX.length)
+  const dot = rest.lastIndexOf('.')
+  if (dot <= 0) return null
+  const payload = rest.slice(0, dot)
+  const sig = rest.slice(dot + 1)
+  if ((await inquiryDraftSignature(payload, secret)) !== sig) return null
+  const decoded = inquiryB64urlDecode(payload)
+  if (!decoded) return null
+  try {
+    const parsed = JSON.parse(decoded)
+    if (!Array.isArray(parsed) || parsed.length !== 3) return null
+    const [buyerId, sellerId, gigId] = parsed
+    if (typeof buyerId !== 'string' || typeof sellerId !== 'string') return null
+    if (gigId !== null && typeof gigId !== 'string') return null
+    return { buyerId, sellerId, gigId }
+  } catch {
+    return null
+  }
+}
+
+function mapInquiry(r: Record<string, unknown>) {
+  return {
+    id: String(r.id),
+    gigId: r.gig_id ? String(r.gig_id) : null,
+    buyerId: String(r.buyer_id),
+    sellerId: String(r.seller_id),
+    createdAt: String(r.created_at),
+    updatedAt: String(r.updated_at),
+  }
+}
+
+function mapInquiryMessage(r: Record<string, unknown>) {
+  return {
+    id: String(r.id),
+    inquiryId: String(r.inquiry_id),
+    senderId: String(r.sender_id),
+    body: String(r.body ?? ''),
+    attachments: parseJson<InquiryAttachment[]>(r.attachments, []),
+    createdAt: String(r.created_at),
+  }
+}
+
+function draftInquiry(id: string, ref: InquiryDraftRef) {
+  const now = new Date().toISOString()
+  return { id, gigId: ref.gigId, buyerId: ref.buyerId, sellerId: ref.sellerId, createdAt: now, updatedAt: now, pending: true }
+}
+
+// Find the thread between two users for a gig, in either direction.
+async function findInquiryBetween(db: D1Database, a: string, b: string, gigId: string | null) {
+  const row = gigId
+    ? await db
+        .prepare('SELECT * FROM inquiries WHERE ((buyer_id = ? AND seller_id = ?) OR (buyer_id = ? AND seller_id = ?)) AND gig_id = ? ORDER BY updated_at DESC LIMIT 1')
+        .bind(a, b, b, a, gigId)
+        .first()
+    : await db
+        .prepare('SELECT * FROM inquiries WHERE ((buyer_id = ? AND seller_id = ?) OR (buyer_id = ? AND seller_id = ?)) AND gig_id IS NULL ORDER BY updated_at DESC LIMIT 1')
+        .bind(a, b, b, a)
+        .first()
+  return row ? mapInquiry(row as Record<string, unknown>) : null
+}
+
+type InquiryAttachmentCheck = { ok: true; attachments: InquiryAttachment[] } | { ok: false; error: string }
+
+function checkInquiryAttachments(raw: unknown): InquiryAttachmentCheck {
+  if (raw == null) return { ok: true, attachments: [] }
+  if (!Array.isArray(raw)) return { ok: false, error: 'Attachments must be a list.' }
+  if (raw.length > 3) return { ok: false, error: 'You can attach up to 3 files.' }
+  const out: InquiryAttachment[] = []
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') return { ok: false, error: 'Invalid attachment.' }
+    const a = item as Record<string, unknown>
+    const name = typeof a.name === 'string' ? a.name : ''
+    const mimeType = typeof a.mimeType === 'string' ? a.mimeType : ''
+    const size = typeof a.size === 'number' ? a.size : NaN
+    const url = typeof a.url === 'string' ? a.url : ''
+    if (!name || name.length > 160 || !mimeType || mimeType.length > 100) return { ok: false, error: 'Invalid attachment.' }
+    if (!Number.isInteger(size) || size < 0 || size > 5 * 1024 * 1024) return { ok: false, error: 'Attachment is too large.' }
+    if (!url || url.length > 200_000) return { ok: false, error: 'Invalid attachment.' }
+    out.push({ name, mimeType, size, url })
+  }
+  return { ok: true, attachments: out }
+}
+
+function inquiryTablesMissing(err: unknown): boolean {
+  return err instanceof Error && /no such table:\s*(inquiries|inquiry_messages)/i.test(err.message)
+}
+
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url)
@@ -1623,6 +1761,166 @@ export default {
           return json({ error: 'Live PiPeg settlement rail is not configured.', code: 'PAYMENT_RAIL_UNCONFIGURED', verification }, 503)
         }
         return json({ verification })
+      }
+
+      // ---------- Pre-Booking Inquiries & Chat ----------
+      const inquiryMessagesMatch = path.match(/^\/api\/inquiries\/([^/]+)\/messages$/)
+      if (path === '/api/inquiries' || inquiryMessagesMatch) {
+        const me = currentUser.id
+        try {
+          if (path === '/api/inquiries' && method === 'GET') {
+            const rows = (
+              await env.DB.prepare('SELECT * FROM inquiries WHERE buyer_id = ? OR seller_id = ? ORDER BY updated_at DESC')
+                .bind(me, me)
+                .all()
+            ).results as Record<string, unknown>[]
+            const rep = rows.length ? await loadReputationD1(env.DB) : null
+            const enriched = []
+            for (const row of rows) {
+              const inq = mapInquiry(row)
+              const [buyerRow, sellerRow, gigRow, msgRows] = await Promise.all([
+                env.DB.prepare('SELECT * FROM users WHERE id = ?').bind(inq.buyerId).first(),
+                env.DB.prepare('SELECT * FROM users WHERE id = ?').bind(inq.sellerId).first(),
+                inq.gigId ? env.DB.prepare('SELECT id, title, image FROM gigs WHERE id = ?').bind(inq.gigId).first() : Promise.resolve(null),
+                env.DB.prepare('SELECT * FROM inquiry_messages WHERE inquiry_id = ? ORDER BY created_at ASC').bind(inq.id).all(),
+              ])
+              const msgs = (msgRows.results as Record<string, unknown>[]).map(mapInquiryMessage)
+              enriched.push({
+                ...inq,
+                buyer: buyerRow ? publicUser(mapUser(buyerRow as Record<string, unknown>), undefined, rep ?? undefined) : undefined,
+                seller: sellerRow ? publicUser(mapUser(sellerRow as Record<string, unknown>), undefined, rep ?? undefined) : undefined,
+                gig: gigRow ? { id: String(gigRow.id), title: String(gigRow.title), image: String(gigRow.image) } : undefined,
+                lastMessage: msgs[msgs.length - 1] ?? null,
+                messageCount: msgs.length,
+              })
+            }
+            return json({ inquiries: enriched })
+          }
+
+          if (path === '/api/inquiries' && method === 'POST') {
+            const sellerId = typeof body.sellerId === 'string' ? body.sellerId.trim() : ''
+            const gigId = typeof body.gigId === 'string' && body.gigId.trim() ? body.gigId.trim() : null
+            if (!sellerId) return json({ error: 'sellerId is required.' }, 400)
+            if (sellerId === me) return json({ error: 'You cannot start an inquiry with yourself.' }, 400)
+            const messageText = typeof body.message === 'string' ? body.message.trim() : ''
+            if (messageText.length > 2000) return json({ error: 'Message must be 2000 characters or fewer.' }, 400)
+            const att = checkInquiryAttachments(body.attachments)
+            if (!att.ok) return json({ error: att.error }, 400)
+            const sellerRow = await env.DB.prepare('SELECT id FROM users WHERE id = ?').bind(sellerId).first()
+            if (!sellerRow) return json({ error: 'Seller not found.' }, 404)
+            if (gigId) {
+              const gigRow = await env.DB.prepare('SELECT seller_id FROM gigs WHERE id = ?').bind(gigId).first()
+              if (!gigRow) return json({ error: 'Gig not found.' }, 404)
+              if (String(gigRow.seller_id) !== sellerId) return json({ error: 'That gig does not belong to this seller.' }, 400)
+            }
+
+            const existing = await findInquiryBetween(env.DB, me, sellerId, gigId)
+            const hasContent = Boolean(messageText) || att.attachments.length > 0
+            if (!hasContent) {
+              // Opening a chat must not create a thread.
+              if (existing) return json({ inquiry: existing, message: null, contactRedacted: false })
+              const draftId = await makeInquiryDraftId({ buyerId: me, sellerId, gigId }, secret)
+              return json({ inquiry: draftInquiry(draftId, { buyerId: me, sellerId, gigId }), message: null, contactRedacted: false, pending: true })
+            }
+
+            let inquiry = existing
+            if (!inquiry) {
+              const id = uid('inq_')
+              const now = new Date().toISOString()
+              await env.DB.prepare('INSERT INTO inquiries (id, gig_id, buyer_id, seller_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)')
+                .bind(id, gigId, me, sellerId, now, now)
+                .run()
+              inquiry = { id, gigId, buyerId: me, sellerId, createdAt: now, updatedAt: now }
+            }
+            const outgoing = messageText || 'Attached ' + att.attachments.map((a) => a.name).join(', ')
+            const red = redactContactInfo(outgoing.slice(0, 2000))
+            const msgId = uid('imsg_')
+            const sentAt = new Date().toISOString()
+            await env.DB.prepare('INSERT INTO inquiry_messages (id, inquiry_id, sender_id, body, attachments, created_at) VALUES (?, ?, ?, ?, ?, ?)')
+              .bind(msgId, inquiry.id, me, red.text, JSON.stringify(att.attachments), sentAt)
+              .run()
+            await env.DB.prepare('UPDATE inquiries SET updated_at = ? WHERE id = ?').bind(sentAt, inquiry.id).run()
+            return json(
+              {
+                inquiry: { ...inquiry, updatedAt: sentAt },
+                message: { id: msgId, inquiryId: inquiry.id, senderId: me, body: red.text, attachments: att.attachments, createdAt: sentAt },
+                contactRedacted: red.redacted,
+              },
+              201,
+            )
+          }
+
+          if (inquiryMessagesMatch && (method === 'GET' || method === 'POST')) {
+            const rawId = decodeURIComponent(inquiryMessagesMatch[1])
+            let inquiry: ReturnType<typeof mapInquiry> | null = null
+            let draft: InquiryDraftRef | null = null
+
+            if (rawId.startsWith(INQUIRY_PENDING_PREFIX)) {
+              draft = await readInquiryDraftId(rawId, secret)
+              if (!draft) return json({ error: 'Inquiry not found.' }, 404)
+              // Only the buyer who opened this draft can use it.
+              if (draft.buyerId !== me) return json({ error: 'You do not have access to this conversation.' }, 403)
+              inquiry = await findInquiryBetween(env.DB, draft.buyerId, draft.sellerId, draft.gigId)
+            } else {
+              const row = await env.DB.prepare('SELECT * FROM inquiries WHERE id = ?').bind(rawId).first()
+              if (!row) return json({ error: 'Inquiry not found.' }, 404)
+              inquiry = mapInquiry(row as Record<string, unknown>)
+              if (inquiry.buyerId !== me && inquiry.sellerId !== me) {
+                return json({ error: 'You do not have access to this conversation.' }, 403)
+              }
+            }
+
+            if (method === 'GET') {
+              if (!inquiry) return json({ inquiry: draftInquiry(rawId, draft!), messages: [] })
+              const msgs = (
+                await env.DB.prepare('SELECT * FROM inquiry_messages WHERE inquiry_id = ? ORDER BY created_at ASC').bind(inquiry.id).all()
+              ).results as Record<string, unknown>[]
+              return json({ inquiry, messages: msgs.map(mapInquiryMessage) })
+            }
+
+            const text = typeof body.body === 'string' ? body.body.trim() : ''
+            const att = checkInquiryAttachments(body.attachments)
+            if (!att.ok) return json({ error: att.error }, 400)
+            if (!text && att.attachments.length === 0) return json({ error: 'Message body is required.' }, 400)
+            if (text.length > 2000) return json({ error: 'Message must be 2000 characters or fewer.' }, 400)
+
+            if (!inquiry && draft) {
+              // First send creates the thread.
+              const sellerRow = await env.DB.prepare('SELECT id FROM users WHERE id = ?').bind(draft.sellerId).first()
+              if (!sellerRow) return json({ error: 'Seller not found.' }, 404)
+              const id = uid('inq_')
+              const now = new Date().toISOString()
+              await env.DB.prepare('INSERT INTO inquiries (id, gig_id, buyer_id, seller_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)')
+                .bind(id, draft.gigId, draft.buyerId, draft.sellerId, now, now)
+                .run()
+              inquiry = { id, gigId: draft.gigId, buyerId: draft.buyerId, sellerId: draft.sellerId, createdAt: now, updatedAt: now }
+            }
+            if (!inquiry) return json({ error: 'Inquiry not found.' }, 404)
+
+            const outgoing = text || 'Attached ' + att.attachments.map((a) => a.name).join(', ')
+            const red = redactContactInfo(outgoing)
+            const msgId = uid('imsg_')
+            const sentAt = new Date().toISOString()
+            await env.DB.prepare('INSERT INTO inquiry_messages (id, inquiry_id, sender_id, body, attachments, created_at) VALUES (?, ?, ?, ?, ?, ?)')
+              .bind(msgId, inquiry.id, me, red.text, JSON.stringify(att.attachments), sentAt)
+              .run()
+            await env.DB.prepare('UPDATE inquiries SET updated_at = ? WHERE id = ?').bind(sentAt, inquiry.id).run()
+            return json(
+              {
+                message: { id: msgId, inquiryId: inquiry.id, senderId: me, body: red.text, attachments: att.attachments, createdAt: sentAt },
+                contactRedacted: red.redacted,
+              },
+              201,
+            )
+          }
+
+          return json({ error: `Unknown API endpoint: ${method} ${path}` }, 404)
+        } catch (err) {
+          if (inquiryTablesMissing(err)) {
+            return json({ error: INQUIRY_UNAVAILABLE, code: 'INQUIRIES_UNAVAILABLE' }, 503)
+          }
+          throw err
+        }
       }
 
       return json({ error: `Unknown API endpoint: ${method} ${path}` }, 404)
