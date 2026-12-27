@@ -332,12 +332,25 @@ async function signSession(userId: string, secret: string): Promise<string> {
   return `${userId}.${hex}`
 }
 
+// Compare signatures without returning early on the first differing byte, so
+// response timing does not reveal how much of a forged signature matched.
+function signaturesMatch(a: string, b: string): boolean {
+  const ab = new TextEncoder().encode(a)
+  const bb = new TextEncoder().encode(b)
+  let diff = ab.length ^ bb.length
+  const len = Math.max(ab.length, bb.length)
+  for (let i = 0; i < len; i++) {
+    diff |= (ab[i] ?? 0) ^ (bb[i] ?? 0)
+  }
+  return diff === 0
+}
+
 async function verifySession(cookieVal: string, secret: string): Promise<string | null> {
   const dot = cookieVal.lastIndexOf('.')
   if (dot <= 0) return null
   const userId = cookieVal.slice(0, dot)
   const expected = await signSession(userId, secret)
-  return expected === cookieVal ? userId : null
+  return signaturesMatch(expected, cookieVal) ? userId : null
 }
 
 function getCookie(req: Request, name: string): string | null {
@@ -454,7 +467,7 @@ async function readInquiryDraftId(id: string, secret: string): Promise<InquiryDr
   if (dot <= 0) return null
   const payload = rest.slice(0, dot)
   const sig = rest.slice(dot + 1)
-  if ((await inquiryDraftSignature(payload, secret)) !== sig) return null
+  if (!signaturesMatch(await inquiryDraftSignature(payload, secret), sig)) return null
   const decoded = inquiryB64urlDecode(payload)
   if (!decoded) return null
   try {
@@ -486,7 +499,7 @@ function mapInquiryMessage(r: Record<string, unknown>) {
     inquiryId: String(r.inquiry_id),
     senderId: String(r.sender_id),
     body: String(r.body ?? ''),
-    attachments: parseJson<InquiryAttachment[]>(r.attachments, []),
+    attachments: safeStoredInquiryAttachments(r.attachments),
     createdAt: String(r.created_at),
   }
 }
@@ -601,6 +614,28 @@ function inquiryAttachmentUrlAllowed(url: string, mimeType: string, name: string
     return INQUIRY_ATTACHMENT_EXTENSIONS.has(ext) && (declared === '' || declared === 'application/octet-stream' || INQUIRY_ATTACHMENT_DATA_TYPES.has(declared))
   }
   return false
+}
+
+// Messages saved before attachment links were restricted may still hold unsafe
+// URLs (javascript:, http:, data:text/html, ...). Recheck every stored
+// attachment with the same rules used when a message is sent, and drop any
+// attachment that would not be accepted today.
+function safeStoredInquiryAttachments(raw: unknown): InquiryAttachment[] {
+  const parsed = parseJson<unknown>(raw, [])
+  if (!Array.isArray(parsed)) return []
+  const out: InquiryAttachment[] = []
+  for (const item of parsed) {
+    if (!item || typeof item !== 'object') continue
+    const a = item as Record<string, unknown>
+    const name = typeof a.name === 'string' ? a.name : ''
+    const mimeType = typeof a.mimeType === 'string' ? a.mimeType : ''
+    const size = typeof a.size === 'number' && Number.isFinite(a.size) ? a.size : 0
+    const url = typeof a.url === 'string' ? a.url : ''
+    if (!name || !url || url.length > 200_000) continue
+    if (!inquiryAttachmentUrlAllowed(url, mimeType, name)) continue
+    out.push({ name, mimeType, size, url })
+  }
+  return out
 }
 
 function inquiryTablesMissing(err: unknown): boolean {

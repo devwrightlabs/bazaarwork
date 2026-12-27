@@ -338,5 +338,99 @@ await test('malformed thread id returns 404 instead of 500', async () => {
   }
 })
 
+
+await test('stored attachments with unsafe URLs are dropped when messages are displayed', async () => {
+  const stored = [
+    { name: 'brief.pdf', mimeType: 'application/pdf', size: 10, url: 'data:application/pdf;base64,JVBERi0=' },
+    { name: 'link.txt', mimeType: 'text/plain', size: 0, url: 'https://example.com/brief.txt' },
+    { name: 'evil.png', mimeType: 'image/png', size: 10, url: 'javascript:alert(1)' },
+    { name: 'page.html', mimeType: 'text/html', size: 10, url: 'data:text/html;base64,PHNjcmlwdD5hbGVydCgxKTwvc2NyaXB0Pg==' },
+    { name: 'pic.svg', mimeType: 'image/svg+xml', size: 10, url: 'data:image/svg+xml;base64,PHN2Zz4=' },
+    { name: 'plain.png', mimeType: 'image/png', size: 10, url: 'http://example.com/x.png' },
+    { name: 'creds.txt', mimeType: 'text/plain', size: 0, url: 'https://user:pass@example.com/brief.txt' },
+    'not-an-object',
+  ]
+  const msgId = 'imsg_legacy_unsafe'
+  await sqlite.call({
+    op: 'run',
+    sql: 'INSERT INTO inquiry_messages (id, inquiry_id, sender_id, body, attachments, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+    params: [msgId, threadId, 'seller1', 'legacy attachments', JSON.stringify(stored), new Date().toISOString()],
+  })
+  const read = await call('buyer1', 'GET', '/api/inquiries/' + threadId + '/messages')
+  assert.equal(read.status, 200)
+  const msg = read.data.messages.find((m: any) => m.id === msgId)
+  assert.ok(msg, 'legacy message returned')
+  assert.deepEqual(msg.attachments.map((a: any) => a.name), ['brief.pdf', 'link.txt'])
+  const list = await call('buyer1', 'GET', '/api/inquiries')
+  assert.equal(list.status, 200)
+  const thread = list.data.inquiries.find((i: any) => i.id === threadId)
+  assert.ok(thread, 'thread listed')
+  if (thread.lastMessage?.id === msgId) {
+    assert.deepEqual(thread.lastMessage.attachments.map((a: any) => a.name), ['brief.pdf', 'link.txt'])
+  }
+  const sellerRead = await call('seller1', 'GET', '/api/inquiries/' + threadId + '/messages')
+  const sellerMsg = sellerRead.data.messages.find((m: any) => m.id === msgId)
+  assert.deepEqual(sellerMsg.attachments.map((a: any) => a.name), ['brief.pdf', 'link.txt'])
+  // The stored row itself is left unchanged; only the displayed copy is filtered.
+  const row = (await sqlite.call({ op: 'get', sql: 'SELECT attachments FROM inquiry_messages WHERE id = ?', params: [msgId] })).row
+  assert.equal(JSON.parse(row.attachments).length, stored.length)
+})
+
+await test('stored attachments that are not a list display as no attachments', async () => {
+  const msgId = 'imsg_legacy_bad_json'
+  await sqlite.call({
+    op: 'run',
+    sql: 'INSERT INTO inquiry_messages (id, inquiry_id, sender_id, body, attachments, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+    params: [msgId, threadId, 'seller1', 'bad attachments json', '{"url":"javascript:alert(1)"}', new Date().toISOString()],
+  })
+  const read = await call('buyer1', 'GET', '/api/inquiries/' + threadId + '/messages')
+  const msg = read.data.messages.find((m: any) => m.id === msgId)
+  assert.deepEqual(msg.attachments, [])
+})
+
+await test('session signatures are checked in full and tampered tokens are rejected', async () => {
+  const good = await sign('buyer1')
+  const me = async (token: string, cookie = false) => {
+    const headers: Record<string, string> = cookie ? { cookie: 'bw_sid=' + token } : { authorization: 'Bearer ' + token }
+    const res = await worker.fetch(new Request('https://bazaarwork.test/api/auth/me', { headers }), env)
+    const data: any = await res.json().catch(() => null)
+    return data?.user?.id ?? null
+  }
+  assert.equal(await me(good), 'buyer1')
+  assert.equal(await me(good, true), 'buyer1')
+  const dot = good.lastIndexOf('.')
+  const sig = good.slice(dot + 1)
+  const flip = (hex: string, i: number) => hex.slice(0, i) + (hex[i] === '0' ? '1' : '0') + hex.slice(i + 1)
+  for (const i of [0, 1, 31, 63]) {
+    const bad = good.slice(0, dot + 1) + flip(sig, i)
+    assert.equal(await me(bad), null, 'tampered signature at ' + i)
+    assert.equal(await me(bad, true), null, 'tampered cookie signature at ' + i)
+  }
+  assert.equal(await me(good.slice(0, -1)), null, 'short signature')
+  assert.equal(await me(good + '0'), null, 'long signature')
+  assert.equal(await me('seller1' + good.slice(dot)), null, 'signature of another user')
+  // Source check: the comparison no longer uses === on the signature.
+  const src = readFileSync(new URL('../cloudflare/worker.ts', import.meta.url), 'utf8')
+  assert.ok(src.includes('return signaturesMatch(expected, cookieVal) ? userId : null'))
+  assert.ok(!src.includes('expected === cookieVal'))
+  assert.ok(src.includes('signaturesMatch(await inquiryDraftSignature(payload, secret), sig)'))
+})
+
+await test('tampered inquiry draft ids are rejected', async () => {
+  const draftOpen = await call('buyer1', 'POST', '/api/inquiries', { sellerId: 'other1' })
+  assert.equal(draftOpen.status, 200)
+  const id = draftOpen.data.inquiry.id as string
+  if (id.startsWith('inqdraft_')) {
+    const tampered = id.slice(0, -1) + (id.endsWith('0') ? '1' : '0')
+    const r = await call('buyer1', 'GET', '/api/inquiries/' + tampered + '/messages')
+    assert.equal(r.status, 404)
+    const ok = await call('buyer1', 'GET', '/api/inquiries/' + id + '/messages')
+    assert.equal(ok.status, 200)
+  } else {
+    // Thread already exists, so the draft path is not exercised here.
+    assert.ok(id.startsWith('inq_'))
+  }
+})
+
 console.log(`\n${passed} worker inquiry tests passed`)
 sqlite.close()
