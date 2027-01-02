@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ArrowRight, Shield, Zap, Globe, TrendingUp, ChevronRight } from 'lucide-react'
 import GigCard from '../components/GigCard'
+import MobileThumbCta from '../components/MobileThumbCta'
 import { GigGridSkeleton, EmptyState, ErrorState } from '../components/ScreenStates'
 import { api } from '../lib/api'
 import { useAuth } from '../context/AuthContext'
@@ -78,7 +79,7 @@ export default function Home() {
           </p>
 
           <div style={{ display: 'flex', gap: 12, justifyContent: 'center', flexWrap: 'wrap' }}>
-            <Link to="/browse" className="btn btn-primary" style={{ fontSize: 15, padding: '12px 24px' }}>
+            <Link to="/browse" className="btn btn-primary desktop-inline-order-cta" style={{ fontSize: 15, padding: '12px 24px' }}>
               Explore Gigs <ArrowRight size={16} />
             </Link>
             {user ? (
@@ -86,7 +87,7 @@ export default function Home() {
                 Open Dashboard
               </Link>
             ) : (
-              <Link to="/login" className="btn btn-outline" style={{ fontSize: 15, padding: '12px 24px' }}>
+              <Link to="/login" className="btn btn-outline home-hero-signin" style={{ fontSize: 15, padding: '12px 24px' }}>
                 Sign in with Pi
               </Link>
             )}
@@ -188,7 +189,7 @@ export default function Home() {
           ) : (
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 260px), 1fr))', gap: 20 }}>
               {featuredGigs.map((gig) => (
-                <GigCard key={gig.id} gig={gig} />
+                <GigCard key={gig.id} gig={gig} priceFirst />
               ))}
             </div>
           )}
@@ -284,7 +285,7 @@ export default function Home() {
               Join Pi pioneers earning and hiring on BazaarWork — escrow-protected, paid entirely in Pi.
             </p>
             <div style={{ display: 'flex', gap: 12, justifyContent: 'center', position: 'relative', flexWrap: 'wrap' }}>
-              <Link to="/browse" className="btn btn-primary" style={{ fontSize: 15, padding: '12px 32px' }}>
+              <Link to="/browse" className="btn btn-primary desktop-inline-order-cta" style={{ fontSize: 15, padding: '12px 32px' }}>
                 Hire Talent
               </Link>
               <Link to="/onboarding" className="btn btn-outline" style={{ fontSize: 15, padding: '12px 32px' }}>
@@ -294,6 +295,11 @@ export default function Home() {
           </div>
         </div>
       </section>
+      <MobileThumbCta>
+        <Link to="/browse" className="btn btn-primary">
+          Explore Gigs <ArrowRight size={16} />
+        </Link>
+      </MobileThumbCta>
     </div>
   )
 }

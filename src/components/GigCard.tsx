@@ -8,6 +8,8 @@ interface Props {
   isSaved?: boolean
   /** If provided, the bookmark button is active and calls this on click. */
   onToggleSave?: (gigId: string, newSaved: boolean) => void
+  /** Show the Pi price before the title on mobile. */
+  priceFirst?: boolean
 }
 
 const SEEDED_DEMO_USERNAMES = new Set(['alexrivera', 'priyasharma', 'marcorossi', 'fatimaalrashid', 'jamesokonkwo'])
@@ -19,7 +21,7 @@ const levelColors: Record<string, string> = {
   Pro: '#2DD4BF',
 }
 
-export default function GigCard({ gig, isSaved = false, onToggleSave }: Props) {
+export default function GigCard({ gig, isSaved = false, onToggleSave, priceFirst = false }: Props) {
   const fromPrice = gig.packages.basic.price
   const isSampleGig = SEEDED_DEMO_USERNAMES.has(gig.seller.username)
 
@@ -30,8 +32,8 @@ export default function GigCard({ gig, isSaved = false, onToggleSave }: Props) {
   }
 
   return (
-    <article className="card" style={{ position: 'relative', cursor: 'pointer' }}>
-      <Link to={`/gig/${gig.id}`} style={{ display: 'block', color: 'inherit', textDecoration: 'none' }}>
+    <article className={priceFirst ? 'card price-first-card' : 'card'} style={{ position: 'relative', cursor: 'pointer' }}>
+      <Link className="gig-card-link" to={`/gig/${gig.id}`} style={{ display: 'block', color: 'inherit', textDecoration: 'none' }}>
         {/* Image */}
         <div style={{ position: 'relative', height: 180, overflow: 'hidden' }}>
           <img
@@ -65,7 +67,7 @@ export default function GigCard({ gig, isSaved = false, onToggleSave }: Props) {
         </div>
 
         {/* Seller info */}
-        <div style={{ padding: '14px 14px 0' }}>
+        <div className="gig-card-seller" style={{ padding: '14px 14px 0' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <img
               src={gig.seller.avatar}
@@ -97,7 +99,7 @@ export default function GigCard({ gig, isSaved = false, onToggleSave }: Props) {
         </div>
 
         {/* Title */}
-        <div style={{ padding: '10px 14px' }}>
+        <div className="gig-card-title" style={{ padding: '10px 14px' }}>
           <p
             style={{
               fontSize: 14,
@@ -114,7 +116,7 @@ export default function GigCard({ gig, isSaved = false, onToggleSave }: Props) {
         </div>
 
         {/* Rating */}
-        <div style={{ padding: '0 14px', display: 'flex', alignItems: 'center', gap: 4 }}>
+        <div className="gig-card-rating" style={{ padding: '0 14px', display: 'flex', alignItems: 'center', gap: 4 }}>
           <Star size={13} fill="var(--accent)" color="var(--accent)" />
           {gig.reviewCount > 0 ? (
             <>
@@ -128,6 +130,7 @@ export default function GigCard({ gig, isSaved = false, onToggleSave }: Props) {
 
         {/* Price & delivery */}
         <div
+          className="gig-card-footer"
           style={{
             padding: '12px 14px',
             marginTop: 10,
@@ -137,11 +140,11 @@ export default function GigCard({ gig, isSaved = false, onToggleSave }: Props) {
             alignItems: 'center',
           }}
         >
-          <div style={{ display: 'flex', alignItems: 'center', gap: 4, color: 'var(--text-muted)', fontSize: 12 }}>
+          <div className="gig-card-delivery" style={{ display: 'flex', alignItems: 'center', gap: 4, color: 'var(--text-muted)', fontSize: 12 }}>
             <Clock size={12} />
             <span>{gig.deliveryDays}d delivery</span>
           </div>
-          <div style={{ textAlign: 'right' }}>
+          <div className="gig-card-price" style={{ textAlign: 'right' }}>
             <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>From </span>
             <span style={{ fontSize: 16, fontWeight: 700, color: 'var(--primary-light)' }}>
               

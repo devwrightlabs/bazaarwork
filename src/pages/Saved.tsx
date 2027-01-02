@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { Bookmark, Search } from 'lucide-react'
 import GigCard from '../components/GigCard'
 import { api } from '../lib/api'
+import { SAVED_LOAD_ERROR } from '../../shared/loadErrors'
 import type { Gig } from '../types'
 import { SavedSearchesSection } from '../components/SavedSearches'
 
@@ -17,8 +18,8 @@ export default function Saved() {
     api
       .savedGigs()
       .then(setGigs)
-      .catch((err: unknown) => {
-        setError(err instanceof Error ? err.message : 'Failed to load saved gigs')
+      .catch(() => {
+        setError(SAVED_LOAD_ERROR)
       })
       .finally(() => setLoading(false))
   }, [])
@@ -49,13 +50,15 @@ export default function Saved() {
           <Bookmark size={22} color="#E0A458" fill="#E0A458" />
           <h1 style={{ fontSize: 24, fontWeight: 700 }}>Saved Gigs</h1>
         </div>
-        <p style={{ color: 'var(--text-secondary)', fontSize: 14 }}>
-          {loading
-            ? 'Loading…'
-            : gigs.length === 0
-              ? 'No bookmarks yet'
-              : `${gigs.length} saved gig${gigs.length !== 1 ? 's' : ''}`}
-        </p>
+        {!error && (
+          <p style={{ color: 'var(--text-secondary)', fontSize: 14 }}>
+            {loading
+              ? 'Loading…'
+              : gigs.length === 0
+                ? 'No bookmarks yet'
+                : `${gigs.length} saved gig${gigs.length !== 1 ? 's' : ''}`}
+          </p>
+        )}
       </div>
 
       {/* Error */}
@@ -71,10 +74,10 @@ export default function Saved() {
             fontSize: 14,
           }}
         >
-          {error}
+          {SAVED_LOAD_ERROR}
           <button
             onClick={load}
-            style={{ marginLeft: 12, textDecoration: 'underline', background: 'none', border: 'none', color: 'inherit', cursor: 'pointer', fontSize: 'inherit' }}
+            style={{ marginLeft: 8, minHeight: 44, minWidth: 44, textDecoration: 'underline', background: 'none', border: 'none', color: 'inherit', cursor: 'pointer', fontSize: 'inherit' }}
           >
             Retry
           </button>
