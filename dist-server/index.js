@@ -88,7 +88,7 @@ var init_schema = __esm({
     milestoneStatusEnum = ["pending", "funded", "submitted", "approved", "released"];
     reviewerRoleEnum = ["buyer", "seller"];
     reviewRoleEnum = ["client", "freelancer"];
-    gigSortEnum = ["newest", "budget_asc", "budget_desc", "rating"];
+    gigSortEnum = ["newest", "budget_asc", "budget_desc", "rating", "on_time"];
     users = pgTable("users", {
       id: id(),
       piUid: text("pi_uid").notNull().unique(),
@@ -2443,30 +2443,41 @@ var MS_PER_DAY2 = 24 * 60 * 60 * 1e3;
 function computeOnTimeScore(sellerOrders, historicalCompletedOrders = 0) {
   let onTime = 0;
   let delivered = 0;
+  let measured = 0;
   for (const o of sellerOrders) {
     if (!o.deliveredAt || !o.fundedAt) continue;
     delivered++;
     const fundedMs = new Date(o.fundedAt).getTime();
     const deliveredMs = new Date(o.deliveredAt).getTime();
     const deadlineMs = fundedMs + Math.max(1, o.deliveryDays) * MS_PER_DAY2;
-    if (!Number.isNaN(fundedMs) && !Number.isNaN(deliveredMs) && deliveredMs <= deadlineMs) {
+    if (Number.isNaN(fundedMs) || Number.isNaN(deliveredMs) || Number.isNaN(deadlineMs)) continue;
+    measured++;
+    if (deliveredMs <= deadlineMs) {
       onTime++;
     }
   }
   if (delivered === 0) {
     void historicalCompletedOrders;
     return {
-      onTimeDeliveryScore: 100,
+      onTimeDeliveryScore: null,
       onTimeOrders: 0,
       totalDeliveredOrders: 0
     };
   }
-  const score = Math.round(onTime / delivered * 100);
+  const score = measured > 0 ? Math.round(onTime / measured * 100) : null;
   return {
-    onTimeDeliveryScore: Math.max(0, Math.min(100, score)),
+    onTimeDeliveryScore: score === null ? null : Math.max(0, Math.min(100, score)),
     onTimeOrders: onTime,
     totalDeliveredOrders: delivered
   };
+}
+function compareOnTimeScores(a, b) {
+  const aKnown = typeof a === "number" && Number.isFinite(a);
+  const bKnown = typeof b === "number" && Number.isFinite(b);
+  if (aKnown && bKnown) return b - a;
+  if (aKnown) return -1;
+  if (bKnown) return 1;
+  return 0;
 }
 function escapeHtmlAttr(val) {
   return val.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -2670,7 +2681,7 @@ function publicUser(u, onTime, rep) {
     clientRating: honest ? honest.clientRating : u.clientRating,
     clientReviewCount: honest ? honest.clientReviewCount : u.clientReviewCount,
     completedOrders: honest ? honest.completedOrders : u.completedOrders,
-    onTimeDeliveryScore: stats.onTimeDeliveryScore,
+    onTimeDeliveryScore: stats.onTimeDeliveryScore ?? null,
     onTimeOrders: stats.onTimeOrders,
     totalDeliveredOrders: stats.totalDeliveredOrders
   };
@@ -2888,8 +2899,17 @@ function createApiRouter() {
           boostClicks: boost?.clicks ?? 0
         };
       });
+      if (params.sort === "on_time") {
+        mapped.sort((a, b) => compareOnTimeScores(a.seller.onTimeDeliveryScore, b.seller.onTimeDeliveryScore));
+      }
       const placementRank = (p) => p === "homepage_spotlight" ? 2 : p === "category_pin" ? 1 : 0;
-      mapped.sort((a, b) => placementRank(b.sponsoredPlacement) - placementRank(a.sponsoredPlacement));
+      mapped.sort((a, b) => {
+        if (params.sort === "on_time") {
+          const deliveryOrder = compareOnTimeScores(a.seller.onTimeDeliveryScore, b.seller.onTimeDeliveryScore);
+          if (deliveryOrder !== 0) return deliveryOrder;
+        }
+        return placementRank(b.sponsoredPlacement) - placementRank(a.sponsoredPlacement);
+      });
       res.json(mapped);
     })
   );

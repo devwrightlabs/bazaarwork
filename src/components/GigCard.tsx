@@ -8,7 +8,7 @@ interface Props {
   isSaved?: boolean
   /** If provided, the bookmark button is active and calls this on click. */
   onToggleSave?: (gigId: string, newSaved: boolean) => void
-  /** Show the Pi price before the title on mobile. */
+  /** Render the Pi price before the title; preserve the desktop footer position with CSS. */
   priceFirst?: boolean
 }
 
@@ -31,14 +31,25 @@ export default function GigCard({ gig, isSaved = false, onToggleSave, priceFirst
     if (onToggleSave) onToggleSave(gig.id, !isSaved)
   }
 
+  const priceContent = (
+  <div className="gig-card-price" style={{ textAlign: 'right' }}>
+    <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>From </span>
+    <span style={{ fontSize: 16, fontWeight: 700, color: 'var(--primary-light)' }}>
+      
+      {fromPrice} Pi
+    </span>
+    <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 2 }}>Powered by PegPay</div>
+  </div>
+  )
+
   return (
     <article className={priceFirst ? 'card price-first-card' : 'card'} style={{ position: 'relative', cursor: 'pointer' }}>
       <Link className="gig-card-link" to={`/gig/${gig.id}`} style={{ display: 'block', color: 'inherit', textDecoration: 'none' }}>
         {/* Image */}
-        <div style={{ position: 'relative', height: 180, overflow: 'hidden' }}>
+        <div className="gig-card-image" style={{ position: 'relative', height: 180, overflow: 'hidden' }}>
           <img
             src={gig.image}
-            alt={gig.title}
+            alt={priceFirst ? '' : gig.title}
             style={{ width: '100%', height: '100%', objectFit: 'cover', transition: 'transform 0.3s ease' }}
             onMouseEnter={(e) => (e.currentTarget.style.transform = 'scale(1.05)')}
             onMouseLeave={(e) => (e.currentTarget.style.transform = 'scale(1)')}
@@ -65,6 +76,8 @@ export default function GigCard({ gig, isSaved = false, onToggleSave, priceFirst
           </div>
 
         </div>
+
+        {priceFirst && priceContent}
 
         {/* Seller info */}
         <div className="gig-card-seller" style={{ padding: '14px 14px 0' }}>
@@ -144,14 +157,7 @@ export default function GigCard({ gig, isSaved = false, onToggleSave, priceFirst
             <Clock size={12} />
             <span>{gig.deliveryDays}d delivery</span>
           </div>
-          <div className="gig-card-price" style={{ textAlign: 'right' }}>
-            <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>From </span>
-            <span style={{ fontSize: 16, fontWeight: 700, color: 'var(--primary-light)' }}>
-              
-              {fromPrice} Pi
-            </span>
-            <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 2 }}>Powered by PegPay</div>
-          </div>
+          {!priceFirst && priceContent}
         </div>
       </Link>
           {/* Bookmark button */}

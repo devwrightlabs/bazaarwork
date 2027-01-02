@@ -63,7 +63,7 @@ export interface PublicUser {
   clientRating: number
   clientReviewCount: number
   completedOrders: number
-  onTimeDeliveryScore?: number
+  onTimeDeliveryScore?: number | null
   onTimeOrders?: number
   totalDeliveredOrders?: number
 }

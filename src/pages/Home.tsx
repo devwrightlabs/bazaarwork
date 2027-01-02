@@ -96,10 +96,10 @@ export default function Home() {
           <div className="home-hero-featured" aria-label="Featured gigs">
             {!loading && !loadError && featuredGigs.slice(0, 3).map((gig) => (
               <Link key={gig.id} to={'/gig/' + gig.id} className="home-hero-gig">
+                <strong className="home-hero-gig-price">{gig.packages.basic.price} Pi</strong>
                 <span className="home-hero-gig-title">{gig.title}</span>
                 <span className="home-hero-gig-meta">
                   <span>{gig.seller?.displayName}</span>
-                  <strong>{gig.packages.basic.price} Pi</strong>
                 </span>
               </Link>
             ))}

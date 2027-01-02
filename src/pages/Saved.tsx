@@ -122,7 +122,7 @@ export default function Saved() {
       {!loading && !error && gigs.length > 0 && (
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))', gap: 16 }}>
           {gigs.map((gig) => (
-            <GigCard key={gig.id} gig={gig} isSaved onToggleSave={handleToggleSave} />
+            <GigCard key={gig.id} gig={gig} isSaved onToggleSave={handleToggleSave} priceFirst />
           ))}
         </div>
       )}

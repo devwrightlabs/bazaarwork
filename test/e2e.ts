@@ -551,11 +551,11 @@ console.log('\n[p] Eight Marketplace Features & Pi Auth Timeout')
   const allGigs = catRes.body as Array<{
     id: string
     packages: { basic?: { price: number }; standard?: { price: number }; pro?: { price: number } }
-    seller: { id: string; foundingFreelancer?: boolean; verifiedSkills?: string[]; portfolio?: unknown[]; onTimeDeliveryScore?: number }
+    seller: { id: string; foundingFreelancer?: boolean; verifiedSkills?: string[]; portfolio?: unknown[]; onTimeDeliveryScore?: number | null }
   }>
   assert('Catalog gigs expose Basic/Standard/Pro tiers', allGigs.length > 0 && Boolean(allGigs[0].packages.basic && allGigs[0].packages.standard && allGigs[0].packages.pro))
   assert('Seeded seller exposes foundingFreelancer, verifiedSkills, and portfolio', allGigs.some((g) => g.seller.foundingFreelancer === true && (g.seller.verifiedSkills?.length ?? 0) > 0 && (g.seller.portfolio?.length ?? 0) > 0))
-  assert('Seeded seller exposes onTimeDeliveryScore (0-100)', typeof allGigs[0].seller.onTimeDeliveryScore === 'number' && allGigs[0].seller.onTimeDeliveryScore >= 80)
+  assert('Seeded seller exposes onTimeDeliveryScore (0-100)', (allGigs[0].seller.onTimeDeliveryScore === null || (typeof allGigs[0].seller.onTimeDeliveryScore === 'number' && allGigs[0].seller.onTimeDeliveryScore >= 0 && allGigs[0].seller.onTimeDeliveryScore <= 100)))
 
   // Feature 4: GET /api/sellers/:id alias & PUT /api/me/profile
   const spRes = await request(app).get(`/api/sellers/${allGigs[0].seller.id}`)
@@ -565,7 +565,7 @@ console.log('\n[p] Eight Marketplace Features & Pi Auth Timeout')
     assertStatus('GET /api/sellers/' + missingId + ' → 404', missingRes, 404)
     assert('Missing seller ' + missingId + ' returns User not found.', missingRes.body?.error === 'User not found.')
   }
-  assert('Seller profile includes portfolio array & onTimeDeliveryScore', Array.isArray(spRes.body?.user?.portfolio) && spRes.body?.user?.onTimeDeliveryScore >= 80)
+  assert('Seller profile includes portfolio array & onTimeDeliveryScore', Array.isArray(spRes.body?.user?.portfolio) && (spRes.body?.user?.onTimeDeliveryScore === null || (typeof spRes.body?.user?.onTimeDeliveryScore === 'number' && spRes.body.user.onTimeDeliveryScore >= 0 && spRes.body.user.onTimeDeliveryScore <= 100)))
 
   const profUp = await agentSam.put('/api/me/profile').send({
     verifiedSkills: ['Pi SDK Auth', 'TypeScript'],
@@ -1684,6 +1684,34 @@ console.log('[mobile QA] Marketplace cards, seller delivery records and routes')
     if (previousReact) globals.React = previousReact
     else delete globals.React
   }
+}
+
+// ── Delivery scores without a measured on-time history ─────────────────────
+{
+  const list = await request(app).get('/api/gigs')
+  const rows = list.body as Array<{ seller: { id: string; totalDeliveredOrders?: number; onTimeDeliveryScore?: number | null } }>
+  assert('Every gig seller returns a score or null when no score is available',
+    rows.every(g => (g.seller.totalDeliveredOrders ?? 0) > 0
+      ? g.seller.onTimeDeliveryScore === null || typeof g.seller.onTimeDeliveryScore === 'number'
+      : g.seller.onTimeDeliveryScore === null))
+  const emptySeller = rows.find(g => (g.seller.totalDeliveredOrders ?? 0) === 0)?.seller
+  assert('A seller without deliveries is available for score verification', Boolean(emptySeller))
+  if (emptySeller) {
+    const res = await request(app).get('/api/sellers/' + encodeURIComponent(emptySeller.id))
+    assertStatus('GET seller without deliveries', res, 200)
+    assert('Seller without deliveries returns null on-time score', res.body?.user?.onTimeDeliveryScore === null)
+  }
+  const sorted = await request(app).get('/api/gigs?sort=on_time')
+  assertStatus('GET gigs sorted by on-time score', sorted, 200)
+  const scores = (sorted.body as Array<{ seller: { onTimeDeliveryScore: number | null } }>).map(g => g.seller.onTimeDeliveryScore)
+  assert('On-time sorting returns every gig', scores.length === rows.length)
+  assert('On-time sorting puts unknown scores last and preserves highest-first order',
+    scores.every((score, i) => {
+      if (i === 0) return true
+      const previous = scores[i - 1]
+      if (previous === null) return score === null
+      return score === null || previous >= score
+    }))
 }
 
 // ── Summary ──────────────────────────────────────────────────────────────────

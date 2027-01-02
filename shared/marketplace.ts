@@ -77,7 +77,7 @@ export function getPackageForTier(
 }
 
 export interface OnTimeStats {
-  onTimeDeliveryScore: number
+  onTimeDeliveryScore: number | null
   onTimeOrders: number
   totalDeliveredOrders: number
 }
@@ -94,13 +94,16 @@ export function computeOnTimeScore(
 ): OnTimeStats {
   let onTime = 0
   let delivered = 0
+  let measured = 0
   for (const o of sellerOrders) {
     if (!o.deliveredAt || !o.fundedAt) continue
     delivered++
     const fundedMs = new Date(o.fundedAt).getTime()
     const deliveredMs = new Date(o.deliveredAt).getTime()
     const deadlineMs = fundedMs + Math.max(1, o.deliveryDays) * MS_PER_DAY
-    if (!Number.isNaN(fundedMs) && !Number.isNaN(deliveredMs) && deliveredMs <= deadlineMs) {
+    if (Number.isNaN(fundedMs) || Number.isNaN(deliveredMs) || Number.isNaN(deadlineMs)) continue
+    measured++
+    if (deliveredMs <= deadlineMs) {
       onTime++
     }
   }
@@ -108,17 +111,27 @@ export function computeOnTimeScore(
     // No on-platform deliveries yet: report zero delivered orders (never a fabricated historical baseline).
     void historicalCompletedOrders
     return {
-      onTimeDeliveryScore: 100,
+      onTimeDeliveryScore: null,
       onTimeOrders: 0,
       totalDeliveredOrders: 0,
     }
   }
-  const score = Math.round((onTime / delivered) * 100)
+  const score = measured > 0 ? Math.round((onTime / measured) * 100) : null
   return {
-    onTimeDeliveryScore: Math.max(0, Math.min(100, score)),
+    onTimeDeliveryScore: score === null ? null : Math.max(0, Math.min(100, score)),
     onTimeOrders: onTime,
     totalDeliveredOrders: delivered,
   }
+}
+
+/** Compare descending on-time scores; unknown scores always come after real scores. */
+export function compareOnTimeScores(a: number | null | undefined, b: number | null | undefined): number {
+  const aKnown = typeof a === 'number' && Number.isFinite(a)
+  const bKnown = typeof b === 'number' && Number.isFinite(b)
+  if (aKnown && bKnown) return (b as number) - (a as number)
+  if (aKnown) return -1
+  if (bKnown) return 1
+  return 0
 }
 
 export function escapeHtmlAttr(val: string): string {

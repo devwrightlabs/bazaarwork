@@ -3,7 +3,7 @@ import { useParams, Link, useNavigate } from 'react-router-dom'
 import { Star, MapPin, Clock, CheckCircle, MessageCircle, Shield, Award, ShieldCheck, ExternalLink, X, Briefcase } from 'lucide-react'
 import GigCard from '../components/GigCard'
 import MobileThumbCta from '../components/MobileThumbCta'
-import { deliveryLabel } from '../lib/deliveryLabel'
+import { deliveryLabel, onTimeScore } from '../lib/deliveryLabel'
 import InquiryChatDrawer from '../components/InquiryChatDrawer'
 import { DetailPageSkeleton, EmptyState, ErrorState } from '../components/ScreenStates'
 import { createSellerProfileLoader, initialSellerProfileState } from '../lib/sellerProfile'
@@ -110,7 +110,7 @@ export default function Profile() {
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, textAlign: 'left' }}>
               {[
                 { label: 'Orders Done', value: user.completedOrders },
-                { label: 'On-Time Score', value: (user.totalDeliveredOrders ?? 0) > 0 ? `${user.onTimeDeliveryScore ?? 100}%` : '—', highlight: true },
+                { label: 'On-Time Score', value: onTimeScore(user) !== null ? onTimeScore(user) + '%' : '—', highlight: onTimeScore(user) !== null },
                 { label: 'Seller Rating', value: user.sellerReviewCount > 0 ? `${user.sellerRating.toFixed(1)} ★` : 'New' },
                 { label: 'Response', value: user.responseTime },
                 { label: 'Client Rating', value: user.clientReviewCount > 0 ? `${user.clientRating.toFixed(1)} ★` : 'No client reviews yet' },
@@ -168,7 +168,7 @@ export default function Profile() {
             <div style={{ display: 'flex', flexDirection: 'column', gap: 10, textAlign: 'left' }}>
               {[
                 { icon: Shield, text: 'Pi Network Verified Pioneer' },
-                { icon: (user.totalDeliveredOrders ?? 0) > 0 ? CheckCircle : Clock, text: deliveryLabel(user) },
+                { icon: onTimeScore(user) !== null ? CheckCircle : Clock, text: deliveryLabel(user) },
                 { icon: Clock, text: `Responds within ${user.responseTime}` },
               ].map((item) => (
                 <div key={item.text} style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12, color: 'var(--text-secondary)' }}>

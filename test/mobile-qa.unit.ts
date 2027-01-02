@@ -73,7 +73,7 @@ test('mobile price order places price above title while desktop cards keep their
     return Number(match[1])
   }
   assert.ok(order('.price-first-card .gig-card-price') < order('.price-first-card .gig-card-title'))
-  assert.ok(order('.home-hero-gig-meta strong') < order('.home-hero-gig-title'))
+  assert.ok(order('.home-hero-gig-price') < order('.home-hero-gig-title'))
   assert.match(mobile, /\.price-first-card \.gig-card-link\s*\{[^}]*align-items:\s*stretch/)
   assert.equal(css.slice(0, start).includes('.price-first-card .gig-card-price'), false)
 })
@@ -84,7 +84,7 @@ test('shared mobile thumb CTA reuses the gig detail sticky bar', () => {
   assert.match(css, /\.mobile-thumb-cta\s*\{\s*display:\s*none/)
   assert.match(css, /\.mobile-thumb-cta\s*\{[^}]*position:\s*fixed[^}]*safe-area-inset-bottom/)
   assert.match(css, /\.mobile-thumb-cta\.page-mobile-thumb-cta\s*\{[^}]*calc\(8px \+ env\(safe-area-inset-bottom/)
-  assert.match(css, /body:has\(\.page-mobile-thumb-cta\) footer\s*\{[^}]*padding-bottom/)
+  assert.match(css, /body:has\(\.page-mobile-thumb-cta:not\(\.keyboard-hidden\)\) footer\s*\{[^}]*padding-bottom/)
 })
 
 test('homepage renders one sticky Explore Gigs action and hides duplicate inline actions on mobile', () => {

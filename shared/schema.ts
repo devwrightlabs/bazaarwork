@@ -23,7 +23,7 @@ export const milestoneStatusEnum = ['pending', 'funded', 'submitted', 'approved'
 export const reviewerRoleEnum = ['buyer', 'seller'] as const
 export const reviewRoleEnum = ['client', 'freelancer'] as const
 
-export const gigSortEnum = ['newest', 'budget_asc', 'budget_desc', 'rating'] as const
+export const gigSortEnum = ['newest', 'budget_asc', 'budget_desc', 'rating', 'on_time'] as const
 
 export const users = pgTable('users', {
   id: id(),
