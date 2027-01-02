@@ -890,7 +890,8 @@ export default {
         }
 
         if (meRes.status !== 200) {
-          return json({ error: `Pi authentication failed (${meRes.status}).` }, 401)
+          console.warn('[pi auth] upstream authentication failed', { status: meRes.status })
+          return json({ error: 'Pi authentication failed.' }, 401)
         }
 
         const meData = (await meRes.json().catch(() => null)) as {
