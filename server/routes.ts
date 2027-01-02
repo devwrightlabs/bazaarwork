@@ -33,7 +33,9 @@ import {
   isValidFlagKey,
   requireFeature,
 } from '../shared/featureFlags'
-import { normalizeGigPackages, getPackageForTier, normalizeTierKey, computeOnTimeScore, compareOnTimeScores, type OnTimeStats, type PortfolioItem } from '../shared/marketplace'
+import { normalizeGigPackages, getPackageForTier, normalizeTierKey, computeOnTimeScore, type OnTimeStats, type PortfolioItem } from '../shared/marketplace'
+import { parsePagination } from '../shared/pagination'
+import { applySponsoredPlacement, selectBoostsByGig } from '../shared/placement'
 import { checkInquiryAttachments, safeStoredInquiryAttachments } from '../shared/inquiryAttachments'
 import { attachUser, requireAuth, requireApprovedFreelancer, signSessionToken } from './auth'
 import {
@@ -322,6 +324,7 @@ export function createApiRouter(): Router {
   router.get(
     '/gigs',
     h(async (req, res) => {
+      const pagination = parsePagination(req.query)
       const params = gigsQuerySchema.parse({
         category: req.query.category,
         q: req.query.q,
@@ -333,13 +336,7 @@ export function createApiRouter(): Router {
         storage.listGigs(params),
         storage.listActiveGigBoosts(),
       ])
-      const boostByGig = new Map<string, typeof activeBoosts[number]>()
-      for (const b of activeBoosts) {
-        const prev = boostByGig.get(b.gigId)
-        if (!prev || (b.placement === 'homepage_spotlight' && prev.placement !== 'homepage_spotlight')) {
-          boostByGig.set(b.gigId, b)
-        }
-      }
+      const boostByGig = selectBoostsByGig(activeBoosts)
       const sellerOnTimeMap = new Map<string, OnTimeStats>()
       const rep = await loadReputation()
       const uniqueSellers = new Map(gigs.map((g) => [g.seller.id, g.seller]))
@@ -358,22 +355,13 @@ export function createApiRouter(): Router {
           seller: publicUser(g.seller, sellerOnTimeMap.get(g.seller.id), rep),
           isSponsored: Boolean(boost),
           sponsoredPlacement: boost?.placement ?? null,
-          boostId: boost?.id ?? null,
-          boostImpressions: boost?.impressions ?? 0,
-          boostClicks: boost?.clicks ?? 0,
         }
       })
-      if (params.sort === 'on_time') {
-        mapped.sort((a, b) => compareOnTimeScores(a.seller.onTimeDeliveryScore, b.seller.onTimeDeliveryScore))
+      applySponsoredPlacement(mapped, params.sort, (g) => g.sponsoredPlacement, (g) => g.seller.onTimeDeliveryScore)
+      if (pagination) {
+        res.json(mapped.slice(pagination.offset, pagination.offset + pagination.limit))
+        return
       }
-      const placementRank = (p: string | null) => (p === 'homepage_spotlight' ? 2 : p === 'category_pin' ? 1 : 0)
-      mapped.sort((a, b) => {
-        if (params.sort === 'on_time') {
-          const deliveryOrder = compareOnTimeScores(a.seller.onTimeDeliveryScore, b.seller.onTimeDeliveryScore)
-          if (deliveryOrder !== 0) return deliveryOrder
-        }
-        return placementRank(b.sponsoredPlacement) - placementRank(a.sponsoredPlacement)
-      })
       res.json(mapped)
     }),
   )

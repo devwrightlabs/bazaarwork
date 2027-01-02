@@ -56,6 +56,7 @@ import { getPegPayPrice, quotePegPayUsd } from '../shared/pegpay'
 import { normalizeGigPackages, getPackageForTier, normalizeTierKey, computeOnTimeScore, compareOnTimeScores, injectGigMetaTags, type OnTimeStats, type PortfolioItem, type InquiryAttachment } from '../shared/marketplace'
 import { buildReputationIndex, honestGigStats, honestUserStats, honestSellerLevel, type ReputationIndex } from '../shared/reputation'
 import { parsePagination } from '../shared/pagination'
+import { applySponsoredPlacement, selectBoostsByGig } from '../shared/placement'
 
 function mapD1FeatureFlag(r: Record<string, unknown>): FeatureFlagRow {
   return {
@@ -276,6 +277,30 @@ async function loadSellerOnTimeD1(db: D1Database, sellerIds: string[]): Promise<
     bySeller.set(id, orders)
   }
   return new Map(Array.from(bySeller, ([id, orders]) => [id, computeOnTimeScore(orders, 0)]))
+}
+
+interface WorkerBoost {
+  gigId: string
+  placement: string
+}
+
+async function loadActiveBoostsD1(db: D1Database): Promise<Map<string, WorkerBoost>> {
+  const rows = (await db.prepare(
+    "SELECT gig_id, placement, expires_at FROM gig_boosts WHERE status = 'active' ORDER BY created_at DESC",
+  ).all()).results
+  const now = Date.now()
+  const active: WorkerBoost[] = []
+  for (const r of rows) {
+    const raw = String(r.expires_at)
+    // SQLite datetime('now') produces UTC timestamps without a timezone suffix.
+    const expires = /^[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}/.test(raw) ? raw.replace(' ', 'T') + 'Z' : raw
+    if (!(new Date(expires).getTime() > now)) continue
+    active.push({
+      gigId: String(r.gig_id),
+      placement: String(r.placement),
+    })
+  }
+  return selectBoostsByGig(active)
 }
 
 function mapMilestone(r: Record<string, unknown>) {
@@ -1014,8 +1039,12 @@ export default {
         if (maxBudget !== undefined && !Number.isNaN(maxBudget)) {
           list = list.filter((g) => (g.packages?.basic?.price ?? 0) <= maxBudget)
         }
+        // Use the same tie order as Express before applying stable sorts.
+        list.sort((a, b) => (+new Date(b.createdAt) - +new Date(a.createdAt)) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
         let sortingScores: Map<string, OnTimeStats> | undefined
-        if (sort === 'budget_asc') list.sort((a, b) => (a.packages?.basic?.price ?? 0) - (b.packages?.basic?.price ?? 0))
+
+        if (!sort) list.sort((a, b) => Number(b.featured) - Number(a.featured) || +new Date(b.createdAt) - +new Date(a.createdAt))
+        else if (sort === 'budget_asc') list.sort((a, b) => (a.packages?.basic?.price ?? 0) - (b.packages?.basic?.price ?? 0))
         else if (sort === 'budget_desc') list.sort((a, b) => (b.packages?.basic?.price ?? 0) - (a.packages?.basic?.price ?? 0))
         else if (sort === 'rating') list.sort((a, b) => b.rating - a.rating)
         else if (sort === 'newest') list.sort((a, b) => +new Date(b.createdAt) - +new Date(a.createdAt))
@@ -1026,11 +1055,17 @@ export default {
           list.sort((a, b) => compareOnTimeScores(scores.get(a.sellerId)?.onTimeDeliveryScore, scores.get(b.sellerId)?.onTimeDeliveryScore))
         }
 
+        const boostByGig = await loadActiveBoostsD1(env.DB)
+        applySponsoredPlacement(
+          list,
+          sort,
+          (g) => boostByGig.get(g.id)?.placement,
+          (g) => sortingScores?.get(g.sellerId)?.onTimeDeliveryScore,
+        )
+
         // Pagination is optional; requests without it still receive the full array.
         if (pagination) {
-          list = pagination.limit === undefined
-            ? list.slice(pagination.offset)
-            : list.slice(pagination.offset, pagination.offset + pagination.limit)
+          list = list.slice(pagination.offset, pagination.offset + pagination.limit)
         }
 
         const sellerIds = [...new Set(list.map((g) => g.sellerId))]
@@ -1038,7 +1073,14 @@ export default {
         const userMap = new Map(userRows.map((u) => [String(u.id), mapUser(u)]))
         const sellerOnTime = sortingScores ?? await loadSellerOnTimeD1(env.DB, sellerIds)
 
-        return json(list.map((g) => mapGig(originalRows.get(g.id)!, userMap.get(g.sellerId), sellerOnTime.get(g.sellerId), rep)))
+        return json(list.map((g) => {
+          const boost = boostByGig.get(g.id)
+          return {
+            ...mapGig(originalRows.get(g.id)!, userMap.get(g.sellerId), sellerOnTime.get(g.sellerId), rep),
+            isSponsored: Boolean(boost),
+            sponsoredPlacement: boost?.placement ?? null,
+          }
+        }))
       }
 
       const gigMatch = path.match(/^\/api\/gigs\/([^/]+)$/)

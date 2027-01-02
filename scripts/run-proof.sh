@@ -23,21 +23,36 @@ if [[ -z $limit ]]; then limit=900; fi
 mkdir -p "$dir" || exit 2
 
 shopt -s nullglob
-existing=("$dir"/[0-9][0-9]-"$name".log)
+max=0
+for file in "$dir"/[0-9][0-9]-*.log; do
+  base=$(basename -- "$file")
+  number=$((10#${base:0:2}))
+  if (( number > max )); then max=$number; fi
+done
+printf -v prefix '%02d' $((max + 1))
 if [[ $name =~ ^[0-9][0-9]- ]]; then
-  log="$dir/$name.log"
-elif (( ${#existing[@]} > 0 )); then
-  log=${existing[0]}
+  stem=$name
 else
-  max=0
-  for file in "$dir"/[0-9][0-9]-*.log; do
-    base=$(basename -- "$file")
-    number=$((10#${base:0:2}))
-    if (( number > max )); then max=$number; fi
-  done
-  printf -v prefix '%02d' $((max + 1))
-  log="$dir/$prefix-$name.log"
+  stem="$prefix-$name"
 fi
+timestamp=$(date -u +%Y%m%dT%H%M%SZ)
+attempt=0
+# Reserve the file exclusively so existing logs are never overwritten.
+while true; do
+  if (( attempt == 0 )); then
+    log="$dir/$stem-$timestamp.log"
+  else
+    log="$dir/$stem-$timestamp-$attempt.log"
+  fi
+  if ( set -o noclobber; : > "$log" ) 2>/dev/null; then
+    break
+  fi
+  if [[ ! -e $log ]]; then
+    echo "Unable to create proof log: $log" >&2
+    exit 2
+  fi
+  attempt=$((attempt + 1))
+done
 
 cd "$root" || exit 2
 
