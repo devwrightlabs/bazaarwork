@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
-import express, { type Express, type NextFunction, type Request, type Response } from 'express'
-import { ZodError } from 'zod'
+import express, { type Express, type Response } from 'express'
+import { apiErrorHandler } from './apiErrorHandler'
 import { initDb, db } from './db'
 import { sessionMiddleware } from './auth'
 import { createApiRouter } from './routes'
@@ -124,14 +124,7 @@ export function buildApp(): Express {
   app.use('/api', createApiRouter())
 
   // API error handler.
-  app.use('/api', (err: unknown, _req: Request, res: Response, _next: NextFunction) => {
-    if (err instanceof ZodError) {
-      return res.status(400).json({ error: 'Validation failed.', details: err.flatten() })
-    }
-    const message = err instanceof Error ? err.message : 'Unexpected server error.'
-    console.error('[api error]', message)
-    res.status(400).json({ error: message })
-  })
+  app.use('/api', apiErrorHandler)
 
   return app
 }

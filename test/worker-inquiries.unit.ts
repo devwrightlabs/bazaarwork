@@ -445,14 +445,48 @@ await test('seller profile API distinguishes an existing seller from a missing o
   }
 })
 
-await test('seller profile API returns a server error when the database fails', async () => {
+await test('seller profile API returns a generic 503 when the database fails', async () => {
   const original = env.DB
-  env.DB = { prepare() { throw new Error('database unavailable') } }
+  const originalError = console.error
+  const failure = new Error('raw internal database detail: private_users')
+  const logs: unknown[][] = []
+  console.error = (...args: unknown[]) => { logs.push(args) }
   try {
-    const r = await call(null, 'GET', '/api/sellers/seller1')
-    assert.equal(r.status, 500)
+    for (const kind of ['sellers', 'users']) {
+      for (const stage of ['initial', 'secondary', 'session']) {
+        logs.length = 0
+        env.DB = {
+          prepare(sql: string) {
+            if (stage !== 'secondary' || !/FROM users WHERE id\s*=/i.test(sql)) throw failure
+            return original.prepare(sql)
+          },
+        }
+        const headers: Record<string, string> = {}
+        if (stage === 'session') headers.authorization = 'Bearer ' + await sign('buyer1')
+        const res = await worker.fetch(new Request('https://bazaarwork.test/api/' + kind + '/seller1', { headers }), env)
+        const text = await res.text()
+        assert.equal(res.status, 503, kind + ' ' + stage)
+        assert.equal(res.headers.get('retry-after'), '30')
+        assert.deepEqual(JSON.parse(text), { error: 'Service temporarily unavailable' })
+        assert.ok(!text.includes('raw internal'))
+        assert.ok(logs.some((args) => args.includes(failure)), 'server logs the real error')
+      }
+    }
+
+    env.DB = { prepare() { throw failure } }
+    logs.length = 0
+    const other = await call(null, 'GET', '/api/categories')
+    assert.equal(other.status, 500)
+    assert.deepEqual(other.data, { error: 'Unexpected server error.' })
+    assert.ok(logs.some((args) => args.includes(failure)))
+
+    env.DB = original
+    const validation = await call(null, 'GET', '/api/gigs?sort=invalid')
+    assert.equal(validation.status, 400)
+    assert.deepEqual(validation.data, { error: 'Invalid sort parameter.' })
   } finally {
     env.DB = original
+    console.error = originalError
   }
 })
 

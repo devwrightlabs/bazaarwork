@@ -759,11 +759,48 @@ var init_seed = __esm({
 });
 
 // server/index.ts
-init_db();
 import fs2 from "node:fs";
 import path2 from "node:path";
 import express2 from "express";
+
+// server/apiErrorHandler.ts
 import { ZodError } from "zod";
+
+// shared/apiErrors.ts
+var SERVICE_UNAVAILABLE = "Service temporarily unavailable";
+var UNEXPECTED_SERVER_ERROR = "Unexpected server error.";
+function isSellerApiRequest(method, pathname) {
+  return (method === "GET" || method === "HEAD") && /^\/api\/(?:users|sellers)\/[^/]+\/?$/i.test(pathname);
+}
+function clientError(err) {
+  if (!(err instanceof Error)) return null;
+  const e = err;
+  const status = e.status ?? e.statusCode;
+  if (typeof status !== "number" || !Number.isInteger(status) || status < 400 || status > 499) return null;
+  if (e.expose === false) return { status, message: "Invalid request." };
+  if (e.type === "entity.parse.failed") return { status, message: "Invalid JSON request body." };
+  return { status, message: e.message || "Invalid request." };
+}
+
+// server/apiErrorHandler.ts
+var apiErrorHandler = (err, req, res, next) => {
+  if (err instanceof ZodError) {
+    return res.status(400).json({ error: "Validation failed.", details: err.flatten() });
+  }
+  const client = clientError(err);
+  if (client) return res.status(client.status).json({ error: client.message });
+  console.error("[api error]", err);
+  if (res.headersSent) return next(err);
+  const pathname = req.originalUrl.split("?")[0];
+  res.setHeader("Cache-Control", "no-store");
+  if (isSellerApiRequest(req.method, pathname)) {
+    return res.status(503).setHeader("Retry-After", "30").json({ error: SERVICE_UNAVAILABLE });
+  }
+  res.status(500).json({ error: UNEXPECTED_SERVER_ERROR });
+};
+
+// server/index.ts
+init_db();
 
 // server/auth.ts
 init_db();
@@ -2621,9 +2658,9 @@ function createApiRouter() {
       const sessionToken = signSessionToken(user.id);
       return res.json({ user, sessionToken, piMode: "live" });
     } catch (err) {
-      const status = err instanceof PiAuthError ? err.status : 401;
-      const message = err instanceof Error ? err.message : "Pi authentication failed.";
-      return res.status(status).json({ error: message });
+      if (err instanceof PiAuthError) return res.status(err.status).json({ error: err.message });
+      console.error("[login error]", err);
+      return res.status(500).json({ error: UNEXPECTED_SERVER_ERROR });
     }
   });
   router.get("/pegpay/price", async (req, res) => {
@@ -2883,25 +2920,31 @@ function createApiRouter() {
     })
   );
   const handlePublicProfile = h(async (req, res) => {
-    const user = await storage.getUser(String(req.params.id));
-    if (!user) return res.status(404).json({ error: "User not found." });
-    const rep = await loadReputation();
-    const [userGigs, reviews2, sellerOrders] = await Promise.all([
-      storage.listGigs({ sellerId: user.id }),
-      storage.listReviewsForUser(user.id),
-      storage.listSellerDeliveredOrders(user.id)
-    ]);
-    const onTime = computeOnTimeScore(sellerOrders, 0);
-    res.json({
-      user: publicUser(user, onTime, rep),
-      gigs: userGigs.map((g) => ({
-        ...g,
-        ...honestGigStats(rep, g.id),
-        packages: normalizeGigPackages(g.packages),
-        seller: publicUser(g.seller, onTime, rep)
-      })),
-      reviews: reviews2
-    });
+    try {
+      const user = await storage.getUser(String(req.params.id));
+      if (!user) return res.status(404).json({ error: "User not found." });
+      const rep = await loadReputation();
+      const [userGigs, reviews2, sellerOrders] = await Promise.all([
+        storage.listGigs({ sellerId: user.id }),
+        storage.listReviewsForUser(user.id),
+        storage.listSellerDeliveredOrders(user.id)
+      ]);
+      const onTime = computeOnTimeScore(sellerOrders, 0);
+      res.json({
+        user: publicUser(user, onTime, rep),
+        gigs: userGigs.map((g) => ({
+          ...g,
+          ...honestGigStats(rep, g.id),
+          packages: normalizeGigPackages(g.packages),
+          seller: publicUser(g.seller, onTime, rep)
+        })),
+        reviews: reviews2
+      });
+    } catch (err) {
+      console.error("[seller profile error]", err);
+      if (res.headersSent) throw err;
+      return res.status(503).set({ "Retry-After": "30", "Cache-Control": "no-store" }).json({ error: SERVICE_UNAVAILABLE });
+    }
   });
   router.get("/users/:id", handlePublicProfile);
   router.get("/sellers/:id", handlePublicProfile);
@@ -4680,14 +4723,7 @@ function buildApp() {
   });
   app.use("/api/health", (_req, res) => res.json({ ok: true, piMode: PI_MODE, paidUpgradesAvailable: isPaidRailConfigured(process.env) }));
   app.use("/api", createApiRouter());
-  app.use("/api", (err, _req, res, _next) => {
-    if (err instanceof ZodError) {
-      return res.status(400).json({ error: "Validation failed.", details: err.flatten() });
-    }
-    const message = err instanceof Error ? err.message : "Unexpected server error.";
-    console.error("[api error]", message);
-    res.status(400).json({ error: message });
-  });
+  app.use("/api", apiErrorHandler);
   return app;
 }
 async function main() {

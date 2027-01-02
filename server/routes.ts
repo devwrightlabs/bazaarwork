@@ -1,3 +1,4 @@
+import { SERVICE_UNAVAILABLE, UNEXPECTED_SERVER_ERROR } from '../shared/apiErrors'
 import { Router, type Request, type Response, type NextFunction } from 'express'
 import { z } from 'zod'
 import { storage } from './storage'
@@ -167,9 +168,9 @@ export function createApiRouter(): Router {
       const sessionToken = signSessionToken(user.id)
       return res.json({ user, sessionToken, piMode: 'live' })
     } catch (err) {
-      const status = err instanceof PiAuthError ? err.status : 401
-      const message = err instanceof Error ? err.message : 'Pi authentication failed.'
-      return res.status(status).json({ error: message })
+      if (err instanceof PiAuthError) return res.status(err.status).json({ error: err.message })
+      console.error('[login error]', err)
+      return res.status(500).json({ error: UNEXPECTED_SERVER_ERROR })
     }
   })
 
@@ -458,25 +459,31 @@ export function createApiRouter(): Router {
 
   // ---------- Users (public profiles) ----------
   const handlePublicProfile = h(async (req, res) => {
-    const user = await storage.getUser(String(req.params.id))
-    if (!user) return res.status(404).json({ error: 'User not found.' })
-    const rep = await loadReputation()
-    const [userGigs, reviews, sellerOrders] = await Promise.all([
-      storage.listGigs({ sellerId: user.id }),
-      storage.listReviewsForUser(user.id),
-      storage.listSellerDeliveredOrders(user.id),
-    ])
-    const onTime = computeOnTimeScore(sellerOrders, 0)
-    res.json({
-      user: publicUser(user, onTime, rep),
-      gigs: userGigs.map((g) => ({
-        ...g,
-        ...honestGigStats(rep, g.id),
-        packages: normalizeGigPackages(g.packages as Record<string, any>),
-        seller: publicUser(g.seller, onTime, rep),
-      })),
-      reviews,
-    })
+    try {
+      const user = await storage.getUser(String(req.params.id))
+      if (!user) return res.status(404).json({ error: 'User not found.' })
+      const rep = await loadReputation()
+      const [userGigs, reviews, sellerOrders] = await Promise.all([
+        storage.listGigs({ sellerId: user.id }),
+        storage.listReviewsForUser(user.id),
+        storage.listSellerDeliveredOrders(user.id),
+      ])
+      const onTime = computeOnTimeScore(sellerOrders, 0)
+      res.json({
+        user: publicUser(user, onTime, rep),
+        gigs: userGigs.map((g) => ({
+          ...g,
+          ...honestGigStats(rep, g.id),
+          packages: normalizeGigPackages(g.packages as Record<string, any>),
+          seller: publicUser(g.seller, onTime, rep),
+        })),
+        reviews,
+      })
+    } catch (err) {
+      console.error('[seller profile error]', err)
+      if (res.headersSent) throw err
+      return res.status(503).set({ 'Retry-After': '30', 'Cache-Control': 'no-store' }).json({ error: SERVICE_UNAVAILABLE })
+    }
   })
   router.get('/users/:id', handlePublicProfile)
   router.get('/sellers/:id', handlePublicProfile)
