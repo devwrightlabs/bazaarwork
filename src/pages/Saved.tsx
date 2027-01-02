@@ -110,7 +110,7 @@ export default function Saved() {
           <p style={{ marginBottom: 16 }}>
             Bookmark gigs you like so you can find them easily later.
           </p>
-          <Link to="/browse" className="btn btn-primary" style={{ display: 'inline-flex', gap: 8, padding: '8px 24px' }}>
+          <Link to="/browse" className="btn btn-primary" style={{ minHeight: 44, minWidth: 44, alignItems: 'center', justifyContent: 'center', display: 'inline-flex', gap: 8, padding: '8px 24px' }}>
             <Search size={15} /> Browse Gigs
           </Link>
         </div>

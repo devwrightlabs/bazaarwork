@@ -341,7 +341,7 @@ export default function Support() {
             <EmptyState
               title="Sign in to view your private tickets"
               description="Private support tickets are strictly scoped to your Pi account."
-              action={<Link to="/login" className="btn btn-primary">Sign in with Pi</Link>}
+              action={<Link style={{ minHeight: 44, minWidth: 44, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }} to="/login" className="btn btn-primary">Sign in with Pi</Link>}
             />
           ) : privateTickets.length === 0 ? (
             <EmptyState

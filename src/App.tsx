@@ -110,7 +110,7 @@ function NotFound() {
         headingLevel={1}
         title="Page not found"
         description="That link doesn't match any service or page on BazaarWork. Head back to explore Pi freelancers."
-        action={<Link to="/" className="btn btn-primary">Back to Home</Link>}
+        action={<Link style={{ minHeight: 44, minWidth: 44, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }} to="/" className="btn btn-primary">Back to Home</Link>}
       />
     </div>
   )

@@ -188,7 +188,7 @@ export default function GigDetail() {
           headingLevel={1}
           title="Service not found"
           description="This service may have been removed or the link may be incorrect. Browse active Pi freelancers instead."
-          action={<Link to="/browse" className="btn btn-primary" style={{ minHeight: 44, display: 'inline-flex', alignItems: 'center' }}>Browse Gigs</Link>}
+          action={<Link to="/browse" className="btn btn-primary" style={{ minWidth: 44, justifyContent: 'center', minHeight: 44, display: 'inline-flex', alignItems: 'center' }}>Browse Gigs</Link>}
         />
       </div>
     )
