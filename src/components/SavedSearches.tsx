@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
+import { onAuthSessionInvalidated } from '../lib/authSync'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import { BellRing, BookmarkPlus, Check, Pencil, RefreshCw, Search, Trash2, X } from 'lucide-react'
@@ -52,33 +53,63 @@ function useSavedSearches(uid: string) {
 function useNewMatches(list: SavedSearch[]) {
   const [state, setState] = useState<NewState>({ status: 'idle' })
   const runId = useRef(0)
+  const controllerRef = useRef<AbortController | null>(null)
+  const active = useRef(false)
+
+  useLayoutEffect(() => {
+    active.current = true
+    const stop = () => {
+      active.current = false
+      runId.current++
+      controllerRef.current?.abort()
+      controllerRef.current = null
+    }
+    const unsubscribe = onAuthSessionInvalidated(stop)
+    return () => {
+      unsubscribe()
+      stop()
+    }
+  }, [])
+
   const check = useCallback(async () => {
+    if (!active.current) return
+    controllerRef.current?.abort()
+    controllerRef.current = null
     const id = ++runId.current
     if (list.length === 0) {
       setState({ status: 'done', counts: {} })
       return
     }
+    const controller = new AbortController()
+    controllerRef.current = controller
     setState({ status: 'loading' })
     try {
       const results = await Promise.all(
         list.map(async (s) => {
+          if (controller.signal.aborted || !active.current) throw new DOMException('Aborted', 'AbortError')
           const gigs = await api.gigs({
             category: s.category || undefined,
             q: s.query || undefined,
             minBudget: s.minBudget > 0 ? s.minBudget : undefined,
             maxBudget: s.maxBudget < 500 ? s.maxBudget : undefined,
-          })
+          }, controller.signal)
           return [s.id, newMatchesSince(gigs, s, s.lastCheckedAt).length] as const
         }),
       )
-      if (id !== runId.current) return
+      if (id !== runId.current || !active.current) return
       setState({ status: 'done', counts: Object.fromEntries(results) })
     } catch {
-      if (id === runId.current) setState({ status: 'error' })
+      controller.abort()
+      if (id === runId.current && active.current) setState({ status: 'error' })
     }
   }, [list])
   useEffect(() => {
     void check()
+    return () => {
+      runId.current++
+      controllerRef.current?.abort()
+      controllerRef.current = null
+    }
   }, [check])
   return { state, recheck: check }
 }

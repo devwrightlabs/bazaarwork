@@ -289,4 +289,78 @@ test('attachments being sent are rejected when a link is unsafe', () => {
   }
 }
 
+
+{
+  const { AUTH_SYNC_KEY, AUTH_SYNC_CHANNEL, publishAuthChange, subscribeAuthChanges } = await import('../src/lib/authSync')
+  const g = globalThis as Record<string, unknown>
+  const previousWindow = g.window
+  const hadWindow = 'window' in g
+  const previousChannel = g.BroadcastChannel
+  const map = new Map<string, string>()
+  const listeners = new Set<(e: unknown) => void>()
+  const storage = {
+    getItem: (k: string) => map.get(k) ?? null,
+    setItem: (k: string, v: string) => { map.set(k, v) },
+    removeItem: (k: string) => { map.delete(k) },
+  }
+  g.window = {
+    localStorage: storage,
+    addEventListener: (type: string, fn: (e: unknown) => void) => { if (type === 'storage') listeners.add(fn) },
+    removeEventListener: (type: string, fn: (e: unknown) => void) => { if (type === 'storage') listeners.delete(fn) },
+  }
+  const OriginalChannel = previousChannel as typeof BroadcastChannel
+  const channels: BroadcastChannel[] = []
+  // Wrap channels so the test closes every channel and exits cleanly.
+  class TrackedChannel extends OriginalChannel {
+    constructor(name: string) { super(name); channels.push(this) }
+  }
+  g.BroadcastChannel = TrackedChannel
+  const received: Array<{ type: string }> = []
+  let unsubscribe = () => {}
+  try {
+    unsubscribe = subscribeAuthChanges((change) => { received.push(change) })
+    const wait = () => new Promise((resolve) => setTimeout(resolve, 30))
+    publishAuthChange({ type: 'signout' })
+    await wait()
+    const dedupValue = map.get(AUTH_SYNC_KEY)!
+    for (const fn of listeners) fn({ key: AUTH_SYNC_KEY, newValue: dedupValue, storageArea: storage })
+    test('cross-tab sign-out notification is delivered once across both transports', () => {
+      assert.deepEqual(received.map((c) => c.type), ['signout'])
+      assert.equal(dedupValue.includes('sessionToken'), false)
+    });
+
+    received.length = 0
+    for (const fn of listeners) fn({ key: 'bw_session_token', newValue: null, storageArea: storage });
+    for (const fn of listeners) fn({ key: 'bw_session_token', newValue: 'user_b.signature', storageArea: storage });
+    for (const fn of listeners) fn({ key: 'unrelated', newValue: 'x', storageArea: storage });
+    for (const fn of listeners) fn({ key: 'bw_session_token', newValue: null, storageArea: {} });
+    test('session storage events report sign-out and account changes only for shared storage', () => {
+      assert.deepEqual(received, [{ type: 'signout' }, { type: 'signin', userId: 'user_b' }])
+    });
+
+    unsubscribe();
+    received.length = 0;
+    g.BroadcastChannel = undefined;
+    unsubscribe = subscribeAuthChanges((change) => { received.push(change) });
+    publishAuthChange({ type: 'signin', userId: 'user_b', piUid: 'pi_b' });
+    for (const fn of listeners) fn({ key: AUTH_SYNC_KEY, newValue: map.get(AUTH_SYNC_KEY), storageArea: storage });
+    test('cross-tab account changes still work through storage without BroadcastChannel', () => {
+      assert.equal(received.length, 1);
+      assert.equal(received[0].type, 'signin');
+      assert.ok(AUTH_SYNC_CHANNEL);
+    });
+
+    unsubscribe();
+    test('cross-tab authentication listener is removed on cleanup', () => {
+      assert.equal(listeners.size, 0);
+    });
+  } finally {
+    unsubscribe();
+    for (const channel of channels) channel.close();
+    g.BroadcastChannel = previousChannel;
+    if (hadWindow) g.window = previousWindow;
+    else delete g.window;
+  }
+}
+
 console.log('\n' + passed + ' saved search and attachment tests passed')

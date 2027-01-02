@@ -1,3 +1,4 @@
+import { publishAuthChange } from './authSync'
 import type { FeatureFlagRow, FeatureFlagAuditRow, ProposalTemplate } from '../../shared/featureFlags'
 import type {
   Category,
@@ -59,9 +60,18 @@ export function setStoredSessionToken(token: string | null): void {
   } catch {
     /* ignore storage errors in restricted WebViews */
   }
+  if (token) {
+    try { sessionStorage.setItem(SESSION_TOKEN_KEY, token) } catch { /* ignore */ }
+  } else {
+    clearTabSessionToken()
+  }
+}
+
+// A different tab changed the session. Remove only this tab's fallback token
+// without overwriting the shared token that the other tab may have written.
+export function clearTabSessionToken(): void {
   try {
-    if (token) sessionStorage.setItem(SESSION_TOKEN_KEY, token)
-    else sessionStorage.removeItem(SESSION_TOKEN_KEY)
+    sessionStorage.removeItem(SESSION_TOKEN_KEY)
   } catch {
     /* ignore */
   }
@@ -89,7 +99,11 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
     }
   }
   if (!res.ok) {
-    if (res.status === 401) setStoredSessionToken(null)
+    if (res.status === 401) {
+      const hadToken = getStoredSessionToken() !== null
+      setStoredSessionToken(null)
+      if (hadToken) publishAuthChange({ type: 'signout' })
+    }
     throw new ApiError(data?.error || `Request failed (${res.status})`, res.status)
   }
   return data as T
@@ -131,7 +145,7 @@ export const api = {
 
   // catalog
   categories: () => request<Category[]>('/categories'),
-  gigs: (params: { category?: string; q?: string; minBudget?: number; maxBudget?: number; sort?: GigSort } = {}) => {
+  gigs: (params: { category?: string; q?: string; minBudget?: number; maxBudget?: number; sort?: GigSort } = {}, signal?: AbortSignal) => {
     const qs = new URLSearchParams()
     if (params.category) qs.set('category', params.category)
     if (params.q) qs.set('q', params.q)
@@ -139,7 +153,7 @@ export const api = {
     if (params.maxBudget != null) qs.set('maxBudget', String(params.maxBudget))
     if (params.sort) qs.set('sort', params.sort)
     const suffix = qs.toString() ? `?${qs.toString()}` : ''
-    return request<Gig[]>(`/gigs${suffix}`)
+    return request<Gig[]>(`/gigs${suffix}`, signal ? { signal } : {})
   },
   gig: (id: string) => request<Gig & { reviews: GigReview[] }>(`/gigs/${id}`),
   myGigs: () => request<Gig[]>('/me/gigs'),
