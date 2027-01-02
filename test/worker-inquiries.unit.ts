@@ -456,7 +456,7 @@ await test('seller profile API returns a server error when the database fails', 
   }
 })
 
-await test('seller page HTML returns 404 with noindex for missing sellers and 200 for an existing seller', async () => {
+await test('seller page HTML returns 404 for missing sellers, 200 for existing sellers, and 503 on database errors', async () => {
   const indexHtml = readFileSync(new URL('../index.html', import.meta.url), 'utf8')
   const originalAssets = env.ASSETS
   const originalDb = env.DB
@@ -485,9 +485,25 @@ await test('seller page HTML returns 404 with noindex for missing sellers and 20
     assert.deepEqual(writes, [])
 
     env.DB = { prepare() { throw new Error('database unavailable') } }
-    const transient = await get('/seller/seller1')
-    assert.equal(transient.status, 200)
-    assert.equal(transient.headers.get('x-robots-tag'), null)
+    for (const path of ['/seller/seller1', '/seller/seller1/']) {
+      const transient = await get(path)
+      const html = await transient.text()
+      assert.equal(transient.status, 503, path)
+      assert.equal(transient.headers.get('retry-after'), '30', path)
+      assert.equal(transient.headers.get('x-robots-tag'), 'noindex, nofollow', path)
+      assert.equal(transient.headers.get('cache-control'), 'no-store', path)
+      assert.ok(html.includes('<meta name="robots" content="noindex, nofollow">'), path)
+      assert.ok(!html.includes('rel="canonical"'), path)
+    }
+    env.DB = { prepare() { return { bind() { return { async first() { throw new Error('lookup failed') } } } } } }
+    const lookupError = await get('/seller/seller1')
+    assert.equal(lookupError.status, 503)
+    assert.equal(lookupError.headers.get('retry-after'), '30')
+
+    env.DB = originalDb
+    const recovered = await get('/seller/seller1')
+    assert.equal(recovered.status, 200)
+    assert.equal(recovered.headers.get('retry-after'), null)
   } finally {
     env.ASSETS = originalAssets
     env.DB = originalDb

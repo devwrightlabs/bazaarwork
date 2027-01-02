@@ -99,10 +99,10 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
     }
   }
   if (!res.ok) {
-    if (res.status === 401) {
-      const hadToken = getStoredSessionToken() !== null
+    if (res.status === 401 && token === getStoredSessionToken()) {
+      // A delayed 401 from an earlier session must not clear a newer one.
       setStoredSessionToken(null)
-      if (hadToken) publishAuthChange({ type: 'signout' })
+      if (token !== null) publishAuthChange({ type: 'signout' })
     }
     const error = typeof data === 'object' && data !== null && 'error' in data ? data.error : undefined
     throw new ApiError(typeof error === 'string' && error ? error : `Request failed (${res.status})`, res.status)

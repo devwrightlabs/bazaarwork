@@ -113,6 +113,11 @@ async function scenario(mode) {
           return add(type, listener, options);
         };
       }
+      window.__authMessages = [];
+      if (window.BroadcastChannel) {
+        const monitor = new window.BroadcastChannel('bazaarwork_auth');
+        monitor.onmessage = (event) => window.__authMessages.push(event.data);
+      }
       window.__queryLog = [];
       const originalFetch = window.fetch.bind(window);
       window.fetch = (input, init) => {
@@ -252,6 +257,15 @@ async function scenario(mode) {
     holdMe = false;
     releaseMe();
     await inspect(tabB, 'signing in as Bob in tab A shows Bob in tab B', B);
+    const storedNotice = await tabB.evaluate(() => JSON.parse(localStorage.getItem('bw_auth_sync')));
+    assert.deepEqual(Object.keys(storedNotice).sort(), ['id', 'type']);
+    assert.equal(storedNotice.type, 'signin');
+    if (mode !== 'storage') {
+      const notices = await tabB.evaluate(() => window.__authMessages.filter((m) => m.type === 'signin'));
+      assert.ok(notices.length > 0);
+      for (const notice of notices) assert.deepEqual(Object.keys(notice).sort(), ['id', 'type']);
+    }
+    pass(mode + ': sign-in notification contains no user identifiers');
     await unchanged(tabB, markerB);
 
     if (mode === 'both') {

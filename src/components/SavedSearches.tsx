@@ -34,8 +34,8 @@ type NewState =
 const tap: CSSProperties = { minHeight: 44, minWidth: 44 }
 
 export function useSavedSearchUid(): string | null {
-  const { user, loading } = useAuth()
-  return !loading && user && savedSearchesKey(user.piUid) ? user.piUid : null
+  const { user, loading, authSyncPending } = useAuth()
+  return !loading && !authSyncPending && user && savedSearchesKey(user.piUid) ? user.piUid : null
 }
 
 function useSavedSearches(uid: string) {

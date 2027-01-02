@@ -5,12 +5,13 @@ const SESSION_TOKEN_KEY = 'bw_session_token'
 
 export type AuthChange =
   | { type: 'signout' }
-  | { type: 'signin'; userId: string; piUid?: string }
+  | { type: 'signin' }
 
 type Message = AuthChange & { id: string }
 
 let counter = 0
 const sessionListeners = new Set<() => void>()
+const activeChannels = new Set<BroadcastChannel>()
 
 // Synchronously stop work belonging to the previous session in this tab.
 export function invalidateAuthSession(): void {
@@ -27,23 +28,29 @@ function parseMessage(value: unknown): Message | null {
   const m = value as Record<string, unknown>
   if (typeof m.id !== 'string') return null
   if (m.type === 'signout') return { type: 'signout', id: m.id }
-  if (m.type === 'signin' && typeof m.userId === 'string') {
-    return { type: 'signin', userId: m.userId, ...(typeof m.piUid === 'string' ? { piUid: m.piUid } : {}), id: m.id }
-  }
+  if (m.type === 'signin') return { type: 'signin', id: m.id }
   return null
 }
 
 export function publishAuthChange(change: AuthChange): void {
   counter++
   const message: Message = {
-    ...change,
+    type: change.type,
     id: Date.now().toString(36) + '-' + counter.toString(36) + '-' + Math.random().toString(36).slice(2),
   }
   try {
     if (typeof BroadcastChannel !== 'undefined') {
-      const channel = new BroadcastChannel(AUTH_SYNC_CHANNEL)
-      channel.postMessage(message)
-      channel.close()
+      const active = activeChannels.values().next().value as BroadcastChannel | undefined
+      if (active) {
+        // Reuse the listener's channel so closing a short-lived channel cannot
+        // interrupt delivery to other tabs.
+        active.postMessage(message)
+      } else {
+        const channel = new BroadcastChannel(AUTH_SYNC_CHANNEL)
+        channel.postMessage(message)
+        // Keep the channel open briefly to allow asynchronous delivery.
+        setTimeout(() => channel.close(), 1000)
+      }
     }
   } catch {
     // Fall back to the storage event below.
@@ -74,7 +81,7 @@ export function subscribeAuthChanges(handler: (change: AuthChange) => void): () 
       try { deliver(JSON.parse(e.newValue)) } catch { /* ignore malformed notifications */ }
     } else if (e.key === SESSION_TOKEN_KEY) {
       if (e.newValue === null) handler({ type: 'signout' })
-      else handler({ type: 'signin', userId: e.newValue.split('.')[0] })
+      else handler({ type: 'signin' })
     } else if (e.key === null) {
       handler({ type: 'signout' })
     }
@@ -85,6 +92,7 @@ export function subscribeAuthChanges(handler: (change: AuthChange) => void): () 
     if (typeof BroadcastChannel !== 'undefined') {
       channel = new BroadcastChannel(AUTH_SYNC_CHANNEL)
       channel.onmessage = (e: MessageEvent) => deliver(e.data)
+      activeChannels.add(channel)
     }
   } catch {
     channel = null
@@ -92,6 +100,9 @@ export function subscribeAuthChanges(handler: (change: AuthChange) => void): () 
   window.addEventListener('storage', onStorage)
   return () => {
     window.removeEventListener('storage', onStorage)
-    channel?.close()
+    if (channel) {
+      activeChannels.delete(channel)
+      channel.close()
+    }
   }
 }
