@@ -2634,6 +2634,37 @@ async function countOnceInMemory(store, key, increment) {
 }
 var workerMemory = new MemoryBoostDedupe();
 
+// shared/headRoutes.ts
+var PUBLIC_HEAD_ROUTES = /* @__PURE__ */ new Set([
+  "/api/health",
+  "/api/categories",
+  "/api/gigs",
+  "/api/features",
+  "/api/rates/pi-usd",
+  "/api/pegpay/price",
+  "/validation-key.txt"
+]);
+var PUBLIC_HEAD_PATTERNS = [
+  /^\/api\/gigs\/([^/]+)$/,
+  /^\/api\/(?:users|sellers)\/([^/]+)$/
+];
+function isPublicHeadAllowed(path3) {
+  return PUBLIC_HEAD_ROUTES.has(path3) || PUBLIC_HEAD_PATTERNS.some((pattern) => pattern.test(path3));
+}
+
+// server/headGuard.ts
+var headGuard = (req, res, next) => {
+  if (req.method === "HEAD") {
+    const path3 = new URL(req.originalUrl, "http://localhost").pathname;
+    const lower = path3.toLowerCase();
+    if ((lower === "/api" || lower.startsWith("/api/")) && !isPublicHeadAllowed(path3)) {
+      res.status(405).set("Allow", "GET").end();
+      return;
+    }
+  }
+  next();
+};
+
 // shared/inquiryAttachments.ts
 var INQUIRY_ATTACHMENT_DATA_TYPES = /* @__PURE__ */ new Set([
   "text/plain",
@@ -2821,6 +2852,7 @@ async function loadReputation() {
 }
 function createApiRouter() {
   const router = Router();
+  router.use(headGuard);
   router.use((req, res, next) => {
     if (req.method !== "PATCH") return next();
     const raw = String(req.originalUrl || req.url || "").split("?")[0];
@@ -4864,6 +4896,7 @@ function buildApp() {
     if (req.method === "OPTIONS") return res.sendStatus(204);
     next();
   });
+  app.use(headGuard);
   app.use(sessionMiddleware());
   app.get("/og-image.png", (_req, res) => {
     const candidates = [

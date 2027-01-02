@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { mock } from 'node:test'
 import { spawn } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { createInterface } from 'node:readline'
@@ -15,7 +16,7 @@ const { db, pool } = dbModule
 const { users, gigs, gigBoosts } = await import('../shared/schema')
 const { createApiRouter } = await import('../server/routes')
 const { apiErrorHandler } = await import('../server/apiErrorHandler')
-const { sessionMiddleware } = await import('../server/auth')
+const { sessionMiddleware, signSessionToken } = await import('../server/auth')
 
 const proc = spawn('python3', [new URL('./sqlite-bridge.py', import.meta.url).pathname], { stdio: ['pipe', 'pipe', 'inherit'] })
 const lines = createInterface({ input: proc.stdout })[Symbol.asyncIterator]()
@@ -76,7 +77,10 @@ try {
     { path: '/api/gigs', status: 200 },
     { path: '/api/gigs/' + gigId, status: 200 },
     { path: '/api/gigs/missing', status: 404 },
-    { path: '/api/me/gigs', status: 401 },
+    { path: '/api/categories', status: 200 },
+    { path: '/api/sellers/' + sellerId, status: 200 },
+    { path: '/api/users/' + sellerId, status: 200 },
+    { path: '/api/features', status: 200 },
   ]
 
   for (const backend of ['Worker', 'Express'] as const) {
@@ -95,13 +99,72 @@ try {
           }
           return { status: res.status, headers, body: res.text ?? '' }
         }
-        const get = await read('GET')
-        const head = await read('HEAD')
+        // Keep timestamp-dependent bodies, such as feature flags, identical across requests.
+        mock.timers.enable({ apis: ['Date'], now: Date.now() })
+        let get: Awaited<ReturnType<typeof read>>
+        let head: Awaited<ReturnType<typeof read>>
+        try {
+          get = await read('GET')
+          head = await read('HEAD')
+        } finally {
+          mock.timers.reset()
+        }
         assert.equal(get.status, route.status, location + ' GET: ' + get.body)
         assert.equal(head.status, get.status, location)
         assert.ok(get.body.length > 0, location + ' GET should return a body')
         assert.equal(head.body, '', location + ' HEAD should return no body')
         assert.deepEqual(head.headers, get.headers, location)
+      }
+    })
+  }
+
+  await test('Worker HEAD succeeds for health and the validation key', async () => {
+    const headEnv = { ...env, VALIDATION_KEY_TXT: 'test-validation-key' }
+    for (const path of ['/api/health', '/validation-key.txt']) {
+      const res = await worker.fetch(new Request('https://bazaarwork.test' + path, { method: 'HEAD' }), headEnv)
+      assert.equal(res.status, 200, path)
+      assert.equal(await res.text(), '', path)
+    }
+  })
+
+  for (const backend of ['Worker', 'Express'] as const) {
+    await test(backend + ' HEAD returns 405 outside the public read-only allowlist', async () => {
+      const health = await worker.fetch(new Request('https://bazaarwork.test/api/health'), env)
+      for (const path of [
+        '/api/inquiries',
+        '/api/inquiries/example/messages',
+        '/api/orders/example/deliverables/file/download',
+        '/api/me/gigs',
+        '/api/auth/me',
+        '/api/admin/features',
+        '/api/gigs/' + gigId + '/extra',
+        '/api/unknown',
+      ]) {
+        if (backend === 'Worker') {
+          const init = { method: 'HEAD', headers: { Authorization: 'Bearer ' + signSessionToken(sellerId) } }
+          const res = await worker.fetch(new Request('https://bazaarwork.test' + path, init), {
+            ...env,
+            DB: { prepare() { throw new Error('Blocked HEAD must not access the database') } },
+          })
+          assert.equal(res.status, 405, backend + ' ' + path)
+          assert.equal(res.headers.get('Allow'), 'GET', path)
+          assert.equal(await res.text(), '', path)
+          for (const name of ['content-security-policy', 'x-content-type-options', 'referrer-policy', 'permissions-policy']) {
+            assert.ok(health.headers.get(name), name)
+            assert.equal(res.headers.get(name), health.headers.get(name), path + ' ' + name)
+          }
+        } else {
+          const res = await request(app).head(path).set('Authorization', 'Bearer ' + signSessionToken(sellerId))
+          assert.equal(res.status, 405, backend + ' ' + path)
+          assert.equal(res.headers.allow, 'GET', path)
+          assert.equal(res.text ?? '', '', path)
+          const get = await request(app).get('/api/inquiries/example/messages')
+          assert.equal(get.status, 401, 'Express GET still requires authentication')
+        }
+      }
+      if (backend === 'Worker') {
+        const get = await worker.fetch(new Request('https://bazaarwork.test/api/inquiries/example/messages'), env)
+        assert.equal(get.status, 401, 'Worker GET still requires authentication')
       }
     })
   }

@@ -58,6 +58,7 @@ import { buildReputationIndex, honestGigStats, honestUserStats, honestSellerLeve
 import { parsePagination } from '../shared/pagination'
 import { applySponsoredPlacement, selectBoostsByGig } from '../shared/placement'
 import { boostDedupeKey, countOnceInWorker } from '../shared/boostTracking'
+import { isPublicHeadAllowed } from '../shared/headRoutes'
 
 function mapD1FeatureFlag(r: Record<string, unknown>): FeatureFlagRow {
   return {
@@ -2211,7 +2212,14 @@ const router = {
 
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
-    if (request.method.toUpperCase() === 'HEAD' && new URL(request.url).pathname.startsWith('/api')) {
+    const path = new URL(request.url).pathname
+    if (request.method.toUpperCase() === 'HEAD' && path.startsWith('/api')) {
+      if (!isPublicHeadAllowed(path)) {
+        const headers = new Headers(json(null).headers)
+        headers.delete('Content-Type')
+        headers.set('Allow', 'GET')
+        return new Response(null, { status: 405, headers })
+      }
       // API routes match GET explicitly; answer HEAD through the same handler.
       const response = await router.fetch(new Request(request, { method: 'GET' }), env)
       await response.body?.cancel()
