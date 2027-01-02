@@ -457,6 +457,14 @@ export const storage = {
     return db.select().from(gigBoosts).where(eq(gigBoosts.sellerId, sellerId)).orderBy(desc(gigBoosts.createdAt))
   },
 
+  async getActiveGigBoostOwner(boostId: string) {
+    const [row] = await db
+      .select({ sellerId: gigBoosts.sellerId })
+      .from(gigBoosts)
+      .where(and(eq(gigBoosts.id, boostId), eq(gigBoosts.status, 'active'), gt(gigBoosts.expiresAt, new Date())))
+    return row
+  },
+
   async incrementBoostMetric(boostId: string, field: 'impressions' | 'clicks') {
     const col = field === 'impressions' ? gigBoosts.impressions : gigBoosts.clicks
     const [row] = await db

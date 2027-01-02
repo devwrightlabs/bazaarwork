@@ -1367,6 +1367,10 @@ var storage = {
   async listSellerGigBoosts(sellerId) {
     return db.select().from(gigBoosts).where(eq(gigBoosts.sellerId, sellerId)).orderBy(desc(gigBoosts.createdAt));
   },
+  async getActiveGigBoostOwner(boostId) {
+    const [row] = await db.select({ sellerId: gigBoosts.sellerId }).from(gigBoosts).where(and(eq(gigBoosts.id, boostId), eq(gigBoosts.status, "active"), gt(gigBoosts.expiresAt, /* @__PURE__ */ new Date())));
+    return row;
+  },
   async incrementBoostMetric(boostId, field) {
     const col = field === "impressions" ? gigBoosts.impressions : gigBoosts.clicks;
     const [row] = await db.update(gigBoosts).set(field === "impressions" ? { impressions: sql2`${col} + 1` } : { clicks: sql2`${col} + 1` }).where(and(eq(gigBoosts.id, boostId), eq(gigBoosts.status, "active"), gt(gigBoosts.expiresAt, /* @__PURE__ */ new Date()))).returning({ id: gigBoosts.id });
@@ -2566,6 +2570,63 @@ function applySponsoredPlacement(list, sort, placementOf, onTimeOf) {
   }
   return list;
 }
+
+// shared/boostTracking.ts
+var BOOST_DEDUPE_MS = 30 * 60 * 1e3;
+async function boostDedupeKey(ip, boostId, type, secret) {
+  const input = JSON.stringify(["bazaarwork-boost-tracking", secret?.trim() ?? "", ip]);
+  const digest = await globalThis.crypto.subtle.digest("SHA-256", new TextEncoder().encode(input));
+  const hashedIp = Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
+  return hashedIp + "/" + encodeURIComponent(boostId) + "/" + type;
+}
+var MemoryBoostDedupe = class {
+  constructor(maxEntries = 1e4) {
+    this.maxEntries = maxEntries;
+  }
+  maxEntries;
+  entries = /* @__PURE__ */ new Map();
+  has(key) {
+    const expires = this.entries.get(key);
+    if (expires === void 0) return false;
+    if (expires <= Date.now()) {
+      this.entries.delete(key);
+      return false;
+    }
+    return true;
+  }
+  set(key, expires = Date.now() + BOOST_DEDUPE_MS) {
+    this.entries.delete(key);
+    if (this.entries.size >= this.maxEntries) {
+      const now = Date.now();
+      for (const [k, value] of this.entries) {
+        if (value <= now) this.entries.delete(k);
+      }
+      while (this.entries.size >= this.maxEntries) {
+        const oldest = this.entries.keys().next().value;
+        if (oldest === void 0) break;
+        this.entries.delete(oldest);
+      }
+    }
+    this.entries.set(key, expires);
+    return expires;
+  }
+  delete(key) {
+    this.entries.delete(key);
+  }
+};
+async function countOnceInMemory(store, key, increment) {
+  if (store.has(key)) return "duplicate";
+  store.set(key);
+  try {
+    if (await increment()) return "counted";
+  } catch (err) {
+    store.delete(key);
+    throw err;
+  }
+  store.delete(key);
+  return "missing";
+}
+var workerMemory = new MemoryBoostDedupe();
 
 // shared/inquiryAttachments.ts
 var INQUIRY_ATTACHMENT_DATA_TYPES = /* @__PURE__ */ new Set([
@@ -3885,22 +3946,27 @@ function createApiRouter() {
       res.json({ boosts });
     })
   );
-  router.post(
-    "/boosts/gigs/:boostId/impression",
-    h(async (req, res) => {
-      const updated = await storage.incrementBoostMetric(String(req.params.boostId), "impressions");
-      if (!updated) return res.status(404).json({ error: "Not found." });
-      res.json({ ok: true });
-    })
-  );
-  router.post(
-    "/boosts/gigs/:boostId/click",
-    h(async (req, res) => {
-      const updated = await storage.incrementBoostMetric(String(req.params.boostId), "clicks");
-      if (!updated) return res.status(404).json({ error: "Not found." });
-      res.json({ ok: true });
-    })
-  );
+  const boostTracking = new MemoryBoostDedupe();
+  for (const metric of ["impression", "click"]) {
+    router.post(
+      "/boosts/gigs/:boostId/" + metric,
+      h(async (req, res) => {
+        const boostId = String(req.params.boostId);
+        const boost = await storage.getActiveGigBoostOwner(boostId);
+        if (!boost) return res.status(404).json({ error: "Not found." });
+        if (req.currentUser?.id !== boost.sellerId) {
+          const key = await boostDedupeKey(req.ip || req.socket.remoteAddress || "unknown", boostId, metric, process.env.SESSION_SECRET);
+          const result2 = await countOnceInMemory(
+            boostTracking,
+            key,
+            async () => Boolean(await storage.incrementBoostMetric(boostId, metric === "impression" ? "impressions" : "clicks"))
+          );
+          if (result2 === "missing") return res.status(404).json({ error: "Not found." });
+        }
+        res.json({ ok: true });
+      })
+    );
+  }
   router.get(
     "/subscriptions/pro/me",
     requireAuth,

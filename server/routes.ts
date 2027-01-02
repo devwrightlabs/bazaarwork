@@ -36,6 +36,7 @@ import {
 import { normalizeGigPackages, getPackageForTier, normalizeTierKey, computeOnTimeScore, type OnTimeStats, type PortfolioItem } from '../shared/marketplace'
 import { parsePagination } from '../shared/pagination'
 import { applySponsoredPlacement, selectBoostsByGig } from '../shared/placement'
+import { boostDedupeKey, countOnceInMemory, MemoryBoostDedupe } from '../shared/boostTracking'
 import { checkInquiryAttachments, safeStoredInquiryAttachments } from '../shared/inquiryAttachments'
 import { attachUser, requireAuth, requireApprovedFreelancer, signSessionToken } from './auth'
 import {
@@ -1367,23 +1368,25 @@ export function createApiRouter(): Router {
     }),
   )
 
-  router.post(
-    '/boosts/gigs/:boostId/impression',
-    h(async (req, res) => {
-      const updated = await storage.incrementBoostMetric(String(req.params.boostId), 'impressions')
-      if (!updated) return res.status(404).json({ error: 'Not found.' })
-      res.json({ ok: true })
-    }),
-  )
-
-  router.post(
-    '/boosts/gigs/:boostId/click',
-    h(async (req, res) => {
-      const updated = await storage.incrementBoostMetric(String(req.params.boostId), 'clicks')
-      if (!updated) return res.status(404).json({ error: 'Not found.' })
-      res.json({ ok: true })
-    }),
-  )
+  const boostTracking = new MemoryBoostDedupe()
+  for (const metric of ['impression', 'click'] as const) {
+    router.post(
+      '/boosts/gigs/:boostId/' + metric,
+      h(async (req, res) => {
+        const boostId = String(req.params.boostId)
+        const boost = await storage.getActiveGigBoostOwner(boostId)
+        if (!boost) return res.status(404).json({ error: 'Not found.' })
+        if (req.currentUser?.id !== boost.sellerId) {
+          const key = await boostDedupeKey(req.ip || req.socket.remoteAddress || 'unknown', boostId, metric, process.env.SESSION_SECRET)
+          const result = await countOnceInMemory(boostTracking, key, async () =>
+            Boolean(await storage.incrementBoostMetric(boostId, metric === 'impression' ? 'impressions' : 'clicks')),
+          )
+          if (result === 'missing') return res.status(404).json({ error: 'Not found.' })
+        }
+        res.json({ ok: true })
+      }),
+    )
+  }
 
   // Verified Pioneer Pro Subscription (190 Pi/mo)
   router.get(

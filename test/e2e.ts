@@ -797,6 +797,7 @@ console.log('\n[q] Monetization & Anti-Leakage Suite (4 BUILD NOW Features)')
   const boostSpotId = boostSpot.body.boost.id as string
 
   await request(app).post(`/api/boosts/gigs/${boostSpotId}/impression`).send({})
+  await request(app).post(`/api/boosts/gigs/${boostSpotId}/impression`).set('X-Forwarded-For', '198.51.100.21').send({})
   await request(app).post(`/api/boosts/gigs/${boostSpotId}/impression`).send({})
   const clickRes = await request(app).post(`/api/boosts/gigs/${boostSpotId}/click`).send({})
   assertStatus('POST /api/boosts/gigs/:id/click → 200', clickRes, 200)
