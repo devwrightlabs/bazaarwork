@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { flushSync } from 'react-dom'
 import type { PiMode, SessionUser } from '../types'
 import { api, ApiError, clearTabSessionToken, getStoredSessionToken } from '../lib/api'
-import { authenticateWithPi, isPiBrowserEnvironment } from '../lib/pi'
+import { authenticateWithPi, isPiBrowserEnvironment, logPiDetection } from '../lib/pi'
 import { clearLegacySavedSearches, SAVED_SEARCHES_KEY } from '../lib/savedSearches'
 import { invalidateAuthSession, publishAuthChange, subscribeAuthChanges, type AuthTransport } from '../lib/authSync'
 
@@ -15,6 +15,26 @@ interface AuthContextValue {
   refresh: () => Promise<SessionUser | null>
   setUser: (user: SessionUser) => void
   authSyncPending: boolean
+}
+
+// Per-tab: sessionStorage survives a reload but is not shared with other tabs.
+const SIGNED_OUT_KEY = 'bw_signed_out'
+
+function setSignedOutFlag(signedOut: boolean): void {
+  try {
+    if (signedOut) sessionStorage.setItem(SIGNED_OUT_KEY, '1')
+    else sessionStorage.removeItem(SIGNED_OUT_KEY)
+  } catch {
+    // Ignore unavailable storage in restricted WebViews.
+  }
+}
+
+function hasSignedOutFlag(): boolean {
+  try {
+    return sessionStorage.getItem(SIGNED_OUT_KEY) === '1'
+  } catch {
+    return false
+  }
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null)
@@ -185,6 +205,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       authVersion.current++
       cancelRetryWait.current?.()
       if (change.type === 'signout') {
+        setSignedOutFlag(true)
         remoteSignInPending.current = false
         previousSession.current = null
         confirmedToken.current = null
@@ -226,6 +247,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     // loginPi completes the server login (including its session cookie) and
     // persists any returned token before this tab notifies the other tabs.
     const res = await api.loginPi(accessToken)
+    setSignedOutFlag(false)
     authVersion.current++
     cancelRetryWait.current?.()
     remoteSignInPending.current = false
@@ -240,13 +262,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [setUser])
 
   useEffect(() => {
+    // Log on every page load, including signed-in and deliberately signed-out loads.
+    logPiDetection()
     let cancelled = false
     ;(async () => {
       const version = authVersion.current
       const existing = await refresh()
       // Auto-authenticate on load when running inside Pi Browser / PiNet if not already signed in.
       // Never blocks normal browser viewing if opened outside Pi Browser.
-      if (!cancelled && !existing && version === authVersion.current && isPiBrowserEnvironment()) {
+      if (!cancelled && !existing && version === authVersion.current && !hasSignedOutFlag() && isPiBrowserEnvironment()) {
         try {
           await signIn()
         } catch {
@@ -261,6 +285,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [refresh, signIn])
 
   const signOut = useCallback(async () => {
+    setSignedOutFlag(true)
     clearLegacySavedSearches()
     authVersion.current++
     cancelRetryWait.current?.()

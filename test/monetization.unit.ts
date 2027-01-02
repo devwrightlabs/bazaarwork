@@ -648,6 +648,46 @@ await test('Pi sandbox detection matches sandbox.minepi.com hostname, referrer, 
 })
 
 
+await test('Pi environment detection requires a Pi signal and does not treat every iframe as Pi Browser', async () => {
+  const { isPiBrowserEnvironment, piInitOptions } = await import('../src/lib/pi')
+  const g = globalThis as any
+  const saved = ['window', 'document', 'navigator'].map((key) => [key, Object.getOwnPropertyDescriptor(g, key)] as const)
+  const set = (key: string, value: unknown) => Object.defineProperty(g, key, { value, configurable: true, writable: true })
+  const check = (opts: { ua?: string; referrer?: string; ancestors?: string[]; iframe?: boolean; sdk?: boolean; host?: string }) => {
+    const host = opts.host ?? 'bazaarwork-app.pages.dev'
+    const win: any = {
+      Pi: opts.sdk === false ? undefined : {},
+      location: { href: 'https://' + host + '/', hostname: host, ancestorOrigins: opts.ancestors ?? [] },
+    }
+    win.self = win
+    win.top = opts.iframe ? {} : win
+    set('window', win)
+    set('document', { referrer: opts.referrer ?? '' })
+    set('navigator', { userAgent: opts.ua ?? 'Mozilla/5.0' })
+    return isPiBrowserEnvironment()
+  }
+  try {
+    assert.equal(check({ iframe: true }), false)
+    assert.equal(check({ iframe: true, referrer: 'https://example.com/', ancestors: ['https://example.com'] }), false)
+    assert.equal(check({ iframe: true, referrer: 'https://minepi.com.example.com/' }), false)
+    assert.equal(check({ iframe: true, referrer: 'https://example.com/?next=https://pinet.com' }), false)
+    assert.equal(check({}), false)
+    assert.equal(check({ ua: 'Mozilla/5.0 PiBrowser/1.0' }), true)
+    assert.equal(check({ iframe: true, referrer: 'https://sandbox.minepi.com/' }), true)
+    assert.deepEqual(piInitOptions(), { version: '2.0', sandbox: true })
+    assert.equal(check({ iframe: true, ancestors: ['https://app-cdn.minepi.com'] }), true)
+    assert.deepEqual(piInitOptions(), { version: '2.0' })
+    assert.equal(check({ iframe: true, referrer: 'https://fireside.pinet.com/' }), true)
+    assert.equal(check({ host: 'app.pinet.com' }), true)
+    assert.equal(check({ ua: 'PiBrowser/1.0', sdk: false }), false)
+  } finally {
+    for (const [key, descriptor] of saved) {
+      if (descriptor) Object.defineProperty(g, key, descriptor)
+      else delete g[key]
+    }
+  }
+})
+
 await test('PegPay parser reads piUsdRate before other price fields', async () => {
   const { parsePegPayRate } = await import('../shared/pegpay')
   assert.equal(parsePegPayRate({ piUsdRate: 0.41, priceUsd: 0.2, piUsd: 0.3, price: 0.1, rate: 0.05 }), 0.41)
