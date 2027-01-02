@@ -17,6 +17,26 @@ interface AuthContextValue {
   authSyncPending: boolean
 }
 
+// Per-tab: sessionStorage survives a reload but is not shared with other tabs.
+const SIGNED_OUT_KEY = 'bw_signed_out'
+
+function setSignedOutFlag(signedOut: boolean): void {
+  try {
+    if (signedOut) sessionStorage.setItem(SIGNED_OUT_KEY, '1')
+    else sessionStorage.removeItem(SIGNED_OUT_KEY)
+  } catch {
+    // Ignore unavailable storage in restricted WebViews.
+  }
+}
+
+function hasSignedOutFlag(): boolean {
+  try {
+    return sessionStorage.getItem(SIGNED_OUT_KEY) === '1'
+  } catch {
+    return false
+  }
+}
+
 const AuthContext = createContext<AuthContextValue | null>(null)
 
 // Up to two seconds of waiting for credentials announced by another tab.
@@ -185,6 +205,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       authVersion.current++
       cancelRetryWait.current?.()
       if (change.type === 'signout') {
+        setSignedOutFlag(true)
         remoteSignInPending.current = false
         previousSession.current = null
         confirmedToken.current = null
@@ -226,6 +247,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     // loginPi completes the server login (including its session cookie) and
     // persists any returned token before this tab notifies the other tabs.
     const res = await api.loginPi(accessToken)
+    setSignedOutFlag(false)
     authVersion.current++
     cancelRetryWait.current?.()
     remoteSignInPending.current = false
@@ -246,7 +268,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const existing = await refresh()
       // Auto-authenticate on load when running inside Pi Browser / PiNet if not already signed in.
       // Never blocks normal browser viewing if opened outside Pi Browser.
-      if (!cancelled && !existing && version === authVersion.current && isPiBrowserEnvironment()) {
+      if (!cancelled && !existing && version === authVersion.current && !hasSignedOutFlag() && isPiBrowserEnvironment()) {
         try {
           await signIn()
         } catch {
@@ -261,6 +283,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [refresh, signIn])
 
   const signOut = useCallback(async () => {
+    setSignedOutFlag(true)
     clearLegacySavedSearches()
     authVersion.current++
     cancelRetryWait.current?.()

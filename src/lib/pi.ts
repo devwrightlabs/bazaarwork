@@ -8,17 +8,32 @@ export function hasPiSdk(): boolean {
   return typeof window !== 'undefined' && Boolean(window.Pi)
 }
 
+function isPiUrl(value: string | undefined): boolean {
+  if (!value) return false
+  try {
+    const url = new URL(value)
+    if (url.protocol !== 'https:' && url.protocol !== 'http:') return false
+    const host = url.hostname.toLowerCase()
+    return host === 'pinet.com' || host.endsWith('.pinet.com') ||
+      host === 'minepi.com' || host.endsWith('.minepi.com')
+  } catch {
+    return false
+  }
+}
+
+// The Pi SDK is loaded for every visitor, so window.Pi alone does not identify Pi.
 export function isPiBrowserEnvironment(): boolean {
   if (typeof window === 'undefined') return false
   const ua = navigator.userAgent || ''
-  const inIframe = (() => {
-    try {
-      return window.self !== window.top
-    } catch {
-      return true
-    }
-  })()
-  return hasPiSdk() && (/PiBrowser/i.test(ua) || inIframe || /pinet.com|minepi.com/i.test(document.referrer || ''))
+  const ancestors = Array.from(
+    (window.location as unknown as { ancestorOrigins?: ArrayLike<string> }).ancestorOrigins ?? [],
+  )
+  return hasPiSdk() && (
+    /PiBrowser/i.test(ua) ||
+    isPiUrl(document.referrer) ||
+    ancestors.some((origin) => isPiUrl(String(origin))) ||
+    isPiUrl(window.location.href)
+  )
 }
 
 /**
