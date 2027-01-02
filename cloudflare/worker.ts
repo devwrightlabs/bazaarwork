@@ -435,6 +435,16 @@ function getCookie(req: Request, name: string): string | null {
   return null
 }
 
+function normalizeBoostTime(value: unknown): string {
+  const raw = String(value)
+  // SQLite datetime('now') stores UTC without a timezone suffix.
+  const time = /^[0-9]{4}-[0-9]{2}-[0-9]{2}[ T][0-9]{2}:[0-9]{2}:[0-9]{2}(?:[.][0-9]+)?$/.test(raw)
+    ? raw.replace(' ', 'T') + 'Z'
+    : raw
+  const date = new Date(time)
+  return Number.isNaN(date.getTime()) ? raw : date.toISOString()
+}
+
 function json(data: unknown, status = 200, extraHeaders: Record<string, string> = {}): Response {
   return new Response(JSON.stringify(data), {
     status,
@@ -1836,8 +1846,23 @@ const router = {
       }
 
       if (path === '/api/boosts/gigs/me' && method === 'GET') {
-        const rows = (await env.DB.prepare('SELECT * FROM gig_boosts WHERE seller_id = ? ORDER BY created_at DESC').bind(currentUser.id).all()).results
-        return json({ boosts: rows })
+        const rows = (await env.DB.prepare('SELECT * FROM gig_boosts WHERE seller_id = ? ORDER BY created_at DESC').bind(currentUser.id).all()).results as Record<string, unknown>[]
+        const boosts = rows.map((r) => ({
+          id: r.id,
+          gigId: r.gig_id,
+          sellerId: r.seller_id,
+          placement: r.placement,
+          pricePi: r.price_pi,
+          impressions: r.impressions,
+          clicks: r.clicks,
+          startsAt: normalizeBoostTime(r.starts_at),
+          expiresAt: normalizeBoostTime(r.expires_at),
+          status: r.status,
+          createdAt: normalizeBoostTime(r.created_at),
+        }))
+        // Stored timestamps can mix SQLite and ISO formats; sort by the actual instant.
+        boosts.sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))
+        return json({ boosts })
       }
 
       if (path === '/api/subscriptions/pro/me' && method === 'GET') {
