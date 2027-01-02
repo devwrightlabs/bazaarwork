@@ -411,7 +411,9 @@ await test('session signatures are checked in full and tampered tokens are rejec
   assert.equal(await me('seller1' + good.slice(dot)), null, 'signature of another user')
   // Source check: the comparison no longer uses === on the signature.
   const src = readFileSync(new URL('../cloudflare/worker.ts', import.meta.url), 'utf8')
-  assert.ok(src.includes('return signaturesMatch(expected, cookieVal) ? userId : null'))
+  const shared = readFileSync(new URL('../shared/sessionToken.ts', import.meta.url), 'utf8')
+  assert.ok(shared.includes('crypto.subtle.verify'))
+  assert.ok(src.includes('verifySessionToken'))
   assert.ok(!src.includes('expected === cookieVal'))
   assert.ok(src.includes('signaturesMatch(await inquiryDraftSignature(payload, secret), sig)'))
 })

@@ -45,6 +45,30 @@ process.env.PI_PLATFORM_ME_URL = `http://127.0.0.1:${stubPort}/v2/me`
 await initDb()
 
 import request from 'supertest'
+
+// Secure session cookies are not stored by the HTTP test agent. Keep the
+// returned Bearer token, which is the primary credential, on later requests.
+const createAgent = request.agent.bind(request)
+request.agent = ((app: Parameters<typeof request.agent>[0]) => {
+  const agent = createAgent(app)
+  let token = ''
+  for (const method of ['get', 'post', 'put', 'patch', 'delete'] as const) {
+    const original = agent[method].bind(agent)
+    agent[method] = ((url: string) => {
+      const req = original(url)
+      if (token) req.set('Authorization', 'Bearer ' + token)
+      req.set('X-Requested-With', 'BazaarWork')
+      const then = req.then.bind(req)
+      req.then = ((onFulfilled?: any, onRejected?: any) => then((res: any) => {
+        if (String(url).includes('/api/auth/logout')) token = ''
+        else if (typeof res.body?.sessionToken === 'string') token = res.body.sessionToken
+        return onFulfilled ? onFulfilled(res) : res
+      }, onRejected)) as typeof req.then
+      return req
+    }) as typeof agent[typeof method]
+  }
+  return agent
+}) as typeof request.agent
 import { buildApp } from '../server/index'
 import { serveStatic } from '../server/vite'
 

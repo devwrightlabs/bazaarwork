@@ -59,6 +59,13 @@ import { parsePagination } from '../shared/pagination'
 import { applySponsoredPlacement, selectBoostsByGig } from '../shared/placement'
 import { boostDedupeKey, countOnceInWorker } from '../shared/boostTracking'
 import { isPublicHeadAllowed } from '../shared/headRoutes'
+import {
+  issueSessionToken,
+  sessionKeysFromEnv,
+  verifySessionToken,
+  type VerifiedSession,
+} from '../shared/sessionToken'
+import { cookieMutationAllowed, CSRF_FORBIDDEN_MESSAGE } from '../shared/csrf'
 
 function mapD1FeatureFlag(r: Record<string, unknown>): FeatureFlagRow {
   return {
@@ -392,21 +399,6 @@ function mapOrder(r: Record<string, unknown>) {
   }
 }
 
-async function signSession(userId: string, secret: string): Promise<string> {
-  const key = await crypto.subtle.importKey(
-    'raw',
-    new TextEncoder().encode(secret),
-    { name: 'HMAC', hash: 'SHA-256' },
-    false,
-    ['sign'],
-  )
-  const sig = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(userId))
-  const hex = Array.from(new Uint8Array(sig), (b) => b.toString(16).padStart(2, '0')).join('')
-  return `${userId}.${hex}`
-}
-
-// Compare signatures without returning early on the first differing byte, so
-// response timing does not reveal how much of a forged signature matched.
 function signaturesMatch(a: string, b: string): boolean {
   const ab = new TextEncoder().encode(a)
   const bb = new TextEncoder().encode(b)
@@ -418,12 +410,8 @@ function signaturesMatch(a: string, b: string): boolean {
   return diff === 0
 }
 
-async function verifySession(cookieVal: string, secret: string): Promise<string | null> {
-  const dot = cookieVal.lastIndexOf('.')
-  if (dot <= 0) return null
-  const userId = cookieVal.slice(0, dot)
-  const expected = await signSession(userId, secret)
-  return signaturesMatch(expected, cookieVal) ? userId : null
+function sessionCookie(token: string): string {
+  return `bw_sid=${encodeURIComponent(token)}; Path=/; HttpOnly; Secure; SameSite=None; Partitioned; Max-Age=2592000`
 }
 
 function getCookie(req: Request, name: string): string | null {
@@ -939,14 +927,33 @@ const router = {
       // Resolve authenticated user from Authorization: Bearer <token> or signed bw_sid cookie
       let currentUser: ReturnType<typeof mapUser> | null = null
       const authHeader = request.headers.get('authorization') ?? ''
-      const bearerToken = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : null
-      const rawToken = bearerToken || getCookie(request, 'bw_sid')
-      if (rawToken) {
-        const verifiedUid = secret ? await verifySession(rawToken, secret) : null
-        if (verifiedUid) {
-          const row = await env.DB.prepare('SELECT * FROM users WHERE id = ?').bind(verifiedUid).first()
-          if (row) currentUser = mapUser(row)
+      const hasBearer = authHeader.startsWith('Bearer ')
+      const bearerToken = hasBearer ? authHeader.slice(7).trim() : null
+      const cookieToken = hasBearer ? null : getCookie(request, 'bw_sid')
+      const rawToken = bearerToken || cookieToken
+      let sessionAuth: VerifiedSession | null = null
+      let sessionAuthSource: 'bearer' | 'cookie' | null = null
+      if (rawToken && secret) {
+        sessionAuth = await verifySessionToken(rawToken, sessionKeysFromEnv(env))
+        if (sessionAuth) {
+          const row = await env.DB.prepare('SELECT * FROM users WHERE id = ?').bind(sessionAuth.userId).first()
+          if (row) {
+            currentUser = mapUser(row)
+            sessionAuthSource = hasBearer ? 'bearer' : 'cookie'
+          } else {
+            sessionAuth = null
+          }
         }
+      }
+
+      if (currentUser && sessionAuthSource === 'cookie' && !cookieMutationAllowed({
+        method,
+        path,
+        origin: request.headers.get('origin'),
+        requestedWith: request.headers.get('x-requested-with'),
+        dev: env.PI_MODE !== 'live',
+      })) {
+        return json({ error: CSRF_FORBIDDEN_MESSAGE }, 403)
       }
 
       const body = method === 'POST' || method === 'PATCH' || method === 'PUT' ? await request.json().catch(() => ({})) as Record<string, unknown> : {}
@@ -956,7 +963,17 @@ const router = {
         if (!currentUser) return json({ user: null, piMode: 'live' })
         const rep = await loadReputationD1(env.DB)
         const honest = honestUserStats(rep, currentUser.id)
-        return json({ user: { ...currentUser, ...honest, level: honestSellerLevel(currentUser.level, honest) }, piMode: 'live' })
+        const headers: Record<string, string> = { 'Cache-Control': 'no-store' }
+        if (sessionAuth?.reissueToken) {
+          headers['X-Session-Token'] = sessionAuth.reissueToken
+          headers['Set-Cookie'] = sessionCookie(sessionAuth.reissueToken)
+        }
+        return json({
+          user: { ...currentUser, ...honest, level: honestSellerLevel(currentUser.level, honest) },
+          piMode: 'live',
+          ...(sessionAuth ? { sessionVersion: sessionAuth.sessionVersion } : {}),
+          ...(sessionAuth?.reissueToken ? { sessionToken: sessionAuth.reissueToken } : {}),
+        }, 200, headers)
       }
 
       if ((path === '/api/auth/pi' || path === '/api/auth/login') && method === 'POST') {
@@ -1017,15 +1034,16 @@ const router = {
         }
 
         const user = mapUser(row!)
-        const sessionToken = await signSession(user.id, secret)
-        return json({ user, sessionToken, piMode: 'live' }, 200, {
-          'Set-Cookie': `bw_sid=${encodeURIComponent(sessionToken)}; Path=/; HttpOnly; Secure; SameSite=None; Max-Age=2592000`,
+        const sessionToken = await issueSessionToken(user.id, sessionKeysFromEnv(env))
+        const issued = await verifySessionToken(sessionToken, sessionKeysFromEnv(env))
+        return json({ user, sessionToken, piMode: 'live', ...(issued ? { sessionVersion: issued.sessionVersion } : {}) }, 200, {
+          'Set-Cookie': sessionCookie(sessionToken),
         })
       }
 
       if (path === '/api/auth/logout' && method === 'POST') {
         return json({ ok: true }, 200, {
-          'Set-Cookie': 'bw_sid=; Path=/; HttpOnly; Secure; SameSite=None; Max-Age=0',
+          'Set-Cookie': 'bw_sid=; Path=/; HttpOnly; Secure; SameSite=None; Partitioned; Max-Age=0',
         })
       }
 
@@ -2271,6 +2289,25 @@ export default {
         headers: response.headers,
       })
     }
-    return router.fetch(request, env)
+    const response = await router.fetch(request, env)
+    return applyLegacyReissue(request, response, env)
   },
+}
+
+async function applyLegacyReissue(request: Request, response: Response, env: Env): Promise<Response> {
+  const secret = typeof env.SESSION_SECRET === 'string' ? env.SESSION_SECRET.trim() : ''
+  if (!secret || response.status === 204) return response
+  const authHeader = request.headers.get('authorization') ?? ''
+  const hasBearer = authHeader.startsWith('Bearer ')
+  const rawToken = hasBearer ? authHeader.slice(7).trim() : getCookie(request, 'bw_sid')
+  if (!rawToken) return response
+  const verified = await verifySessionToken(rawToken, sessionKeysFromEnv(env))
+  if (!verified?.reissueToken) return response
+  const headers = new Headers(response.headers)
+  headers.set('X-Session-Token', verified.reissueToken)
+  const existingCookie = headers.get('Set-Cookie') ?? ''
+  if (!hasBearer && !existingCookie.includes('bw_sid=')) {
+    headers.append('Set-Cookie', sessionCookie(verified.reissueToken))
+  }
+  return new Response(response.body, { status: response.status, statusText: response.statusText, headers })
 }

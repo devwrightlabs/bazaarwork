@@ -141,7 +141,7 @@ try {
         '/api/unknown',
       ]) {
         if (backend === 'Worker') {
-          const init = { method: 'HEAD', headers: { Authorization: 'Bearer ' + signSessionToken(sellerId) } }
+          const init = { method: 'HEAD', headers: { Authorization: 'Bearer ' + await signSessionToken(sellerId) } }
           const res = await worker.fetch(new Request('https://bazaarwork.test' + path, init), {
             ...env,
             DB: { prepare() { throw new Error('Blocked HEAD must not access the database') } },
@@ -154,7 +154,7 @@ try {
             assert.equal(res.headers.get(name), health.headers.get(name), path + ' ' + name)
           }
         } else {
-          const res = await request(app).head(path).set('Authorization', 'Bearer ' + signSessionToken(sellerId))
+          const res = await request(app).head(path).set('Authorization', 'Bearer ' + await signSessionToken(sellerId))
           assert.equal(res.status, 405, backend + ' ' + path)
           assert.equal(res.headers.allow, 'GET', path)
           assert.equal(res.text ?? '', '', path)

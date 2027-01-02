@@ -51,7 +51,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const cancelRetryWait = useRef<(() => void) | null>(null)
   const remoteAuthTransport = useRef<AuthTransport | null>(null)
   const confirmedToken = useRef<string | null>(null)
-  const previousSession = useRef<{ user: SessionUser; token: string | null } | null>(null)
+  const confirmedSessionVersion = useRef<string | null>(null)
+  const previousSession = useRef<{ user: SessionUser; token: string | null; sessionVersion: string | null } | null>(null)
 
   const setUser = useCallback((next: SessionUser | null) => {
     if ((userRef.current?.id ?? null) !== (next?.id ?? null) || (userRef.current?.piUid ?? null) !== (next?.piUid ?? null)) {
@@ -86,15 +87,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         const tokenChanged = tokenNow !== null && tokenNow !== tokenBefore
         // A 401 from the API clears its own rejected token; other changes make
         // the response stale, including removal of the credential it used.
-        const staleCredential = result !== undefined ? tokenNow !== tokenBefore : tokenChanged
+        const upgradedLegacy = !!result?.sessionToken && tokenNow === result.sessionToken
+        const staleCredential = result !== undefined ? (tokenNow !== tokenBefore && !upgradedLegacy) : tokenChanged
         const previous = previousSession.current
         // During a direct account switch the previous token or cookie may still
         // be visible. Don't restore that account until a different token or user
         // is confirmed. Tokens are stable for a given user, so the same user can
         // be restored only by the final check after the full retry window.
-        const previousUserUnconfirmed = remoteSignInPending.current && previous !== null && !!result?.user &&
-          (previous.user.id === result.user.id || previous.user.piUid === result.user.piUid) &&
-          (tokenBefore === null || tokenBefore === previous.token)
+        const sameUser = remoteSignInPending.current && previous !== null && !!result?.user &&
+          (previous.user.id === result.user.id || previous.user.piUid === result.user.piUid)
+        const resultVersion = result?.sessionVersion ?? null
+        // A new per-session version means this is a real re-sign-in, even for the same user.
+        const newSession = !!resultVersion && !!previous?.sessionVersion && resultVersion !== previous.sessionVersion
+        const previousUserUnconfirmed = !!sameUser && !newSession && (
+          (resultVersion && previous?.sessionVersion)
+            ? resultVersion === previous.sessionVersion
+            : (tokenBefore === null || tokenBefore === previous?.token)
+        )
         // Both Express and the Worker return 200 with user: null when no session is found.
         const retryable = staleCredential || (remoteSignInPending.current && (!result || !result.user || previousUserUnconfirmed))
         if (!retryable || attempt >= SIGNIN_RETRY_DELAYS_MS.length) {
@@ -108,8 +117,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           }
           if (!result) throw failure
           if (staleCredential) throw new Error('Session credentials changed during authentication check')
+          // A same-user response whose session version did not change is the previous session.
+          if (previousUserUnconfirmed && result.user) {
+            remoteSignInPending.current = false
+            previousSession.current = null
+            confirmedToken.current = null
+            confirmedSessionVersion.current = null
+            setAuthSyncPending(false)
+            setUser(null)
+            return null
+          }
           res = result
-          confirmedToken.current = res.user ? tokenBefore : null
+          confirmedToken.current = res.user ? getStoredSessionToken() : null
+          confirmedSessionVersion.current = res.user ? (res.sessionVersion ?? null) : null
           break
         }
 
@@ -153,6 +173,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       remoteSignInPending.current = false
       previousSession.current = null
       confirmedToken.current = null
+      confirmedSessionVersion.current = null
       setAuthSyncPending(false)
       setUser(null)
       return null
@@ -167,6 +188,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         remoteSignInPending.current = false
         previousSession.current = null
         confirmedToken.current = null
+        confirmedSessionVersion.current = null
         setAuthSyncPending(false)
         clearTabSessionToken()
         invalidateAuthSession()
@@ -178,7 +200,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       // stop their queries until /auth/me tells this tab which account is active.
       if (!remoteSignInPending.current) {
         previousSession.current = userRef.current
-          ? { user: userRef.current, token: confirmedToken.current }
+          ? { user: userRef.current, token: confirmedToken.current, sessionVersion: confirmedSessionVersion.current }
           : null
       }
       remoteSignInPending.current = true
@@ -209,6 +231,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     remoteSignInPending.current = false
     previousSession.current = null
     confirmedToken.current = getStoredSessionToken()
+    confirmedSessionVersion.current = res.sessionVersion ?? null
     setAuthSyncPending(false)
     setUser(res.user)
     setPiMode(res.piMode)
@@ -244,6 +267,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     remoteSignInPending.current = false
     previousSession.current = null
     confirmedToken.current = null
+    confirmedSessionVersion.current = null
     setAuthSyncPending(false)
     const version = authVersion.current
     invalidateAuthSession()
