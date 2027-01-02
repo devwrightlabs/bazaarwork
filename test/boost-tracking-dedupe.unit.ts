@@ -126,13 +126,17 @@ try {
     if (backend === 'Express') {
       const headers: Record<string, string> = { 'X-Forwarded-For': ip }
       if (auth === 'owner-cookie') throw new Error('Use the Worker for this cookie test')
-      if (auth) headers.Authorization = 'Bearer ' + (auth === 'forged' ? user + '.invalid' : signSessionToken(user))
+      if (auth) headers.Authorization = 'Bearer ' + (auth === 'forged' ? user + '.invalid' : await signSessionToken(user))
       const res = await request(app).post(path).set(headers).send({})
       status = res.status
       body = res.body
     } else {
       const headers: Record<string, string> = { 'Content-Type': 'application/json', 'CF-Connecting-IP': ip }
-      if (auth === 'owner-cookie') headers.Cookie = 'bw_sid=' + workerToken(user)
+      if (auth === 'owner-cookie') {
+        headers.Cookie = 'bw_sid=' + workerToken(user)
+        headers.Origin = 'https://bazaarwork-app.pages.dev'
+        headers['X-Requested-With'] = 'BazaarWork'
+      }
       else if (auth) headers.Authorization = 'Bearer ' + (auth === 'forged' ? user + '.invalid' : workerToken(user))
       const res = await worker.fetch(new Request('https://bazaarwork.test' + path, { method: 'POST', headers, body: '{}' }), env)
       status = res.status
