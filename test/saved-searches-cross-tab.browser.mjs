@@ -1,5 +1,6 @@
 // Two-tab browser test against a local production build with an in-memory database.
 // Usage: npm run build && node test/saved-searches-cross-tab.browser.mjs
+// Optional: CROSS_TAB_MODE=both|storage|broadcast runs only that mode.
 // Optional: PLAYWRIGHT_MODULE=/path/to/playwright-core CHROME_PATH=/usr/bin/google-chrome
 import assert from 'node:assert/strict';
 import http from 'node:http';
@@ -268,6 +269,98 @@ async function scenario(mode) {
     pass(mode + ': sign-in notification contains no user identifiers');
     await unchanged(tabB, markerB);
 
+    // Force a direct switch while tab B continues to see the previous credential.
+    await tabB.evaluate(({ A, B }) => {
+      const previousToken = localStorage.getItem('bw_session_token');
+      const originalGet = Storage.prototype.getItem;
+      const originalFetch = window.fetch;
+      const state = { started: false, available: false, hidden: false, restoredPrevious: false, auth: [], timeline: [] };
+      const record = (addedNames = []) => {
+        const shown = [...document.querySelectorAll('.saved-search-chip-name')].map((el) => el.textContent);
+        if (shown.length === 0) state.hidden = true;
+        if (state.hidden && (shown.includes(B) || addedNames.includes(B))) state.restoredPrevious = true;
+        const value = shown.join('|');
+        if (state.timeline.at(-1) !== value) state.timeline.push(value);
+      };
+      Storage.prototype.getItem = function (key) {
+        if (this === window.localStorage && key === 'bw_session_token' && !state.available) return previousToken;
+        return originalGet.call(this, key);
+      };
+      window.fetch = function (input, init) {
+        const url = String(input instanceof Request ? input.url : input);
+        if (!url.includes('/api/auth/me')) return originalFetch.call(this, input, init);
+        if (!state.started) {
+          state.started = true;
+          setTimeout(() => { state.available = true; }, 350);
+        }
+        return originalFetch.call(this, input, init).then((response) => {
+          response.clone().json().then((data) => state.auth.push(data.user?.piUid ?? null)).catch(() => {});
+          return response;
+        });
+      };
+      const observer = new MutationObserver((mutations) => {
+        const added = [];
+        for (const mutation of mutations) {
+          for (const node of mutation.addedNodes) {
+            if (!(node instanceof Element)) continue;
+            const chips = node.matches('.saved-search-chip-name') ? [node] : [...node.querySelectorAll('.saved-search-chip-name')];
+            for (const chip of chips) added.push(chip.textContent);
+          }
+        }
+        record(added);
+      });
+      observer.observe(document.body, { subtree: true, childList: true, characterData: true });
+      window.__delayedSwitch = {
+        state,
+        stop() {
+          record();
+          observer.disconnect();
+          Storage.prototype.getItem = originalGet;
+          window.fetch = originalFetch;
+          return state;
+        },
+      };
+    }, { A, B });
+
+    const directSwitch = async (piToken) => tabA.evaluate(async (piToken) => {
+      const res = await fetch('/api/auth/pi', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ accessToken: piToken }),
+      });
+      if (!res.ok) throw new Error('login failed');
+      const data = await res.json();
+      localStorage.setItem('bw_session_token', data.sessionToken);
+      const message = { type: 'signin', id: 'delayed-switch-' + Date.now() + '-' + Math.random() };
+      if (window.BroadcastChannel) {
+        const channel = new BroadcastChannel('bazaarwork_auth');
+        channel.postMessage(message);
+        setTimeout(() => channel.close(), 1000);
+      }
+      localStorage.setItem('bw_auth_sync', JSON.stringify(message));
+    }, piToken);
+
+    let delayed;
+    try {
+      await directSwitch('tok_a');
+      await chip(tabB, A).waitFor({ state: 'visible' });
+      await sleep(200);
+    } finally {
+      delayed = await tabB.evaluate(() => window.__delayedSwitch.stop());
+    }
+    assert.equal(delayed.available, true);
+    assert.equal(delayed.hidden, true, 'saved searches were hidden during the switch');
+    assert.equal(delayed.auth[0], 'pi_bob_002', 'first check returned the previous account');
+    assert.equal(delayed.auth.at(-1), 'pi_alice_001');
+    assert.equal(delayed.restoredPrevious, false, 'previous saved searches reappeared: ' + JSON.stringify(delayed));
+    await inspect(tabB, 'delayed direct account switch never restores previous saved searches', A);
+    await unchanged(tabB, markerB);
+
+    // Restore Bob for the remaining scenarios.
+    await directSwitch('tok_b');
+    await chip(tabB, B).waitFor({ state: 'visible' });
+
     if (mode === 'both') {
       // Direct account change, without an intervening sign-out.
       await tabB.evaluate(() => { window.__oldBobChip = document.querySelector('.saved-search-rail'); });
@@ -343,7 +436,10 @@ try {
     ...(executablePath ? { executablePath } : {}),
     args: ['--no-sandbox', '--disable-gpu', '--disable-dev-shm-usage'],
   });
-  for (const mode of ['both', 'storage', 'broadcast']) await scenario(mode);
+  const allModes = ['both', 'storage', 'broadcast'];
+  const selected = process.env.CROSS_TAB_MODE;
+  if (selected) assert.ok(allModes.includes(selected), 'Unknown CROSS_TAB_MODE: ' + selected);
+  for (const mode of selected ? [selected] : allModes) await scenario(mode);
   assert.deepEqual(errors, []);
   console.log(passed + ' cross-tab browser checks passed; ' + layouts + ' layouts at 390x844; ' + errors.length + ' console errors');
 } catch (error) {

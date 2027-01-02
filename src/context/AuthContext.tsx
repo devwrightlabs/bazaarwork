@@ -1,10 +1,10 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
 import type { PiMode, SessionUser } from '../types'
-import { api, clearTabSessionToken } from '../lib/api'
+import { api, ApiError, clearTabSessionToken, getStoredSessionToken } from '../lib/api'
 import { authenticateWithPi, isPiBrowserEnvironment } from '../lib/pi'
 import { clearLegacySavedSearches, SAVED_SEARCHES_KEY } from '../lib/savedSearches'
-import { invalidateAuthSession, publishAuthChange, subscribeAuthChanges } from '../lib/authSync'
+import { invalidateAuthSession, publishAuthChange, subscribeAuthChanges, type AuthTransport } from '../lib/authSync'
 
 interface AuthContextValue {
   user: SessionUser | null
@@ -18,6 +18,11 @@ interface AuthContextValue {
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null)
+
+// Up to two seconds of waiting for credentials announced by another tab.
+const SIGNIN_RETRY_DELAYS_MS = [100, 200, 400, 600, 700] as const
+// Module state keeps this breadcrumb to once per page load, including remounts.
+let signInRetryExhaustedLogged = false
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
@@ -43,6 +48,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const refreshSequence = useRef(0)
   const [authSyncPending, setAuthSyncPending] = useState(false)
   const remoteSignInPending = useRef(false)
+  const cancelRetryWait = useRef<(() => void) | null>(null)
+  const remoteAuthTransport = useRef<AuthTransport | null>(null)
+  const confirmedToken = useRef<string | null>(null)
+  const previousSession = useRef<{ user: SessionUser; token: string | null } | null>(null)
 
   const setUser = useCallback((next: SessionUser | null) => {
     if ((userRef.current?.id ?? null) !== (next?.id ?? null) || (userRef.current?.piUid ?? null) !== (next?.piUid ?? null)) {
@@ -56,15 +65,85 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const version = authVersion.current
     const sequence = ++refreshSequence.current
     const isCurrent = () => version === authVersion.current && sequence === refreshSequence.current
+    cancelRetryWait.current?.()
     try {
-      const res = await api.me()
-      if (!isCurrent()) return userRef.current
+      let res: Awaited<ReturnType<typeof api.me>>
+      let attempt = 0
+      for (;;) {
+        const tokenBefore = getStoredSessionToken()
+        let result: Awaited<ReturnType<typeof api.me>> | undefined
+        let failure: unknown
+        try {
+          // api.me() reads the current token and also sends the HttpOnly session cookie.
+          result = await api.me()
+        } catch (error) {
+          if (!(remoteSignInPending.current && error instanceof ApiError && error.status === 401)) throw error
+          failure = error
+        }
+        if (!isCurrent()) return userRef.current
+
+        const tokenNow = getStoredSessionToken()
+        const tokenChanged = tokenNow !== null && tokenNow !== tokenBefore
+        // A 401 from the API clears its own rejected token; other changes make
+        // the response stale, including removal of the credential it used.
+        const staleCredential = result !== undefined ? tokenNow !== tokenBefore : tokenChanged
+        const previous = previousSession.current
+        // During a direct account switch the previous token or cookie may still
+        // be visible. Don't restore that account until a different token or user
+        // is confirmed. Tokens are stable for a given user, so the same user can
+        // be restored only by the final check after the full retry window.
+        const previousUserUnconfirmed = remoteSignInPending.current && previous !== null && !!result?.user &&
+          (previous.user.id === result.user.id || previous.user.piUid === result.user.piUid) &&
+          (tokenBefore === null || tokenBefore === previous.token)
+        // Both Express and the Worker return 200 with user: null when no session is found.
+        const retryable = staleCredential || (remoteSignInPending.current && (!result || !result.user || previousUserUnconfirmed))
+        if (!retryable || attempt >= SIGNIN_RETRY_DELAYS_MS.length) {
+          const signedOut = !result || !result.user || staleCredential
+          if (remoteSignInPending.current && retryable && signedOut && !signInRetryExhaustedLogged) {
+            signInRetryExhaustedLogged = true
+            console.warn('[authsync] signin-retry-exhausted', {
+              ...(remoteAuthTransport.current ? { transport: remoteAuthTransport.current } : {}),
+              attempts: attempt + 1,
+            })
+          }
+          if (!result) throw failure
+          if (staleCredential) throw new Error('Session credentials changed during authentication check')
+          res = result
+          confirmedToken.current = res.user ? tokenBefore : null
+          break
+        }
+
+        const delay = SIGNIN_RETRY_DELAYS_MS[attempt++]
+        if (!tokenChanged) {
+          await new Promise<void>((resolve) => {
+            const finish = () => {
+              clearTimeout(timer)
+              window.removeEventListener('storage', onStorage)
+              if (cancelRetryWait.current === finish) cancelRetryWait.current = null
+              resolve()
+            }
+            const onStorage = (event: StorageEvent) => {
+              try {
+                if (event.storageArea && event.storageArea !== window.localStorage) return
+              } catch {
+                return
+              }
+              if (event.key === 'bw_session_token' && event.newValue !== null) finish()
+            }
+            const timer = setTimeout(finish, delay)
+            cancelRetryWait.current = finish
+            window.addEventListener('storage', onStorage)
+          })
+          if (!isCurrent()) return userRef.current
+        }
+      }
       if (remoteSignInPending.current && (
         userRef.current?.id !== res.user?.id || userRef.current?.piUid !== res.user?.piUid
       )) {
         clearTabSessionToken()
       }
       remoteSignInPending.current = false
+      previousSession.current = null
       setAuthSyncPending(false)
       setUser(res.user)
       setPiMode(res.piMode)
@@ -72,6 +151,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     } catch {
       if (!isCurrent()) return userRef.current
       remoteSignInPending.current = false
+      previousSession.current = null
+      confirmedToken.current = null
       setAuthSyncPending(false)
       setUser(null)
       return null
@@ -79,10 +160,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [setUser])
 
   useEffect(() => {
-    return subscribeAuthChanges((change) => {
+    const unsubscribe = subscribeAuthChanges((change, transport) => {
+      authVersion.current++
+      cancelRetryWait.current?.()
       if (change.type === 'signout') {
-        authVersion.current++
         remoteSignInPending.current = false
+        previousSession.current = null
+        confirmedToken.current = null
         setAuthSyncPending(false)
         clearTabSessionToken()
         invalidateAuthSession()
@@ -92,19 +176,39 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
       // The notification contains no identity. Hide private saved searches and
       // stop their queries until /auth/me tells this tab which account is active.
-      authVersion.current++
+      if (!remoteSignInPending.current) {
+        previousSession.current = userRef.current
+          ? { user: userRef.current, token: confirmedToken.current }
+          : null
+      }
       remoteSignInPending.current = true
+      remoteAuthTransport.current = transport
+      // Don't fall back to this tab's previous session while the shared
+      // credential from the other tab is not yet visible.
+      clearTabSessionToken()
       invalidateAuthSession()
       flushSync(() => setAuthSyncPending(true))
       void refresh()
     })
+    return () => {
+      unsubscribe()
+      if (cancelRetryWait.current) {
+        authVersion.current++
+        cancelRetryWait.current()
+      }
+    }
   }, [refresh, setUser])
 
   const signIn = useCallback(async () => {
     const { accessToken } = await authenticateWithPi()
+    // loginPi completes the server login (including its session cookie) and
+    // persists any returned token before this tab notifies the other tabs.
     const res = await api.loginPi(accessToken)
     authVersion.current++
+    cancelRetryWait.current?.()
     remoteSignInPending.current = false
+    previousSession.current = null
+    confirmedToken.current = getStoredSessionToken()
     setAuthSyncPending(false)
     setUser(res.user)
     setPiMode(res.piMode)
@@ -136,7 +240,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const signOut = useCallback(async () => {
     clearLegacySavedSearches()
     authVersion.current++
+    cancelRetryWait.current?.()
     remoteSignInPending.current = false
+    previousSession.current = null
+    confirmedToken.current = null
     setAuthSyncPending(false)
     const version = authVersion.current
     invalidateAuthSession()
@@ -150,9 +257,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, [setUser])
 
+  // Hide saved searches whenever the displayed user no longer matches the
+  // credential currently stored in this browser.
+  const savedSearchesPending = authSyncPending ||
+    (user !== null && confirmedToken.current !== null && getStoredSessionToken() !== confirmedToken.current)
+
   const value = useMemo<AuthContextValue>(
-    () => ({ user, loading, piMode, signIn, signOut, refresh, setUser, authSyncPending }),
-    [user, loading, piMode, signIn, signOut, refresh, setUser, authSyncPending],
+    () => ({ user, loading, piMode, signIn, signOut, refresh, setUser, authSyncPending: savedSearchesPending }),
+    [user, loading, piMode, signIn, signOut, refresh, setUser, savedSearchesPending],
   )
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
