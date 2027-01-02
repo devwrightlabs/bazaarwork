@@ -86,9 +86,6 @@ export interface Gig {
   packages: GigPackages
   isSponsored?: boolean
   sponsoredPlacement?: 'category_pin' | 'homepage_spotlight' | null
-  boostId?: string | null
-  boostImpressions?: number
-  boostClicks?: number
   deliveryDays: number
   active: boolean
   featured: boolean

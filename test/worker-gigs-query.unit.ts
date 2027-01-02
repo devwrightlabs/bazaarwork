@@ -120,7 +120,12 @@ try {
     }
     writeFileSync(fixtureUrl, JSON.stringify(actual, null, 2) + '\n')
   } else {
-    const before = JSON.parse(readFileSync(fixtureUrl, 'utf8')) as Record<string, Listing[]>
+    const original = JSON.parse(readFileSync(fixtureUrl, 'utf8')) as Record<string, Listing[]>
+    // The historical fixture has no boosts. Express and Worker now return the same sponsorship fields.
+    const before: Record<string, Listing[]> = Object.fromEntries(Object.entries(original).map(([name, rows]) => [
+      name,
+      rows.map(row => ({ ...row, isSponsored: false, sponsoredPlacement: null })),
+    ]))
 
     function assertScoped(data: Listing[], sort?: string) {
       const expected = [...new Set(data.map(g => g.sellerId))].sort()
@@ -157,7 +162,7 @@ try {
         const res = await get('/api/gigs' + (query ? '?' + query : ''))
         assert.equal(res.status, 200)
         assert.deepEqual(res.data, before[name])
-        for (const gig of res.data) assert.deepEqual(Object.keys(gig), ['id', 'sellerId', 'title', 'description', 'category', 'image', 'tags', 'pricingMode', 'packages', 'deliveryDays', 'active', 'featured', 'rating', 'reviewCount', 'createdAt', 'seller'])
+        for (const gig of res.data) assert.deepEqual(Object.keys(gig), ['id', 'sellerId', 'title', 'description', 'category', 'image', 'tags', 'pricingMode', 'packages', 'deliveryDays', 'active', 'featured', 'rating', 'reviewCount', 'createdAt', 'seller', 'isSponsored', 'sponsoredPlacement'])
         assertScoped(res.data, new URLSearchParams(query).get('sort') ?? undefined)
       })
     }
@@ -270,6 +275,22 @@ try {
       const exact = await get('/api/gigs?category=bulk&limit=100')
       assert.equal(exact.data.length, 100)
 
+    })
+
+    await test('Worker offset without limit defaults to 20 listings', async () => {
+      const full = await get('/api/gigs?category=bulk')
+      for (const offset of [0, 3, 180, 200]) {
+        const res = await get('/api/gigs?category=bulk&offset=' + offset)
+        assert.equal(res.status, 200)
+        assert.deepEqual(res.data, full.data.slice(offset, offset + 20))
+        assertScoped(res.data)
+      }
+      const byOffset = await get('/api/gigs?category=bulk&offset=20')
+      const byPage = await get('/api/gigs?category=bulk&page=2')
+      assert.deepEqual(byOffset.data, byPage.data)
+      assert.deepEqual(parsePagination({ offset: '2' }), { offset: 2, limit: 20 })
+      assert.equal(parsePagination({}), null)
+      assert.equal(full.data.length, 185)
     })
 
     console.log(passed + ' Worker gigs query tests passed')
