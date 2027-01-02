@@ -163,10 +163,12 @@ export function ErrorState({
   title = "Couldn't load this page",
   description = 'Check your connection and try again. Your orders, listings, and Pi escrow data are safe.',
   onRetry,
+  retryClassName = '',
 }: {
   title?: string
   description?: string
   onRetry?: () => void
+  retryClassName?: string
 }) {
   return (
     <div
@@ -203,7 +205,7 @@ export function ErrorState({
         {description}
       </p>
       {onRetry && (
-        <button type="button" className="btn btn-primary" onClick={onRetry} style={{ padding: '10px 22px' }}>
+        <button type="button" className={('btn btn-primary ' + retryClassName).trim()} onClick={onRetry} style={{ padding: '10px 22px' }}>
           <RefreshCw size={15} /> Try again
         </button>
       )}
