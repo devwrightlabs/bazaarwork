@@ -1,3 +1,5 @@
+import { z } from 'zod'
+import { SERVICE_UNAVAILABLE, UNEXPECTED_SERVER_ERROR, clientError, isSellerApiRequest } from '../shared/apiErrors'
 import { getBuyerProtectionStatus } from '../shared/buyerProtection'
 import {
   calculateBuyerFee,
@@ -997,25 +999,30 @@ export default {
       // ---------- Users ----------
       const userMatch = path.match(/^\/api\/(?:users|sellers)\/([^/]+)$/)
       if (userMatch && method === 'GET') {
-        const uRow = await env.DB.prepare('SELECT * FROM users WHERE id = ?').bind(userMatch[1]).first()
-        if (!uRow) return json({ error: 'User not found.' }, 404)
-        const rep = await loadReputationD1(env.DB)
-        const u = mapUser(uRow)
-        const gRows = (await env.DB.prepare('SELECT * FROM gigs WHERE seller_id = ? AND active = 1').bind(u.id).all()).results
-        const rRows = (await env.DB.prepare('SELECT r.*, a.display_name, a.avatar FROM reviews r LEFT JOIN users a ON r.author_id = a.id WHERE r.target_id = ? ORDER BY r.created_at DESC').bind(u.id).all()).results
-        return json({
-          user: publicUser(u, undefined, rep),
-          gigs: gRows.map((g) => mapGig(g, u, undefined, rep)),
-          reviews: rRows.map((r) => ({
-            id: String(r.id),
-            rating: Number(r.rating),
-            comment: String(r.comment ?? ''),
-            role: String(r.role),
-            createdAt: String(r.created_at),
-            authorName: String(r.display_name ?? 'Pioneer'),
-            authorAvatar: String(r.avatar ?? ''),
-          })),
-        })
+        try {
+          const uRow = await env.DB.prepare('SELECT * FROM users WHERE id = ?').bind(userMatch[1]).first()
+          if (!uRow) return json({ error: 'User not found.' }, 404)
+          const rep = await loadReputationD1(env.DB)
+          const u = mapUser(uRow)
+          const gRows = (await env.DB.prepare('SELECT * FROM gigs WHERE seller_id = ? AND active = 1').bind(u.id).all()).results
+          const rRows = (await env.DB.prepare('SELECT r.*, a.display_name, a.avatar FROM reviews r LEFT JOIN users a ON r.author_id = a.id WHERE r.target_id = ? ORDER BY r.created_at DESC').bind(u.id).all()).results
+          return json({
+            user: publicUser(u, undefined, rep),
+            gigs: gRows.map((g) => mapGig(g, u, undefined, rep)),
+            reviews: rRows.map((r) => ({
+              id: String(r.id),
+              rating: Number(r.rating),
+              comment: String(r.comment ?? ''),
+              role: String(r.role),
+              createdAt: String(r.created_at),
+              authorName: String(r.display_name ?? 'Pioneer'),
+              authorAvatar: String(r.avatar ?? ''),
+            })),
+          })
+        } catch (err) {
+          console.error('[seller profile error]', err)
+          return json({ error: SERVICE_UNAVAILABLE }, 503, { 'Retry-After': '30', 'Cache-Control': 'no-store' })
+        }
       }
 
 
@@ -2063,7 +2070,16 @@ export default {
 
       return json({ error: `Unknown API endpoint: ${method} ${path}` }, 404)
     } catch (err) {
-      return json({ error: err instanceof Error ? err.message : 'Unexpected server error.' }, 500)
+      if (err instanceof z.ZodError) {
+        return json({ error: 'Validation failed.', details: err.flatten() }, 400)
+      }
+      const client = clientError(err)
+      if (client) return json({ error: client.message }, client.status)
+      console.error('[api error]', err)
+      if (isSellerApiRequest(method, path)) {
+        return json({ error: SERVICE_UNAVAILABLE }, 503, { 'Retry-After': '30', 'Cache-Control': 'no-store' })
+      }
+      return json({ error: UNEXPECTED_SERVER_ERROR }, 500, { 'Cache-Control': 'no-store' })
     }
   },
 }
