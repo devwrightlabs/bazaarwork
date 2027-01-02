@@ -1,3 +1,26 @@
+/*
+ * 4xx client-error allowlist guard.
+ *
+ * Traces: thrown errors with a 4xx status or statusCode in server/, cloudflare/worker.ts and
+ * shared/, including Error subclasses, Object.assign, later property assignments, and helper
+ * functions, plus next(...) and Promise.reject(...). Messages are checked against
+ * PUBLIC_CLIENT_MESSAGES in shared/apiErrors.ts (and its fixed framework and status messages).
+ * Nonliteral messages fail unless listed with a reason in EXEMPTIONS.
+ * Self-check: a fixture confirms that the scanner finds these patterns and flags unlisted and
+ * nonliteral messages, while ignoring errors without a status and 5xx errors.
+ *
+ * Does NOT trace: direct res.status(4xx).json(...) responses in Express, Worker json(body, 4xx)
+ * responses, or other direct Response / Response.json(...) responses. Review those manually.
+ * Also misses: thrown plain objects such as throw { status: 400, message: '...' }, errors created
+ * by arbitrary third-party libraries, and code outside the scanned paths (other cloudflare/ files
+ * and src/). Helper tracing follows calls by identifier, not calls through object methods.
+ * Literal messages are traced only through error factories and helper parameters; named message
+ * constants are treated as nonliteral.
+ *
+ * To add a new message: write a fixed, user-safe string literal with no internal details, use the
+ * same literal in the thrown error, and add it to PUBLIC_CLIENT_MESSAGES in shared/apiErrors.ts.
+ * Then run NODE_ENV=test tsx --conditions=node test/client-error-allowlist.unit.ts.
+ */
 import assert from 'node:assert/strict'
 import { readdirSync, readFileSync } from 'node:fs'
 import { dirname, join, relative, resolve } from 'node:path'
