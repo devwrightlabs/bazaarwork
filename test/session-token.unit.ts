@@ -85,6 +85,8 @@ await test('previous kid remains valid after rotation', async () => {
 
 await test('legacy token is accepted before the cutoff and rejected after it', async () => {
   const token = legacy('user-1')
+  assert.equal(LEGACY_SESSION_CUTOFF_MS, Date.parse('2027-01-12T00:00:00.000Z'))
+  assert.equal((await verifySessionToken(token, keys, Date.parse('2027-01-08T00:00:00.000Z')))?.legacy, true)
   const before = await verifySessionToken(token, keys, LEGACY_SESSION_CUTOFF_MS - 1)
   assert.equal(before?.userId, 'user-1')
   assert.equal(before?.legacy, true)

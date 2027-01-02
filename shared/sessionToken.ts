@@ -7,9 +7,8 @@ export const SESSION_TTL_SECONDS = 30 * 24 * 60 * 60
 export const SESSION_CLOCK_SKEW_SECONDS = 60
 export const CURRENT_SESSION_KID = '1'
 
-// Deploy day is 2027-01-01. Legacy tokens are accepted only before
-// 2027-01-08T00:00:00.000Z, seven days later. This is a fixed constant.
-export const LEGACY_SESSION_CUTOFF_MS = Date.parse('2027-01-08T00:00:00.000Z')
+// Ship no later than 2027-01-05; if the deploy slips, move this to deploy day + 7 in the same PR before merge.
+export const LEGACY_SESSION_CUTOFF_MS = Date.parse('2027-01-12T00:00:00.000Z')
 
 // Stable issue time for deterministic legacy upgrades. Reissuing the same
 // legacy credential must not create a different session on every request.
@@ -129,6 +128,7 @@ export async function issueSessionToken(
 }
 
 async function reissueLegacy(token: string, userId: string, key: SessionKey): Promise<string> {
+  // Legacy tokens were identical across a user's devices and reissue is deterministic, so those devices share one reissued jti until the next sign-in or until it expires about 30 days later; this is accepted because it is no worse than the current behavior.
   const digest = await sign(key.secret, 'bazaarwork-legacy-session:' + token)
   const payload: SessionTokenPayload = {
     sub: userId,
