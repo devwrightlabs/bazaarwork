@@ -55,6 +55,7 @@ import { isValidAppRoute, applyNotFoundSeo } from '../shared/routes'
 import { getPegPayPrice, quotePegPayUsd } from '../shared/pegpay'
 import { normalizeGigPackages, getPackageForTier, normalizeTierKey, computeOnTimeScore, compareOnTimeScores, injectGigMetaTags, type OnTimeStats, type PortfolioItem, type InquiryAttachment } from '../shared/marketplace'
 import { buildReputationIndex, honestGigStats, honestUserStats, honestSellerLevel, type ReputationIndex } from '../shared/reputation'
+import { parsePagination } from '../shared/pagination'
 
 function mapD1FeatureFlag(r: Record<string, unknown>): FeatureFlagRow {
   return {
@@ -234,10 +235,35 @@ async function getSellerOnTime(db: D1Database, sellerId: string, completedOrders
   )
 }
 
-async function loadSellerOnTimeD1(db: D1Database): Promise<Map<string, OnTimeStats>> {
-  const rows = (
-    await db.prepare('SELECT seller_id, funded_at, delivered_at, delivery_days FROM orders WHERE delivered_at IS NOT NULL').all()
-  ).results
+// Cloudflare D1 allows at most 100 bound parameters per statement.
+const D1_ID_CHUNK_SIZE = 90
+const PUBLIC_SELLER_COLUMNS = [
+  'id', 'username', 'display_name', 'avatar', 'bio', 'country', 'is_freelancer',
+  'freelancer_status', 'shop_name', 'founding_freelancer', 'skills', 'verified_skills',
+  'portfolio', 'response_time', 'level', 'seller_rating', 'seller_review_count',
+  'client_rating', 'client_review_count', 'completed_orders',
+].join(', ')
+
+async function selectByIds(db: D1Database, ids: string[], select: string, column: 'id' | 'seller_id', suffix = ''): Promise<Record<string, unknown>[]> {
+  const unique = [...new Set(ids)]
+  const rows: Record<string, unknown>[] = []
+  for (let i = 0; i < unique.length; i += D1_ID_CHUNK_SIZE) {
+    const chunk = unique.slice(i, i + D1_ID_CHUNK_SIZE)
+    const placeholders = chunk.map(() => '?').join(', ')
+    const result = await db.prepare(select + ' WHERE ' + column + ' IN (' + placeholders + ')' + suffix).bind(...chunk).all()
+    rows.push(...result.results)
+  }
+  return rows
+}
+
+async function loadSellerOnTimeD1(db: D1Database, sellerIds: string[]): Promise<Map<string, OnTimeStats>> {
+  const rows = await selectByIds(
+    db,
+    sellerIds,
+    'SELECT seller_id, funded_at, delivered_at, delivery_days FROM orders',
+    'seller_id',
+    ' AND delivered_at IS NOT NULL',
+  )
   const bySeller = new Map<string, Parameters<typeof computeOnTimeScore>[0]>()
   for (const r of rows) {
     const id = String(r.seller_id)
@@ -968,13 +994,11 @@ export default {
           return json({ error: 'Invalid sort parameter.' }, 400)
         }
 
+        const pagination = parsePagination(url.searchParams)
         const rep = await loadReputationD1(env.DB)
         const gigRows = (await env.DB.prepare('SELECT * FROM gigs WHERE active = 1 ORDER BY created_at DESC').all()).results
-        const userRows = (await env.DB.prepare('SELECT * FROM users').all()).results
-        const userMap = new Map(userRows.map((u) => [String(u.id), mapUser(u)]))
-
-        const sellerOnTime = await loadSellerOnTimeD1(env.DB)
-        let list = gigRows.map((g) => mapGig(g, userMap.get(String(g.seller_id)), sellerOnTime.get(String(g.seller_id)), rep))
+        const originalRows = new Map(gigRows.map((g) => [String(g.id), g]))
+        let list = gigRows.map((g) => mapGig(g, undefined, undefined, rep))
         if (category && category !== 'all') list = list.filter((g) => g.category === category)
         if (q) {
           list = list.filter(
@@ -990,13 +1014,31 @@ export default {
         if (maxBudget !== undefined && !Number.isNaN(maxBudget)) {
           list = list.filter((g) => (g.packages?.basic?.price ?? 0) <= maxBudget)
         }
+        let sortingScores: Map<string, OnTimeStats> | undefined
         if (sort === 'budget_asc') list.sort((a, b) => (a.packages?.basic?.price ?? 0) - (b.packages?.basic?.price ?? 0))
         else if (sort === 'budget_desc') list.sort((a, b) => (b.packages?.basic?.price ?? 0) - (a.packages?.basic?.price ?? 0))
         else if (sort === 'rating') list.sort((a, b) => b.rating - a.rating)
         else if (sort === 'newest') list.sort((a, b) => +new Date(b.createdAt) - +new Date(a.createdAt))
-        else if (sort === 'on_time') list.sort((a, b) => compareOnTimeScores(a.seller?.onTimeDeliveryScore, b.seller?.onTimeDeliveryScore))
+        else if (sort === 'on_time') {
+          // The filtered set must be ranked before selecting a page.
+          sortingScores = await loadSellerOnTimeD1(env.DB, list.map((g) => g.sellerId))
+          const scores = sortingScores
+          list.sort((a, b) => compareOnTimeScores(scores.get(a.sellerId)?.onTimeDeliveryScore, scores.get(b.sellerId)?.onTimeDeliveryScore))
+        }
 
-        return json(list)
+        // Pagination is optional; requests without it still receive the full array.
+        if (pagination) {
+          list = pagination.limit === undefined
+            ? list.slice(pagination.offset)
+            : list.slice(pagination.offset, pagination.offset + pagination.limit)
+        }
+
+        const sellerIds = [...new Set(list.map((g) => g.sellerId))]
+        const userRows = await selectByIds(env.DB, sellerIds, 'SELECT ' + PUBLIC_SELLER_COLUMNS + ' FROM users', 'id')
+        const userMap = new Map(userRows.map((u) => [String(u.id), mapUser(u)]))
+        const sellerOnTime = sortingScores ?? await loadSellerOnTimeD1(env.DB, sellerIds)
+
+        return json(list.map((g) => mapGig(originalRows.get(g.id)!, userMap.get(g.sellerId), sellerOnTime.get(g.sellerId), rep)))
       }
 
       const gigMatch = path.match(/^\/api\/gigs\/([^/]+)$/)

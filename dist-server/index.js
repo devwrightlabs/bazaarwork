@@ -771,6 +771,7 @@ var SERVICE_UNAVAILABLE = "Service temporarily unavailable";
 var UNEXPECTED_SERVER_ERROR = "Unexpected server error.";
 var PUBLIC_CLIENT_MESSAGES = /* @__PURE__ */ new Set([
   "Pi authentication requires a valid accessToken.",
+  "Invalid pagination parameters.",
   "Pi authentication service is unreachable.",
   "Pi authentication failed.",
   "Pi authentication returned an invalid user identity.",
