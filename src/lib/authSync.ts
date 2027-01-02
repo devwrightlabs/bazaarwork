@@ -1,0 +1,97 @@
+// Cross-tab authentication notifications. Messages never contain session tokens.
+export const AUTH_SYNC_KEY = 'bw_auth_sync'
+export const AUTH_SYNC_CHANNEL = 'bazaarwork_auth'
+const SESSION_TOKEN_KEY = 'bw_session_token'
+
+export type AuthChange =
+  | { type: 'signout' }
+  | { type: 'signin'; userId: string; piUid?: string }
+
+type Message = AuthChange & { id: string }
+
+let counter = 0
+const sessionListeners = new Set<() => void>()
+
+// Synchronously stop work belonging to the previous session in this tab.
+export function invalidateAuthSession(): void {
+  for (const listener of [...sessionListeners]) listener()
+}
+
+export function onAuthSessionInvalidated(listener: () => void): () => void {
+  sessionListeners.add(listener)
+  return () => { sessionListeners.delete(listener) }
+}
+
+function parseMessage(value: unknown): Message | null {
+  if (!value || typeof value !== 'object') return null
+  const m = value as Record<string, unknown>
+  if (typeof m.id !== 'string') return null
+  if (m.type === 'signout') return { type: 'signout', id: m.id }
+  if (m.type === 'signin' && typeof m.userId === 'string') {
+    return { type: 'signin', userId: m.userId, ...(typeof m.piUid === 'string' ? { piUid: m.piUid } : {}), id: m.id }
+  }
+  return null
+}
+
+export function publishAuthChange(change: AuthChange): void {
+  counter++
+  const message: Message = {
+    ...change,
+    id: Date.now().toString(36) + '-' + counter.toString(36) + '-' + Math.random().toString(36).slice(2),
+  }
+  try {
+    if (typeof BroadcastChannel !== 'undefined') {
+      const channel = new BroadcastChannel(AUTH_SYNC_CHANNEL)
+      channel.postMessage(message)
+      channel.close()
+    }
+  } catch {
+    // Fall back to the storage event below.
+  }
+  try {
+    window.localStorage.setItem(AUTH_SYNC_KEY, JSON.stringify(message))
+  } catch {
+    // BroadcastChannel may still be available when storage is restricted.
+  }
+}
+
+export function subscribeAuthChanges(handler: (change: AuthChange) => void): () => void {
+  const seen: string[] = []
+  const deliver = (value: unknown) => {
+    const message = parseMessage(value)
+    if (!message || seen.includes(message.id)) return
+    seen.push(message.id)
+    if (seen.length > 100) seen.shift()
+    handler(message)
+  }
+  const onStorage = (e: StorageEvent) => {
+    try {
+      if (e.storageArea && e.storageArea !== window.localStorage) return
+    } catch {
+      return
+    }
+    if (e.key === AUTH_SYNC_KEY && e.newValue) {
+      try { deliver(JSON.parse(e.newValue)) } catch { /* ignore malformed notifications */ }
+    } else if (e.key === SESSION_TOKEN_KEY) {
+      if (e.newValue === null) handler({ type: 'signout' })
+      else handler({ type: 'signin', userId: e.newValue.split('.')[0] })
+    } else if (e.key === null) {
+      handler({ type: 'signout' })
+    }
+  }
+
+  let channel: BroadcastChannel | null = null
+  try {
+    if (typeof BroadcastChannel !== 'undefined') {
+      channel = new BroadcastChannel(AUTH_SYNC_CHANNEL)
+      channel.onmessage = (e: MessageEvent) => deliver(e.data)
+    }
+  } catch {
+    channel = null
+  }
+  window.addEventListener('storage', onStorage)
+  return () => {
+    window.removeEventListener('storage', onStorage)
+    channel?.close()
+  }
+}

@@ -1,8 +1,10 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { flushSync } from 'react-dom'
 import type { PiMode, SessionUser } from '../types'
-import { api } from '../lib/api'
+import { api, clearTabSessionToken } from '../lib/api'
 import { authenticateWithPi, isPiBrowserEnvironment } from '../lib/pi'
 import { clearLegacySavedSearches, SAVED_SEARCHES_KEY } from '../lib/savedSearches'
+import { invalidateAuthSession, publishAuthChange, subscribeAuthChanges } from '../lib/authSync'
 
 interface AuthContextValue {
   user: SessionUser | null
@@ -35,34 +37,75 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUserState] = useState<SessionUser | null>(null)
   const [loading, setLoading] = useState(true)
   const [piMode, setPiMode] = useState<PiMode>('live')
+  const userRef = useRef<SessionUser | null>(null)
+  const authVersion = useRef(0)
+  const refreshSequence = useRef(0)
+
+  const setUser = useCallback((next: SessionUser | null) => {
+    if ((userRef.current?.id ?? null) !== (next?.id ?? null) || (userRef.current?.piUid ?? null) !== (next?.piUid ?? null)) {
+      invalidateAuthSession()
+    }
+    userRef.current = next
+    setUserState(next)
+  }, [])
 
   const refresh = useCallback(async () => {
+    const version = authVersion.current
+    const sequence = ++refreshSequence.current
+    const isCurrent = () => version === authVersion.current && sequence === refreshSequence.current
     try {
       const res = await api.me()
-      setUserState(res.user)
+      if (!isCurrent()) return userRef.current
+      setUser(res.user)
       setPiMode(res.piMode)
       return res.user
     } catch {
-      setUserState(null)
+      if (!isCurrent()) return userRef.current
+      setUser(null)
       return null
     }
-  }, [])
+  }, [setUser])
+
+  useEffect(() => {
+    return subscribeAuthChanges((change) => {
+      if (change.type === 'signout') {
+        authVersion.current++
+        clearTabSessionToken()
+        invalidateAuthSession()
+        flushSync(() => setUser(null))
+        return
+      }
+
+      const current = userRef.current
+      const sameUser = current !== null && current.id === change.userId && (!change.piUid || current.piUid === change.piUid)
+      authVersion.current++
+      if (!sameUser) {
+        clearTabSessionToken()
+        invalidateAuthSession()
+        flushSync(() => setUser(null))
+      }
+      void refresh()
+    })
+  }, [refresh, setUser])
 
   const signIn = useCallback(async () => {
     const { accessToken } = await authenticateWithPi()
     const res = await api.loginPi(accessToken)
-    setUserState(res.user)
+    authVersion.current++
+    setUser(res.user)
     setPiMode(res.piMode)
+    publishAuthChange({ type: 'signin', userId: res.user.id, piUid: res.user.piUid })
     return res.user
-  }, [])
+  }, [setUser])
 
   useEffect(() => {
     let cancelled = false
     ;(async () => {
+      const version = authVersion.current
       const existing = await refresh()
       // Auto-authenticate on load when running inside Pi Browser / PiNet if not already signed in.
       // Never blocks normal browser viewing if opened outside Pi Browser.
-      if (!cancelled && !existing && isPiBrowserEnvironment()) {
+      if (!cancelled && !existing && version === authVersion.current && isPiBrowserEnvironment()) {
         try {
           await signIn()
         } catch {
@@ -78,16 +121,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const signOut = useCallback(async () => {
     clearLegacySavedSearches()
+    authVersion.current++
+    const version = authVersion.current
+    invalidateAuthSession()
+    setUser(null)
+    publishAuthChange({ type: 'signout' })
     try {
       await api.logout()
     } finally {
-      setUserState(null)
+      // Don't overwrite a newer session established while the logout request was pending.
+      if (version === authVersion.current) setUser(null)
     }
-  }, [])
+  }, [setUser])
 
   const value = useMemo<AuthContextValue>(
-    () => ({ user, loading, piMode, signIn, signOut, refresh, setUser: setUserState }),
-    [user, loading, piMode, signIn, signOut, refresh],
+    () => ({ user, loading, piMode, signIn, signOut, refresh, setUser }),
+    [user, loading, piMode, signIn, signOut, refresh, setUser],
   )
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
