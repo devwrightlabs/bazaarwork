@@ -79,7 +79,15 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
     headers: { ...headers, ...(options.headers as Record<string, string> | undefined) },
   })
   const text = await res.text()
-  const data = text ? JSON.parse(text) : null
+  let data: any = null
+  if (text) {
+    try {
+      data = JSON.parse(text)
+    } catch (err) {
+      // Preserve the HTTP status when an error response (for example a gateway error) is not JSON.
+      if (res.ok) throw err
+    }
+  }
   if (!res.ok) {
     if (res.status === 401) setStoredSessionToken(null)
     throw new ApiError(data?.error || `Request failed (${res.status})`, res.status)
@@ -146,7 +154,7 @@ export const api = {
     request<{ saved: false; gigId: string }>(`/me/saved/${encodeURIComponent(gigId)}`, { method: 'DELETE' }),
 
   // users / sellers
-  user: (id: string) => request<{ user: PublicUser; gigs: Gig[]; reviews: UserReview[] }>(`/sellers/${encodeURIComponent(id)}`),
+  user: (id: string, signal?: AbortSignal) => request<{ user: PublicUser; gigs: Gig[]; reviews: UserReview[] }>(`/sellers/${encodeURIComponent(id)}`, signal ? { signal } : {}),
 
   // orders
   orders: () => request<{ asBuyer: Order[]; asSeller: Order[] }>('/orders'),

@@ -322,12 +322,14 @@ export default function Navbar() {
                   color: 'var(--text-primary)',
                   fontSize: 14,
                   padding: '11px 12px',
+                  minHeight: 44,
+                  boxSizing: 'border-box',
                   flex: 1,
                   width: '100%',
                   minWidth: 0,
                 }}
               />
-              <button type="submit" className="btn btn-primary" style={{ borderRadius: 0, padding: '11px 16px', fontSize: 13 }}>
+              <button type="submit" className="btn btn-primary" style={{ borderRadius: 0, padding: '11px 16px', fontSize: 13, minHeight: 44, minWidth: 44 }}>
                 Go
               </button>
             </div>

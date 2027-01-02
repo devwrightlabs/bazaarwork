@@ -970,9 +970,9 @@ export default {
       // ---------- Users ----------
       const userMatch = path.match(/^\/api\/(?:users|sellers)\/([^/]+)$/)
       if (userMatch && method === 'GET') {
-        const rep = await loadReputationD1(env.DB)
         const uRow = await env.DB.prepare('SELECT * FROM users WHERE id = ?').bind(userMatch[1]).first()
         if (!uRow) return json({ error: 'User not found.' }, 404)
+        const rep = await loadReputationD1(env.DB)
         const u = mapUser(uRow)
         const gRows = (await env.DB.prepare('SELECT * FROM gigs WHERE seller_id = ? AND active = 1').bind(u.id).all()).results
         const rRows = (await env.DB.prepare('SELECT r.*, a.display_name, a.avatar FROM reviews r LEFT JOIN users a ON r.author_id = a.id WHERE r.target_id = ? ORDER BY r.created_at DESC').bind(u.id).all()).results

@@ -2801,9 +2801,9 @@ function createApiRouter() {
     })
   );
   const handlePublicProfile = h(async (req, res) => {
-    const rep = await loadReputation();
     const user = await storage.getUser(String(req.params.id));
     if (!user) return res.status(404).json({ error: "User not found." });
+    const rep = await loadReputation();
     const [userGigs, reviews2, sellerOrders] = await Promise.all([
       storage.listGigs({ sellerId: user.id }),
       storage.listReviewsForUser(user.id),

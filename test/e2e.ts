@@ -560,6 +560,11 @@ console.log('\n[p] Eight Marketplace Features & Pi Auth Timeout')
   // Feature 4: GET /api/sellers/:id alias & PUT /api/me/profile
   const spRes = await request(app).get(`/api/sellers/${allGigs[0].seller.id}`)
   assertStatus('GET /api/sellers/:id → 200', spRes, 200)
+  for (const missingId of ['1', 'does-not-exist']) {
+    const missingRes = await request(app).get('/api/sellers/' + missingId)
+    assertStatus('GET /api/sellers/' + missingId + ' → 404', missingRes, 404)
+    assert('Missing seller ' + missingId + ' returns User not found.', missingRes.body?.error === 'User not found.')
+  }
   assert('Seller profile includes portfolio array & onTimeDeliveryScore', Array.isArray(spRes.body?.user?.portfolio) && spRes.body?.user?.onTimeDeliveryScore >= 80)
 
   const profUp = await agentSam.put('/api/me/profile').send({
