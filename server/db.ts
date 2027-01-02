@@ -11,7 +11,7 @@
  * imported binding, but exporting module re-assigns its own let without issue.
  */
 
-import { sql } from 'drizzle-orm'
+import { getTableColumns, isTable, sql } from 'drizzle-orm'
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
 import * as schema from '../shared/schema'
 import { mkdir, readdir, readFile } from 'node:fs/promises'
@@ -28,11 +28,35 @@ export const dbKind: 'pg' | 'pglite' = /^postgres(ql)?:\/\//i.test(_url) ? 'pg' 
 export let db: NodePgDatabase<typeof schema> = null as any
 export let pool: Pool | null = null
 
+// Timestamp columns store UTC without a time zone. Drizzle reads them as UTC,
+// but PostgreSQL's DEFAULT NOW() discards the offset of the session time zone.
+// Generate UTC in the database for ORM inserts, including through transaction poolers.
+// This changes only runtime insert expressions, not the database schema.
+function useUtcTimestampDefaults(): void {
+  for (const table of Object.values(schema)) {
+    if (!isTable(table)) continue
+    for (const column of Object.values(getTableColumns(table))) {
+      const timestamp = column as typeof column & { withTimezone?: boolean }
+      if (column.columnType === 'PgTimestamp' && !timestamp.withTimezone && column.hasDefault && column.defaultFn === undefined) {
+        const defaultFn = () => sql.raw("(now() AT TIME ZONE 'UTC')")
+        column.defaultFn = defaultFn as unknown as typeof column.defaultFn
+      }
+    }
+  }
+}
+
 export async function initDb(): Promise<void> {
+  useUtcTimestampDefaults()
   if (dbKind === 'pg') {
     const { default: pg } = await import('pg')
     const { drizzle } = await import('drizzle-orm/node-postgres')
-    const p = new pg.Pool({ connectionString: _url })
+    const p = new pg.Pool({
+      connectionString: _url,
+      // Session-level UTC also covers raw SQL that uses database defaults.
+      onConnect: async (client) => {
+        await client.query("SET TIME ZONE 'UTC'")
+      },
+    })
     pool = p
     db = drizzle(p, { schema }) as NodePgDatabase<typeof schema>
     await ensureSchema()
@@ -57,6 +81,7 @@ export async function initDb(): Promise<void> {
     const client = new PGlite(dataDir)
     pool = null
     // Cast: PgliteDatabase satisfies the NodePgDatabase interface for our purposes.
+    await client.exec("SET TIME ZONE 'UTC'")
     db = drizzle(client, { schema }) as unknown as NodePgDatabase<typeof schema>
     await ensureSchema()
   }
