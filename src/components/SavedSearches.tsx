@@ -395,9 +395,9 @@ function SavedSearchesSectionForUser({ uid }: { uid: string }) {
       {list.length === 0 ? (
         <div className="saved-searches-empty">
           <BellRing size={32} aria-hidden="true" style={{ opacity: 0.5 }} />
-          <h3 style={{ fontSize: 16, margin: '10px 0 6px' }}>No saved searches yet</h3>
+          <h3 style={{ fontSize: 16, margin: '8px 0 8px' }}>No saved searches yet</h3>
           <p>Set filters on Browse, then tap Save this search.</p>
-          <Link to="/browse" className="btn btn-primary" style={{ ...tap, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+          <Link to="/browse" className="btn btn-primary" style={{ ...tap, display: 'inline-flex', alignItems: 'center', gap: 8, padding: '8px 24px' }}>
             <Search size={15} aria-hidden="true" /> Browse gigs
           </Link>
         </div>

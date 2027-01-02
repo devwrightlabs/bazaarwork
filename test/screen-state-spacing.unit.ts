@@ -124,3 +124,91 @@ assert.deepEqual(Object.fromEntries(Array.from(taps.entries()).sort()), {
   'src/pages/Support.tsx': 1,
 })
 console.log('ok - shared state, Browse, and Saved links have explicit 44px tap targets')
+
+const spacingFailures: string[] = []
+function expectValue(actual: string | undefined, expected: string, label: string) {
+  if (actual !== expected) spacingFailures.push(label + ': expected ' + expected + ', got ' + String(actual))
+}
+const css = readFileSync(new URL('../src/index.css', import.meta.url), 'utf8')
+function cssRule(selector: string): Map<string, string> {
+  const result = new Map<string, string>()
+  for (const chunk of css.split('}')) {
+    const open = chunk.lastIndexOf('{')
+    if (open < 0) continue
+    const preceding = chunk.slice(0, open)
+    const name = preceding.slice(preceding.lastIndexOf('{') + 1).trim()
+    if (name !== selector) continue
+    for (const declaration of chunk.slice(open + 1).split(';')) {
+      const colon = declaration.indexOf(':')
+      if (colon >= 0) result.set(declaration.slice(0, colon).trim(), declaration.slice(colon + 1).trim())
+    }
+  }
+  return result
+}
+function parseTsx(name: string) {
+  return ts.createSourceFile(name, readFileSync(new URL('../' + name, import.meta.url), 'utf8'), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX)
+}
+type JsxOpen = ts.JsxOpeningElement | ts.JsxSelfClosingElement
+function findJsx(root: ts.Node, predicate: (node: JsxOpen) => boolean): JsxOpen[] {
+  const found: JsxOpen[] = []
+  function visit(node: ts.Node) {
+    if ((ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) && predicate(node)) found.push(node)
+    ts.forEachChild(node, visit)
+  }
+  visit(root)
+  return found
+}
+function jsxAttr(node: JsxOpen, name: string): ts.JsxAttribute | undefined {
+  return node.attributes.properties.find((p): p is ts.JsxAttribute => ts.isJsxAttribute(p) && p.name.getText() === name)
+}
+function inlineStyle(node: JsxOpen): Map<string, string> {
+  const result = new Map<string, string>()
+  const init = jsxAttr(node, 'style')?.initializer
+  const expr = init && ts.isJsxExpression(init) ? init.expression : undefined
+  if (expr && ts.isObjectLiteralExpression(expr)) {
+    for (const p of expr.properties) {
+      if (ts.isPropertyAssignment(p)) result.set(p.name.getText(), p.initializer.getText().replaceAll("'", '').replaceAll('"', ''))
+    }
+  }
+  return result
+}
+function elementContent(node: JsxOpen): string {
+  return ts.isJsxOpeningElement(node) ? node.parent.getText() : node.getText()
+}
+const globalButton = cssRule('.btn')
+
+const savedSearches = findJsx(parseTsx('src/components/SavedSearches.tsx'),
+  n => jsxAttr(n, 'className')?.initializer?.getText() === '"saved-searches-empty"')
+assert.equal(savedSearches.length, 1)
+const savedEmpty = savedSearches[0].parent
+const savedHeading = findJsx(savedEmpty, n => n.tagName.getText() === 'h3')
+const savedParagraph = findJsx(savedEmpty, n => n.tagName.getText() === 'p')
+const savedButton = findJsx(savedEmpty, n => n.tagName.getText() === 'Link')
+assert.equal(savedHeading.length, 1)
+assert.equal(savedParagraph.length, 1)
+assert.equal(savedButton.length, 1)
+
+expectValue(cssRule('.saved-searches-empty').get('padding'), '24px 16px', 'Saved searches empty container padding')
+const headingStyle = inlineStyle(savedHeading[0])
+expectValue(headingStyle.get('margin'), '8px 0 8px', 'Saved searches empty heading margin')
+const paragraphStyle = inlineStyle(savedParagraph[0])
+expectValue(paragraphStyle.get('marginBottom') ?? cssRule('.saved-searches-empty p').get('margin-bottom'), '16px', 'Saved searches empty paragraph bottom margin')
+const savedButtonStyle = inlineStyle(savedButton[0])
+expectValue(savedButtonStyle.get('padding') ?? globalButton.get('padding'), '8px 24px', 'Saved searches empty button padding')
+expectValue(savedButtonStyle.get('gap') ?? globalButton.get('gap'), '8', 'Saved searches empty button gap')
+
+const dashboardEmpty = findJsx(parseTsx('src/pages/Dashboard.tsx'), n => n.tagName.getText() === 'EmptyState')
+const dashboardSource = readFileSync(new URL('../src/pages/Dashboard.tsx', import.meta.url), 'utf8')
+assert.ok(dashboardSource.includes('Orders You Placed'))
+assert.ok(dashboardSource.includes('Orders You Received'))
+for (const label of ['Explore Gigs', 'Explore Marketplace']) {
+  const matches = dashboardEmpty.flatMap(n => {
+    const action = jsxAttr(n, 'action')
+    return action ? findJsx(action, child => ['Link', 'button', 'a'].includes(child.tagName.getText()) && elementContent(child).includes(label)) : []
+  })
+  assert.equal(matches.length, 1, label)
+  const style = inlineStyle(matches[0])
+  expectValue(style.get('padding') ?? globalButton.get('padding'), '8px 24px', 'Dashboard ' + label + ' padding')
+}
+assert.deepEqual(spacingFailures, [], 'empty-state spacing assertions')
+console.log('ok - saved searches and dashboard empty-state actions use 8-point spacing')
