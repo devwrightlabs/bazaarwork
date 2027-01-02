@@ -824,7 +824,7 @@ function OrderTable({ title, orders, counterpartyLabel, counterpartyKey, emptyTe
         <EmptyState
           title={title}
           description={emptyText}
-          action={<Link to="/browse" className="btn btn-primary">Explore Gigs</Link>}
+          action={<Link style={{ minHeight: 44, minWidth: 44, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }} to="/browse" className="btn btn-primary">Explore Gigs</Link>}
         />
       ) : (
         <div className="table-wrap" style={{ background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 'var(--radius-md)' }}>

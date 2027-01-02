@@ -56,7 +56,7 @@ export default function Profile() {
         <EmptyState
           title="Profile not found"
           description="This freelancer profile may have moved or is no longer active."
-          action={<Link to="/browse" className="btn btn-primary desktop-inline-order-cta">Browse Gigs</Link>}
+          action={<Link style={{ minHeight: 44, minWidth: 44, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }} to="/browse" className="btn btn-primary desktop-inline-order-cta">Browse Gigs</Link>}
         />
         <MobileThumbCta>
           <Link to="/browse" className="btn btn-primary">Browse Gigs</Link>

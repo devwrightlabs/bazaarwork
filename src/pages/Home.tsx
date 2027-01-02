@@ -184,7 +184,7 @@ export default function Home() {
             <EmptyState
               title="No services listed yet"
               description="Be the first verified Pioneer freelancer to publish a Pi service on BazaarWork."
-              action={<Link to="/onboarding" className="btn btn-primary">Start Selling</Link>}
+              action={<Link style={{ minHeight: 44, minWidth: 44, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }} to="/onboarding" className="btn btn-primary">Start Selling</Link>}
             />
           ) : (
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 260px), 1fr))', gap: 20 }}>

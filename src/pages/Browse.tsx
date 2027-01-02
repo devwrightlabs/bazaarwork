@@ -302,11 +302,11 @@ export default function Browse() {
           )}
         </div>
         <div className="browse-chip-rail" role="list" aria-label="Categories">
-          <Link role="listitem" to="/browse" className={'browse-chip' + (!category ? ' is-active' : '')} aria-current={!category ? 'page' : undefined}>
+          <Link style={{ minHeight: 44, minWidth: 44, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }} role="listitem" to="/browse" className={'browse-chip' + (!category ? ' is-active' : '')} aria-current={!category ? 'page' : undefined}>
             All{liveTotalLabel(categories)}
           </Link>
           {categories.map((c) => (
-            <Link
+            <Link style={{ minHeight: 44, minWidth: 44, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}
               role="listitem"
               key={c.id}
               to={'/browse/' + c.slug}
@@ -341,7 +341,7 @@ export default function Browse() {
               <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
                 <Link
                   to="/browse"
-                  style={{
+                  style={{ minHeight: 44, minWidth: 44, display: 'flex', alignItems: 'center', justifyContent: 'flex-start',
                     padding: '6px 10px',
                     borderRadius: 6,
                     fontSize: 13,
@@ -355,7 +355,7 @@ export default function Browse() {
                   <Link
                     key={c.id}
                     to={`/browse/${c.slug}`}
-                    style={{
+                    style={{ minHeight: 44, minWidth: 44, alignItems: 'center',
                       padding: '6px 10px',
                       borderRadius: 6,
                       fontSize: 13,
@@ -524,7 +524,7 @@ export default function Browse() {
                 <Link
                   to="/saved"
                   className="btn btn-ghost"
-                  style={{ padding: '6px 10px', fontSize: 12, display: 'flex', alignItems: 'center', gap: 4, color: '#E0A458' }}
+                  style={{ minHeight: 44, minWidth: 44, justifyContent: 'center', padding: '6px 10px', fontSize: 12, display: 'inline-flex', alignItems: 'center', gap: 4, color: '#E0A458' }}
                 >
                   <Bookmark size={14} /> Saved
                 </Link>
@@ -635,9 +635,9 @@ export default function Browse() {
             <div className="browse-drawer-body">
               <p className="browse-drawer-label">CATEGORY</p>
               <div className="browse-drawer-chips">
-                <Link to="/browse" onClick={closeDrawer} className={'browse-chip' + (!category ? ' is-active' : '')}>All Categories</Link>
+                <Link style={{ minHeight: 44, minWidth: 44, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }} to="/browse" onClick={closeDrawer} className={'browse-chip' + (!category ? ' is-active' : '')}>All Categories</Link>
                 {categories.map((c) => (
-                  <Link key={c.id} to={'/browse/' + c.slug} onClick={closeDrawer} className={'browse-chip' + (category === c.slug ? ' is-active' : '')}>
+                  <Link style={{ minHeight: 44, minWidth: 44, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }} key={c.id} to={'/browse/' + c.slug} onClick={closeDrawer} className={'browse-chip' + (category === c.slug ? ' is-active' : '')}>
                     {c.name}
                   </Link>
                 ))}
