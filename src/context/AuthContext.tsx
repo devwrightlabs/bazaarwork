@@ -4,7 +4,7 @@ import type { PiMode, SessionUser } from '../types'
 import { api, ApiError, clearTabSessionToken, getStoredSessionToken } from '../lib/api'
 import { authenticateWithPi, isPiBrowserEnvironment } from '../lib/pi'
 import { clearLegacySavedSearches, SAVED_SEARCHES_KEY } from '../lib/savedSearches'
-import { invalidateAuthSession, publishAuthChange, subscribeAuthChanges } from '../lib/authSync'
+import { invalidateAuthSession, publishAuthChange, subscribeAuthChanges, type AuthTransport } from '../lib/authSync'
 
 interface AuthContextValue {
   user: SessionUser | null
@@ -21,6 +21,8 @@ const AuthContext = createContext<AuthContextValue | null>(null)
 
 // Up to two seconds of waiting for credentials announced by another tab.
 const SIGNIN_RETRY_DELAYS_MS = [100, 200, 400, 600, 700] as const
+// Module state keeps this breadcrumb to once per page load, including remounts.
+let signInRetryExhaustedLogged = false
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
@@ -47,6 +49,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [authSyncPending, setAuthSyncPending] = useState(false)
   const remoteSignInPending = useRef(false)
   const cancelRetryWait = useRef<(() => void) | null>(null)
+  const remoteAuthTransport = useRef<AuthTransport | null>(null)
 
   const setUser = useCallback((next: SessionUser | null) => {
     if ((userRef.current?.id ?? null) !== (next?.id ?? null) || (userRef.current?.piUid ?? null) !== (next?.piUid ?? null)) {
@@ -82,6 +85,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         // Both Express and the Worker return 200 with user: null when no session is found.
         const retryable = remoteSignInPending.current && (!result || !result.user || tokenChanged)
         if (!retryable || attempt >= SIGNIN_RETRY_DELAYS_MS.length) {
+          if (retryable && (!result || !result.user) && !signInRetryExhaustedLogged) {
+            signInRetryExhaustedLogged = true
+            console.warn('[authsync] signin-retry-exhausted', {
+              ...(remoteAuthTransport.current ? { transport: remoteAuthTransport.current } : {}),
+              attempts: attempt + 1,
+            })
+          }
           if (!result) throw failure
           res = result
           break
@@ -131,7 +141,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [setUser])
 
   useEffect(() => {
-    const unsubscribe = subscribeAuthChanges((change) => {
+    const unsubscribe = subscribeAuthChanges((change, transport) => {
       authVersion.current++
       cancelRetryWait.current?.()
       if (change.type === 'signout') {
@@ -146,6 +156,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       // The notification contains no identity. Hide private saved searches and
       // stop their queries until /auth/me tells this tab which account is active.
       remoteSignInPending.current = true
+      remoteAuthTransport.current = transport
       invalidateAuthSession()
       flushSync(() => setAuthSyncPending(true))
       void refresh()

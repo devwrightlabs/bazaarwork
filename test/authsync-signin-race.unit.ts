@@ -186,8 +186,10 @@ async function setup() {
     render: (provider: unknown) => Auth;
     reset: () => void;
   } };
+  const warnings: unknown[][] = [];
   runInNewContext(bundled.outputFiles[0].text, {
-    module, exports: module.exports, console, window: win, localStorage: local, sessionStorage: session,
+    module, exports: module.exports,
+    console: { ...console, warn: (...args: unknown[]) => { warnings.push(args); } }, window: win, localStorage: local, sessionStorage: session,
     navigator: { userAgent: 'test' }, document: { referrer: '' },
     BroadcastChannel: Channel, fetch: fetchMock, Headers, Response,
     setTimeout: setFakeTimeout, clearTimeout: clearFakeTimeout,
@@ -202,7 +204,11 @@ async function setup() {
 
   let eventId = 0;
   return {
-    local, calls, broadcasts, senderStates, state, timers, current,
+    local, calls, broadcasts, senderStates, state, timers, current, warnings,
+    remount() {
+      app.reset();
+      current();
+    },
     receive(type: 'signin' | 'signout') {
       const sender = new Channel('bazaarwork_auth');
       for (const ch of [...channels]) {
@@ -364,6 +370,68 @@ await test('sender stores the session before broadcasting a sign-in without cred
   assert.deepEqual(Object.keys(message).sort(), ['id', 'type']);
   assert.equal(message.type, 'signin');
   assert.equal(f.senderStates[0], token);
+});
+
+for (const status of [200, 401]) {
+  await test('exhausted sign-in retries log one breadcrumb per page load (' + status + ')', async f => {
+    f.state.unauthorizedStatus = status;
+    f.local.setItem('bw_session_token', 'expired-user.expired-token');
+    f.receive('signin');
+    await flush();
+    assert.equal(f.warnings.length, 0);
+    await f.advance(1999);
+    assert.equal(f.warnings.length, 0);
+    await f.advance(1);
+    assert.equal(f.current().user, null);
+    assert.deepEqual(JSON.parse(JSON.stringify(f.warnings)), [
+      ['[authsync] signin-retry-exhausted', { transport: 'broadcast', attempts: 6 }],
+    ]);
+    const logged = JSON.stringify(f.warnings);
+    for (const secret of [token, 'expired-user', 'expired-token', 'alice', 'forged']) {
+      assert.equal(logged.includes(secret), false);
+    }
+
+    f.storage('bw_session_token', 'expired-user.expired-token');
+    await f.advance(2000);
+    f.receive('signin');
+    await f.advance(2000);
+    assert.equal(f.warnings.length, 1);
+
+    f.remount();
+    await flush();
+    f.receive('signin');
+    await f.advance(2000);
+    assert.equal(f.current().user, null);
+    assert.equal(f.warnings.length, 1);
+  });
+}
+
+await test('successful sign-in recheck does not log an exhausted-retry breadcrumb', async f => {
+  f.receive('signin');
+  await flush();
+  f.local.setItem('bw_session_token', token);
+  await f.advance(2000);
+  assert.equal(f.current().user?.id, 'alice');
+  assert.equal(f.warnings.length, 0);
+
+  // Success on the final permitted attempt must also remain quiet.
+  f.local.removeItem('bw_session_token');
+  f.receive('signin');
+  await flush();
+  await f.advance(1999);
+  assert.equal(f.current().authSyncPending, true);
+  f.local.setItem('bw_session_token', token);
+  await f.advance(1);
+  assert.equal(f.current().user?.id, 'alice');
+  assert.equal(f.warnings.length, 0);
+});
+
+await test('storage-delivered sign-in reports the storage transport when retries are exhausted', async f => {
+  f.storage('bw_auth_sync', JSON.stringify({ type: 'signin', id: 'storage-signin' }));
+  await f.advance(2000);
+  assert.deepEqual(JSON.parse(JSON.stringify(f.warnings)), [
+    ['[authsync] signin-retry-exhausted', { transport: 'storage', attempts: 6 }],
+  ]);
 });
 
 console.log('\n' + passed + ' cross-tab sign-in race tests passed');

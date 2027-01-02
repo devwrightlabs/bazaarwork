@@ -8,6 +8,7 @@ export type AuthChange =
   | { type: 'signin' }
 
 type Message = AuthChange & { id: string }
+export type AuthTransport = 'broadcast' | 'storage'
 
 let counter = 0
 const sessionListeners = new Set<() => void>()
@@ -62,14 +63,14 @@ export function publishAuthChange(change: AuthChange): void {
   }
 }
 
-export function subscribeAuthChanges(handler: (change: AuthChange) => void): () => void {
+export function subscribeAuthChanges(handler: (change: AuthChange, transport: AuthTransport) => void): () => void {
   const seen: string[] = []
-  const deliver = (value: unknown) => {
+  const deliver = (value: unknown, transport: AuthTransport) => {
     const message = parseMessage(value)
     if (!message || seen.includes(message.id)) return
     seen.push(message.id)
     if (seen.length > 100) seen.shift()
-    handler(message)
+    handler(message, transport)
   }
   const onStorage = (e: StorageEvent) => {
     try {
@@ -78,12 +79,12 @@ export function subscribeAuthChanges(handler: (change: AuthChange) => void): () 
       return
     }
     if (e.key === AUTH_SYNC_KEY && e.newValue) {
-      try { deliver(JSON.parse(e.newValue)) } catch { /* ignore malformed notifications */ }
+      try { deliver(JSON.parse(e.newValue), 'storage') } catch { /* ignore malformed notifications */ }
     } else if (e.key === SESSION_TOKEN_KEY) {
-      if (e.newValue === null) handler({ type: 'signout' })
-      else handler({ type: 'signin' })
+      if (e.newValue === null) handler({ type: 'signout' }, 'storage')
+      else handler({ type: 'signin' }, 'storage')
     } else if (e.key === null) {
-      handler({ type: 'signout' })
+      handler({ type: 'signout' }, 'storage')
     }
   }
 
@@ -91,7 +92,7 @@ export function subscribeAuthChanges(handler: (change: AuthChange) => void): () 
   try {
     if (typeof BroadcastChannel !== 'undefined') {
       channel = new BroadcastChannel(AUTH_SYNC_CHANNEL)
-      channel.onmessage = (e: MessageEvent) => deliver(e.data)
+      channel.onmessage = (e: MessageEvent) => deliver(e.data, 'broadcast')
       activeChannels.add(channel)
     }
   } catch {
