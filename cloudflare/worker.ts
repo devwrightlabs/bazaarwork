@@ -56,6 +56,7 @@ import { getPegPayPrice, quotePegPayUsd } from '../shared/pegpay'
 import { normalizeGigPackages, getPackageForTier, normalizeTierKey, computeOnTimeScore, compareOnTimeScores, injectGigMetaTags, type OnTimeStats, type PortfolioItem, type InquiryAttachment } from '../shared/marketplace'
 import { buildReputationIndex, honestGigStats, honestUserStats, honestSellerLevel, type ReputationIndex } from '../shared/reputation'
 import { parsePagination } from '../shared/pagination'
+import { boostDedupeKey, countOnceInWorker } from '../shared/boostTracking'
 
 function mapD1FeatureFlag(r: Record<string, unknown>): FeatureFlagRow {
   return {
@@ -1102,7 +1103,7 @@ export default {
       if (boostMetricMatch && method === 'POST') {
         const [, boostId, metric] = boostMetricMatch
         const col = metric === 'impression' ? 'impressions' : 'clicks'
-        const boost = await env.DB.prepare('SELECT status, expires_at FROM gig_boosts WHERE id = ?').bind(boostId).first()
+        const boost = await env.DB.prepare('SELECT status, expires_at, seller_id FROM gig_boosts WHERE id = ?').bind(boostId).first()
         const rawExpiry = boost ? String(boost.expires_at) : ''
         // SQLite timestamps without a timezone suffix are UTC.
         const expiry = /^[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}/.test(rawExpiry)
@@ -1111,10 +1112,17 @@ export default {
         if (!boost || boost.status !== 'active' || !(new Date(expiry).getTime() > Date.now())) {
           return json({ error: 'Not found.' }, 404)
         }
-        const updated = await env.DB.prepare(
-          `UPDATE gig_boosts SET ${col} = ${col} + 1 WHERE id = ? AND status = 'active' AND expires_at = ? RETURNING 1 AS updated`,
-        ).bind(boostId, String(boost.expires_at)).first()
-        if (!updated) return json({ error: 'Not found.' }, 404)
+        if (!currentUser || currentUser.id !== String(boost.seller_id)) {
+          const type = metric === 'impression' ? 'impression' : 'click'
+          const key = await boostDedupeKey(request.headers.get('cf-connecting-ip') || 'unknown', boostId, type, env.SESSION_SECRET)
+          const result = await countOnceInWorker(url.origin, key, async () => {
+            const updated = await env.DB.prepare(
+              `UPDATE gig_boosts SET ${col} = ${col} + 1 WHERE id = ? AND status = 'active' AND expires_at = ? RETURNING 1 AS updated`,
+            ).bind(boostId, String(boost.expires_at)).first()
+            return Boolean(updated)
+          })
+          if (result === 'missing') return json({ error: 'Not found.' }, 404)
+        }
         return json({ ok: true })
       }
 
