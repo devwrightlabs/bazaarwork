@@ -39,7 +39,9 @@ import { applySponsoredPlacement, selectBoostsByGig } from '../shared/placement'
 import { boostDedupeKey, countOnceInMemory, MemoryBoostDedupe } from '../shared/boostTracking'
 import { headGuard } from './headGuard'
 import { checkInquiryAttachments, safeStoredInquiryAttachments } from '../shared/inquiryAttachments'
-import { attachUser, requireAuth, requireApprovedFreelancer, signSessionToken } from './auth'
+import { attachUser, requireAuth, requireApprovedFreelancer, signSessionToken, sessionKeys, verifySessionToken } from './auth'
+import { cookieSessionVersion } from '../shared/sessionToken'
+import { cookieMutationAllowed, CSRF_FORBIDDEN_MESSAGE } from '../shared/csrf'
 import {
   insertGigSchema,
   applicationSchema,
@@ -145,6 +147,18 @@ export function createApiRouter(): Router {
     next()
   })
   router.use(attachUser)
+  router.use((req, res, next) => {
+    if (req.sessionAuthSource !== 'cookie' || !req.currentUser) return next()
+    const allowed = cookieMutationAllowed({
+      method: req.method,
+      path: req.originalUrl.split('?')[0],
+      origin: req.headers.origin,
+      requestedWith: req.get('X-Requested-With'),
+      dev: process.env.NODE_ENV !== 'production',
+    })
+    if (!allowed) return res.status(403).json({ error: CSRF_FORBIDDEN_MESSAGE })
+    next()
+  })
 
   // ---------- Auth ----------
   const handlePiAuth = h(async (req, res) => {
@@ -169,9 +183,15 @@ export function createApiRouter(): Router {
       } else if (user.username !== identity.username) {
         user = await storage.updateUser(user.id, { username: identity.username })
       }
+      await new Promise<void>((resolve, reject) => {
+        req.session.regenerate((err) => err ? reject(err) : resolve())
+      })
       req.session.userId = user.id
-      const sessionToken = signSessionToken(user.id)
-      return res.json({ user, sessionToken, piMode: 'live' })
+      const sessionToken = await signSessionToken(user.id)
+      const secret = sessionKeys()[0]?.secret
+      if (secret) req.session.sessionVersion = await cookieSessionVersion(secret, req.session.id)
+      const issued = await verifySessionToken(sessionToken)
+      return res.json({ user, sessionToken, piMode: 'live', ...(issued ? { sessionVersion: issued.sessionVersion } : {}) })
     } catch (err) {
       if (err instanceof PiAuthError) {
         const message = publicClientMessage(err, 'Pi authentication failed.')
@@ -229,9 +249,16 @@ export function createApiRouter(): Router {
     '/auth/me',
     h(async (req, res) => {
       if (!req.currentUser) return res.json({ user: null, piMode: 'live' })
+      res.setHeader('Cache-Control', 'no-store')
+      const sessionVersion = req.sessionAuth?.sessionVersion ?? req.session.sessionVersion
       const rep = await loadReputation()
       const honest = honestUserStats(rep, req.currentUser.id)
-      res.json({ user: { ...req.currentUser, ...honest, level: honestSellerLevel(req.currentUser.level, honest) }, piMode: 'live' })
+      res.json({
+        user: { ...req.currentUser, ...honest, level: honestSellerLevel(req.currentUser.level, honest) },
+        piMode: 'live',
+        ...(sessionVersion ? { sessionVersion } : {}),
+        ...(req.reissuedSessionToken ? { sessionToken: req.reissuedSessionToken } : {}),
+      })
     }),
   )
 

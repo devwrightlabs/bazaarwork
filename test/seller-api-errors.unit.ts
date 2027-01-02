@@ -110,7 +110,7 @@ try {
   await test('Express seller request returns 503 when session lookup fails first', async () => {
     storage.getUser = async () => { throw failureError }
     try {
-      const res = await request(app).get('/api/sellers/seller1').set('Authorization', 'Bearer ' + signSessionToken('seller1'))
+      const res = await request(app).get('/api/sellers/seller1').set('Authorization', 'Bearer ' + await signSessionToken('seller1'))
       assert.equal(res.status, 503)
       assert.equal(res.headers['retry-after'], '30')
       assert.deepEqual(res.body, { error: 'Service temporarily unavailable' })

@@ -1,14 +1,21 @@
-import crypto from 'node:crypto'
 import session from 'express-session'
 import connectPgSimple from 'connect-pg-simple'
 import type { RequestHandler } from 'express'
 import { pool, dbKind } from './db'
 import { storage } from './storage'
 import type { User } from '../shared/schema'
+import {
+  cookieSessionVersion,
+  issueSessionToken,
+  sessionKeysFromEnv,
+  verifySessionToken as verifySharedSessionToken,
+  type VerifiedSession,
+} from '../shared/sessionToken'
 
 declare module 'express-session' {
   interface SessionData {
     userId?: string
+    sessionVersion?: string
   }
 }
 
@@ -17,6 +24,9 @@ declare global {
   namespace Express {
     interface Request {
       currentUser?: User
+      sessionAuth?: VerifiedSession
+      sessionAuthSource?: 'bearer' | 'cookie'
+      reissuedSessionToken?: string
     }
   }
 }
@@ -31,24 +41,26 @@ function getSessionSecret(): string {
   return process.env.SESSION_SECRET || 'bazaarwork-dev-secret-change-me'
 }
 
-export function signSessionToken(userId: string): string {
-  const sig = crypto.createHmac('sha256', getSessionSecret()).update(userId).digest('hex')
-  return `${userId}.${sig}`
+export function sessionKeys() {
+  const isProd = process.env.NODE_ENV === 'production'
+  if (isProd && !process.env.SESSION_SECRET) {
+    throw new Error('SESSION_SECRET must be set in production for secure session signing.')
+  }
+  return sessionKeysFromEnv({
+    ...process.env,
+    SESSION_SECRET: process.env.SESSION_SECRET || 'bazaarwork-dev-secret-change-me',
+  })
 }
 
-export function verifySessionToken(token: string): string | null {
-  const dot = token.lastIndexOf('.')
-  if (dot <= 0) return null
-  const userId = token.slice(0, dot)
-  const expected = signSessionToken(userId)
-  const a = Buffer.from(token)
-  const b = Buffer.from(expected)
-  if (a.length !== b.length) return null
-  return crypto.timingSafeEqual(a, b) ? userId : null
+export async function signSessionToken(userId: string): Promise<string> {
+  return issueSessionToken(userId, sessionKeys())
+}
+
+export async function verifySessionToken(token: string): Promise<VerifiedSession | null> {
+  return verifySharedSessionToken(token, sessionKeys())
 }
 
 export function sessionMiddleware(): RequestHandler {
-  const isProd = process.env.NODE_ENV === 'production'
   const secret = getSessionSecret()
 
   const store =
@@ -63,26 +75,40 @@ export function sessionMiddleware(): RequestHandler {
     saveUninitialized: false,
     cookie: {
       httpOnly: true,
-      sameSite: isProd ? 'none' : 'lax',
-      secure: isProd,
+      sameSite: 'none',
+      secure: true,
+      partitioned: true,
       maxAge: 1000 * 60 * 60 * 24 * 30,
     },
   })
 }
 
-/** Loads the logged-in user onto req.currentUser from Authorization Bearer token or session cookie. */
-export const attachUser: RequestHandler = async (req, _res, next) => {
+/** Loads the logged-in user from a Bearer token, falling back to the session cookie only when no Bearer was sent. */
+export const attachUser: RequestHandler = async (req, res, next) => {
   let userId: string | undefined
-
   const authHeader = req.headers.authorization
-  if (typeof authHeader === 'string' && authHeader.startsWith('Bearer ')) {
-    const token = authHeader.slice(7).trim()
-    const verified = verifySessionToken(token)
-    if (verified) userId = verified
-  }
+  const hasBearer = typeof authHeader === 'string' && authHeader.startsWith('Bearer ')
 
-  if (!userId && req.session.userId) {
+  if (hasBearer) {
+    const token = authHeader.slice(7).trim()
+    const verified = await verifySessionToken(token)
+    if (verified) {
+      userId = verified.userId
+      req.sessionAuth = verified
+      req.sessionAuthSource = 'bearer'
+      if (verified.reissueToken) {
+        req.reissuedSessionToken = verified.reissueToken
+        res.setHeader('X-Session-Token', verified.reissueToken)
+        if (req.session.userId) req.session.touch()
+      }
+    }
+  } else if (req.session.userId) {
     userId = req.session.userId
+    req.sessionAuthSource = 'cookie'
+    if (!req.session.sessionVersion) {
+      const secret = sessionKeys()[0]?.secret
+      if (secret) req.session.sessionVersion = await cookieSessionVersion(secret, req.session.id)
+    }
   }
 
   if (userId) {

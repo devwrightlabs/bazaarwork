@@ -145,9 +145,9 @@ async function setup() {
     if (path === '/api/auth/logout') return json(200, { ok: true });
     assert.equal(path, '/api/auth/me');
     calls.push({ path, authorization, credentials: init.credentials });
-    const authenticated = authorization === 'Bearer ' + token || state.cookie;
+    const authenticated = authorization === 'Bearer ' + token || authorization === 'Bearer alice.second-session' || state.cookie;
     const response = authenticated
-      ? json(200, { user: alice, piMode: 'live' })
+      ? json(200, { user: alice, piMode: 'live', sessionVersion: authorization === 'Bearer alice.second-session' ? 'version-2' : 'version-1' })
       : state.unauthorizedStatus === 401
         ? json(401, { error: 'Unauthorized' })
         : json(200, { user: null, piMode: 'live' });
@@ -414,15 +414,14 @@ await test('successful sign-in recheck does not log an exhausted-retry breadcrum
   assert.equal(f.current().user?.id, 'alice');
   assert.equal(f.warnings.length, 0);
 
-  // Success on the final permitted attempt must also remain quiet.
+  // A real same-user re-sign-in has a new session version and is accepted immediately.
   f.local.removeItem('bw_session_token');
   f.receive('signin');
   await flush();
-  await f.advance(1999);
-  assert.equal(f.current().authSyncPending, true);
-  f.local.setItem('bw_session_token', token);
-  await f.advance(1);
+  f.local.setItem('bw_session_token', 'alice.second-session');
+  await f.advance(100);
   assert.equal(f.current().user?.id, 'alice');
+  assert.equal(f.current().authSyncPending, false);
   assert.equal(f.warnings.length, 0);
 });
 
@@ -432,6 +431,18 @@ await test('storage-delivered sign-in reports the storage transport when retries
   assert.deepEqual(JSON.parse(JSON.stringify(f.warnings)), [
     ['[authsync] signin-retry-exhausted', { transport: 'storage', attempts: 6 }],
   ]);
+});
+
+await test('stale same-user response is rejected when the session version did not change', async f => {
+  f.local.setItem('bw_session_token', token);
+  await f.current().refresh();
+  await flush();
+  assert.equal(f.current().user?.id, 'alice');
+  f.receive('signin');
+  await flush();
+  await f.advance(2000);
+  assert.equal(f.current().user, null);
+  assert.equal(f.current().authSyncPending, false);
 });
 
 console.log('\n' + passed + ' cross-tab sign-in race tests passed');

@@ -9,3 +9,4 @@ dist
 # Local Cloudflare Worker secrets (wrangler dev). Never commit real values.
 .dev.vars
 proof/
+*.tsbuildinfo

@@ -98,7 +98,7 @@ try {
   async function get(backend: Backend, user?: string, path = '/api/boosts/gigs/me') {
     const headers: Record<string, string> = {}
     if (user === 'forged') headers.Authorization = 'Bearer owner.invalid'
-    else if (user) headers.Authorization = 'Bearer ' + (backend === 'Express' ? signSessionToken(user) : workerToken(user))
+    else if (user) headers.Authorization = 'Bearer ' + (backend === 'Express' ? await signSessionToken(user) : workerToken(user))
     if (backend === 'Express') {
       const res = await request(app).get(path).set(headers)
       return { status: res.status, body: res.body as any }

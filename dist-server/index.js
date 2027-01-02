@@ -878,7 +878,6 @@ init_db();
 
 // server/auth.ts
 init_db();
-import crypto from "node:crypto";
 import session from "express-session";
 import connectPgSimple from "connect-pg-simple";
 
@@ -1628,6 +1627,188 @@ var storage = {
   }
 };
 
+// shared/sessionToken.ts
+var SESSION_TOKEN_VERSION = "v1";
+var SESSION_TTL_SECONDS = 30 * 24 * 60 * 60;
+var SESSION_CLOCK_SKEW_SECONDS = 60;
+var CURRENT_SESSION_KID = "1";
+var LEGACY_SESSION_CUTOFF_MS = Date.parse("2027-01-12T00:00:00.000Z");
+var LEGACY_REISSUE_IAT = Math.floor(Date.parse("2027-01-01T00:00:00.000Z") / 1e3);
+var encoder = new TextEncoder();
+var KID_RE = /^[A-Za-z0-9_-]{1,32}$/;
+var B64_RE = /^[A-Za-z0-9_-]+$/;
+var LEGACY_SIGNATURE_RE = /^[a-f0-9]{64}$/;
+function base64url(bytes) {
+  let binary = "";
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+}
+function decodeBase64url(value) {
+  if (!B64_RE.test(value) || value.length % 4 === 1) return null;
+  try {
+    const padded = value.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4 - value.length % 4) % 4);
+    const binary = atob(padded);
+    const bytes = Uint8Array.from(binary, (char) => char.charCodeAt(0));
+    return base64url(bytes) === value ? bytes : null;
+  } catch {
+    return null;
+  }
+}
+async function hmacKey(secret, usage) {
+  return crypto.subtle.importKey("raw", encoder.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, usage);
+}
+async function sign(secret, value) {
+  const key = await hmacKey(secret, ["sign"]);
+  return new Uint8Array(await crypto.subtle.sign("HMAC", key, encoder.encode(value)));
+}
+async function verifyMac(secret, value, signature) {
+  const key = await hmacKey(secret, ["verify"]);
+  return crypto.subtle.verify("HMAC", key, signature, encoder.encode(value));
+}
+async function hashPrefix(token) {
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", encoder.encode(token)));
+  return Array.from(digest.slice(0, 4), (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+async function logRejected(token, kid, reason) {
+  console.warn("[session token rejected]", { kid, hash: await hashPrefix(token), reason });
+}
+function validKeys(keys) {
+  return keys.filter((key) => key.secret && KID_RE.test(key.kid));
+}
+function sessionKeysFromEnv(env) {
+  const keys = [];
+  const current = typeof env.SESSION_SECRET === "string" ? env.SESSION_SECRET.trim() : "";
+  if (current) keys.push({ kid: env.SESSION_KEY_ID?.trim() || CURRENT_SESSION_KID, secret: current });
+  const previous = typeof env.SESSION_SECRET_PREVIOUS === "string" ? env.SESSION_SECRET_PREVIOUS.trim() : "";
+  if (previous) keys.push({ kid: env.SESSION_KEY_ID_PREVIOUS?.trim() || "0", secret: previous });
+  return keys;
+}
+async function sessionVersion(secret, identifier) {
+  const digest = await sign(secret, "bazaarwork-session-version:" + identifier);
+  return base64url(digest.slice(0, 16));
+}
+async function issueSessionToken(userId, keys, nowMs = Date.now()) {
+  const current = validKeys(keys)[0];
+  if (!current) throw new Error("Session signing is unavailable");
+  if (!userId) throw new Error("Session user is required");
+  const bytes = new Uint8Array(16);
+  crypto.getRandomValues(bytes);
+  const now = Math.floor(nowMs / 1e3);
+  const payload = {
+    sub: userId,
+    jti: base64url(bytes),
+    iat: now,
+    exp: now + SESSION_TTL_SECONDS
+  };
+  const encoded = base64url(encoder.encode(JSON.stringify(payload)));
+  const signed = SESSION_TOKEN_VERSION + "." + current.kid + "." + encoded;
+  return signed + "." + base64url(await sign(current.secret, signed));
+}
+async function reissueLegacy(token, userId, key) {
+  const digest = await sign(key.secret, "bazaarwork-legacy-session:" + token);
+  const payload = {
+    sub: userId,
+    jti: base64url(digest.slice(0, 16)),
+    iat: LEGACY_REISSUE_IAT,
+    exp: LEGACY_REISSUE_IAT + SESSION_TTL_SECONDS
+  };
+  const encoded = base64url(encoder.encode(JSON.stringify(payload)));
+  const signed = SESSION_TOKEN_VERSION + "." + key.kid + "." + encoded;
+  return signed + "." + base64url(await sign(key.secret, signed));
+}
+async function verifySessionToken(token, keys, nowMs = Date.now()) {
+  if (!token || token.length > 4096) return null;
+  const available = validKeys(keys);
+  if (!available.length) return null;
+  const parts = token.split(".");
+  if (parts[0] === SESSION_TOKEN_VERSION) {
+    if (parts.length !== 4 || !KID_RE.test(parts[1])) {
+      await logRejected(token, null, "malformed");
+      return null;
+    }
+    const kid = parts[1];
+    const key = available.find((candidate) => candidate.kid === kid);
+    if (!key) {
+      await logRejected(token, kid, "unknown kid");
+      return null;
+    }
+    const signature2 = decodeBase64url(parts[3]);
+    const payloadBytes = decodeBase64url(parts[2]);
+    if (!signature2 || signature2.length !== 32 || !payloadBytes) {
+      await logRejected(token, kid, "malformed");
+      return null;
+    }
+    const signed = parts.slice(0, 3).join(".");
+    if (!await verifyMac(key.secret, signed, signature2)) {
+      await logRejected(token, kid, "invalid signature");
+      return null;
+    }
+    let payload;
+    try {
+      payload = JSON.parse(new TextDecoder().decode(payloadBytes));
+    } catch {
+      await logRejected(token, kid, "invalid payload");
+      return null;
+    }
+    if (typeof payload.sub !== "string" || !payload.sub || typeof payload.jti !== "string" || !payload.jti || typeof payload.iat !== "number" || !Number.isSafeInteger(payload.iat) || typeof payload.exp !== "number" || !Number.isSafeInteger(payload.exp)) {
+      await logRejected(token, kid, "invalid payload");
+      return null;
+    }
+    const now = Math.floor(nowMs / 1e3);
+    if (payload.iat > now + SESSION_CLOCK_SKEW_SECONDS) {
+      await logRejected(token, kid, "future iat");
+      return null;
+    }
+    if (payload.exp <= now || payload.exp <= payload.iat || payload.exp - payload.iat > SESSION_TTL_SECONDS) {
+      await logRejected(token, kid, "expired or invalid lifetime");
+      return null;
+    }
+    return {
+      userId: payload.sub,
+      kid,
+      jti: payload.jti,
+      legacy: false,
+      sessionVersion: await sessionVersion(key.secret, payload.jti)
+    };
+  }
+  if (parts[0]?.startsWith("v") || parts.length < 2) {
+    await logRejected(token, null, "unknown version");
+    return null;
+  }
+  if (nowMs >= LEGACY_SESSION_CUTOFF_MS) {
+    await logRejected(token, null, "legacy cutoff");
+    return null;
+  }
+  const dot = token.lastIndexOf(".");
+  const userId = token.slice(0, dot);
+  const signatureHex = token.slice(dot + 1);
+  if (!userId || !LEGACY_SIGNATURE_RE.test(signatureHex)) {
+    await logRejected(token, null, "malformed legacy token");
+    return null;
+  }
+  const signature = Uint8Array.from(signatureHex.match(/../g), (pair) => parseInt(pair, 16));
+  for (const key of available) {
+    if (await verifyMac(key.secret, userId, signature)) {
+      const reissueToken = await reissueLegacy(token, userId, available[0]);
+      const reissued = await verifySessionToken(reissueToken, available, nowMs);
+      if (!reissued) return null;
+      return {
+        userId,
+        kid: key.kid,
+        jti: reissued.jti,
+        legacy: true,
+        reissueToken,
+        sessionVersion: reissued.sessionVersion
+      };
+    }
+  }
+  await logRejected(token, null, "invalid legacy signature");
+  return null;
+}
+async function cookieSessionVersion(secret, sessionId) {
+  return sessionVersion(secret, "cookie:" + sessionId);
+}
+
 // server/auth.ts
 var PgStore = connectPgSimple(session);
 function getSessionSecret() {
@@ -1637,22 +1818,23 @@ function getSessionSecret() {
   }
   return process.env.SESSION_SECRET || "bazaarwork-dev-secret-change-me";
 }
-function signSessionToken(userId) {
-  const sig = crypto.createHmac("sha256", getSessionSecret()).update(userId).digest("hex");
-  return `${userId}.${sig}`;
+function sessionKeys() {
+  const isProd2 = process.env.NODE_ENV === "production";
+  if (isProd2 && !process.env.SESSION_SECRET) {
+    throw new Error("SESSION_SECRET must be set in production for secure session signing.");
+  }
+  return sessionKeysFromEnv({
+    ...process.env,
+    SESSION_SECRET: process.env.SESSION_SECRET || "bazaarwork-dev-secret-change-me"
+  });
 }
-function verifySessionToken(token) {
-  const dot = token.lastIndexOf(".");
-  if (dot <= 0) return null;
-  const userId = token.slice(0, dot);
-  const expected = signSessionToken(userId);
-  const a = Buffer.from(token);
-  const b = Buffer.from(expected);
-  if (a.length !== b.length) return null;
-  return crypto.timingSafeEqual(a, b) ? userId : null;
+async function signSessionToken(userId) {
+  return issueSessionToken(userId, sessionKeys());
+}
+async function verifySessionToken2(token) {
+  return verifySessionToken(token, sessionKeys());
 }
 function sessionMiddleware() {
-  const isProd2 = process.env.NODE_ENV === "production";
   const secret = getSessionSecret();
   const store = dbKind === "pg" && pool != null ? new PgStore({ pool, tableName: "user_sessions", createTableIfMissing: true }) : void 0;
   return session({
@@ -1662,22 +1844,37 @@ function sessionMiddleware() {
     saveUninitialized: false,
     cookie: {
       httpOnly: true,
-      sameSite: isProd2 ? "none" : "lax",
-      secure: isProd2,
+      sameSite: "none",
+      secure: true,
+      partitioned: true,
       maxAge: 1e3 * 60 * 60 * 24 * 30
     }
   });
 }
-var attachUser = async (req, _res, next) => {
+var attachUser = async (req, res, next) => {
   let userId;
   const authHeader = req.headers.authorization;
-  if (typeof authHeader === "string" && authHeader.startsWith("Bearer ")) {
+  const hasBearer = typeof authHeader === "string" && authHeader.startsWith("Bearer ");
+  if (hasBearer) {
     const token = authHeader.slice(7).trim();
-    const verified = verifySessionToken(token);
-    if (verified) userId = verified;
-  }
-  if (!userId && req.session.userId) {
+    const verified = await verifySessionToken2(token);
+    if (verified) {
+      userId = verified.userId;
+      req.sessionAuth = verified;
+      req.sessionAuthSource = "bearer";
+      if (verified.reissueToken) {
+        req.reissuedSessionToken = verified.reissueToken;
+        res.setHeader("X-Session-Token", verified.reissueToken);
+        if (req.session.userId) req.session.touch();
+      }
+    }
+  } else if (req.session.userId) {
     userId = req.session.userId;
+    req.sessionAuthSource = "cookie";
+    if (!req.session.sessionVersion) {
+      const secret = sessionKeys()[0]?.secret;
+      if (secret) req.session.sessionVersion = await cookieSessionVersion(secret, req.session.id);
+    }
   }
   if (userId) {
     const user = await storage.getUser(userId);
@@ -2767,6 +2964,34 @@ function safeStoredInquiryAttachments(raw) {
   return out;
 }
 
+// shared/csrf.ts
+var CSRF_FORBIDDEN_MESSAGE = "Forbidden.";
+var EXACT_ORIGINS = /* @__PURE__ */ new Set([
+  "https://bazaarwork-app.pages.dev",
+  "https://bazaarwork.devwrightlabs.workers.dev"
+]);
+function isAllowedCookieOrigin(origin, dev) {
+  if (!origin) return false;
+  let url;
+  try {
+    url = new URL(origin);
+  } catch {
+    return false;
+  }
+  if (url.origin !== origin || url.username || url.password) return false;
+  if (EXACT_ORIGINS.has(origin)) return true;
+  if (url.protocol === "https:" && (url.hostname.endsWith(".pinet.com") || url.hostname.endsWith(".minepi.com"))) return true;
+  return dev && url.protocol === "http:" && (url.hostname === "localhost" || url.hostname === "127.0.0.1" || url.hostname === "[::1]");
+}
+function isPiSignInPath(path3) {
+  return path3 === "/api/auth/pi" || path3 === "/api/auth/login";
+}
+function cookieMutationAllowed(input) {
+  if (!["POST", "PUT", "PATCH", "DELETE"].includes(input.method.toUpperCase())) return true;
+  if (isPiSignInPath(input.path)) return true;
+  return isAllowedCookieOrigin(input.origin, input.dev) && Boolean(input.requestedWith?.trim());
+}
+
 // server/routes.ts
 init_schema();
 
@@ -2886,6 +3111,18 @@ function createApiRouter() {
     next();
   });
   router.use(attachUser);
+  router.use((req, res, next) => {
+    if (req.sessionAuthSource !== "cookie" || !req.currentUser) return next();
+    const allowed = cookieMutationAllowed({
+      method: req.method,
+      path: req.originalUrl.split("?")[0],
+      origin: req.headers.origin,
+      requestedWith: req.get("X-Requested-With"),
+      dev: process.env.NODE_ENV !== "production"
+    });
+    if (!allowed) return res.status(403).json({ error: CSRF_FORBIDDEN_MESSAGE });
+    next();
+  });
   const handlePiAuth = h(async (req, res) => {
     const rawBody = req.body;
     const accessToken = typeof rawBody?.accessToken === "string" ? rawBody.accessToken : typeof rawBody?.payload?.accessToken === "string" ? rawBody.payload.accessToken : "";
@@ -2900,9 +3137,15 @@ function createApiRouter() {
       } else if (user.username !== identity.username) {
         user = await storage.updateUser(user.id, { username: identity.username });
       }
+      await new Promise((resolve, reject) => {
+        req.session.regenerate((err) => err ? reject(err) : resolve());
+      });
       req.session.userId = user.id;
-      const sessionToken = signSessionToken(user.id);
-      return res.json({ user, sessionToken, piMode: "live" });
+      const sessionToken = await signSessionToken(user.id);
+      const secret = sessionKeys()[0]?.secret;
+      if (secret) req.session.sessionVersion = await cookieSessionVersion(secret, req.session.id);
+      const issued = await verifySessionToken2(sessionToken);
+      return res.json({ user, sessionToken, piMode: "live", ...issued ? { sessionVersion: issued.sessionVersion } : {} });
     } catch (err) {
       if (err instanceof PiAuthError) {
         const message = publicClientMessage(err, "Pi authentication failed.");
@@ -2956,9 +3199,16 @@ function createApiRouter() {
     "/auth/me",
     h(async (req, res) => {
       if (!req.currentUser) return res.json({ user: null, piMode: "live" });
+      res.setHeader("Cache-Control", "no-store");
+      const sessionVersion2 = req.sessionAuth?.sessionVersion ?? req.session.sessionVersion;
       const rep = await loadReputation();
       const honest = honestUserStats(rep, req.currentUser.id);
-      res.json({ user: { ...req.currentUser, ...honest, level: honestSellerLevel(req.currentUser.level, honest) }, piMode: "live" });
+      res.json({
+        user: { ...req.currentUser, ...honest, level: honestSellerLevel(req.currentUser.level, honest) },
+        piMode: "live",
+        ...sessionVersion2 ? { sessionVersion: sessionVersion2 } : {},
+        ...req.reissuedSessionToken ? { sessionToken: req.reissuedSessionToken } : {}
+      });
     })
   );
   router.post(
@@ -4911,8 +5161,9 @@ function buildApp() {
       res.setHeader("Access-Control-Allow-Credentials", "true");
       res.setHeader("Vary", "Origin");
     }
-    res.setHeader("Access-Control-Allow-Methods", "GET,POST,PATCH,DELETE,OPTIONS");
-    res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");
+    res.setHeader("Access-Control-Allow-Methods", "GET,POST,PUT,PATCH,DELETE,OPTIONS");
+    res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Requested-With");
+    res.setHeader("Access-Control-Expose-Headers", "X-Session-Token");
     if (req.method === "OPTIONS") return res.sendStatus(204);
     next();
   });

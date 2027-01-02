@@ -82,12 +82,19 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   if (options.body) headers['Content-Type'] = 'application/json'
   const token = getStoredSessionToken()
   if (token) headers['Authorization'] = `Bearer ${token}`
+  // Custom header lets cookie-only mutations pass the CSRF guard.
+  headers['X-Requested-With'] = 'BazaarWork'
 
   const res = await fetch(`${BASE}${path}`, {
     credentials: 'include',
     ...options,
     headers: { ...headers, ...(options.headers as Record<string, string> | undefined) },
   })
+  const reissued = res.headers.get('X-Session-Token')
+  // Store a legacy upgrade only if this request's credential is still current.
+  if (reissued && token !== null && token === getStoredSessionToken()) {
+    setStoredSessionToken(reissued)
+  }
   const text = await res.text()
   let data: unknown = null
   if (text) {
@@ -112,9 +119,16 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
 
 export const api = {
   // auth (Pi Auth ONLY — sends ONLY { accessToken })
-  me: () => request<{ user: SessionUser | null; piMode: 'mock' | 'live' }>('/auth/me'),
+  me: async () => {
+    const token = getStoredSessionToken()
+    const res = await request<{ user: SessionUser | null; piMode: 'mock' | 'live'; sessionVersion?: string; sessionToken?: string }>('/auth/me')
+    if (res.sessionToken && token !== null && token === getStoredSessionToken()) {
+      setStoredSessionToken(res.sessionToken)
+    }
+    return res
+  },
   loginPi: async (accessToken: string) => {
-    const res = await request<{ user: SessionUser; sessionToken?: string; piMode: 'mock' | 'live' }>('/auth/pi', {
+    const res = await request<{ user: SessionUser; sessionToken?: string; sessionVersion?: string; piMode: 'mock' | 'live' }>('/auth/pi', {
       method: 'POST',
       body: JSON.stringify({ accessToken }),
     })
