@@ -1,9 +1,19 @@
 export const BOOST_DEDUPE_MS = 30 * 60 * 1000
 export type BoostMetric = 'impression' | 'click'
 
-/** Build a deduplication key without retaining the client's raw IP address. */
+// Module state lasts for the lifetime of one Worker isolate or Express process.
+let warnedUnsaltedHash = false
+
+/** Build a deduplication key without retaining the client's raw IP address.
+ * Requests with no IP all share the 'unknown' bucket. This only undercounts events, which is acceptable.
+ */
 export async function boostDedupeKey(ip: string, boostId: string, type: BoostMetric, secret?: string): Promise<string> {
-  const input = JSON.stringify(['bazaarwork-boost-tracking', secret?.trim() ?? '', ip])
+  const salt = secret?.trim() ?? ''
+  if (!salt && !warnedUnsaltedHash) {
+    warnedUnsaltedHash = true
+    console.warn('[boost tracking] SESSION_SECRET is not set; IP addresses are hashed without a salt.')
+  }
+  const input = JSON.stringify(['bazaarwork-boost-tracking', salt, ip])
   const digest = await globalThis.crypto.subtle.digest('SHA-256', new TextEncoder().encode(input))
   const hashedIp = Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('')
   return hashedIp + '/' + encodeURIComponent(boostId) + '/' + type
@@ -70,6 +80,9 @@ export async function countOnceInMemory(
   return 'missing'
 }
 
+// The Cache API may not persist on *.pages.dev or *.workers.dev hosts.
+// There, the in-memory map in each isolate is the real deduplication guarantee;
+// deduplication across locations is best-effort.
 const workerMemory = new MemoryBoostDedupe()
 
 export async function countOnceInWorker(

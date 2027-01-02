@@ -2573,8 +2573,14 @@ function applySponsoredPlacement(list, sort, placementOf, onTimeOf) {
 
 // shared/boostTracking.ts
 var BOOST_DEDUPE_MS = 30 * 60 * 1e3;
+var warnedUnsaltedHash = false;
 async function boostDedupeKey(ip, boostId, type, secret) {
-  const input = JSON.stringify(["bazaarwork-boost-tracking", secret?.trim() ?? "", ip]);
+  const salt = secret?.trim() ?? "";
+  if (!salt && !warnedUnsaltedHash) {
+    warnedUnsaltedHash = true;
+    console.warn("[boost tracking] SESSION_SECRET is not set; IP addresses are hashed without a salt.");
+  }
+  const input = JSON.stringify(["bazaarwork-boost-tracking", salt, ip]);
   const digest = await globalThis.crypto.subtle.digest("SHA-256", new TextEncoder().encode(input));
   const hashedIp = Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
   return hashedIp + "/" + encodeURIComponent(boostId) + "/" + type;
