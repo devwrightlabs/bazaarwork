@@ -445,6 +445,22 @@ function normalizeBoostTime(value: unknown): string {
   return Number.isNaN(date.getTime()) ? raw : date.toISOString()
 }
 
+function mapD1GigBoost(r: Record<string, unknown>) {
+  return {
+    id: r.id,
+    gigId: r.gig_id,
+    sellerId: r.seller_id,
+    placement: r.placement,
+    pricePi: r.price_pi,
+    impressions: r.impressions,
+    clicks: r.clicks,
+    startsAt: normalizeBoostTime(r.starts_at),
+    expiresAt: normalizeBoostTime(r.expires_at),
+    status: r.status,
+    createdAt: normalizeBoostTime(r.created_at),
+  }
+}
+
 function json(data: unknown, status = 200, extraHeaders: Record<string, string> = {}): Response {
   return new Response(JSON.stringify(data), {
     status,
@@ -1842,24 +1858,25 @@ const router = {
         const micro = toMicroPi(pricePi)
         await env.DB.prepare('INSERT INTO platform_fee_ledger (id, order_id, buyer_id, freelancer_id, revenue_source, subtotal_micro_pi, fee_bps, fee_micro_pi, total_micro_pi, subtotal_pi, fee_pi, total_pi, status, metadata, created_at) VALUES (?, NULL, ?, ?, ?, ?, 10000, ?, ?, ?, ?, ?, ?, ?, ?)')
           .bind(uid('led_'), currentUser.id, currentUser.id, 'gig_boost', micro, micro, micro, pricePi, pricePi, pricePi, 'collected', JSON.stringify({ gigId, boostId, placement, usedCredit }), now.toISOString()).run()
-        return json({ boost: { id: boostId, gigId, placement, pricePi, expiresAt, status: 'active' }, usedCredit }, 201)
+        const boost = mapD1GigBoost({
+          id: boostId,
+          gig_id: gigId,
+          seller_id: currentUser.id,
+          placement,
+          price_pi: pricePi,
+          impressions: 0,
+          clicks: 0,
+          starts_at: now.toISOString(),
+          expires_at: expiresAt,
+          status: 'active',
+          created_at: now.toISOString(),
+        })
+        return json({ boost, usedCredit }, 201)
       }
 
       if (path === '/api/boosts/gigs/me' && method === 'GET') {
         const rows = (await env.DB.prepare('SELECT * FROM gig_boosts WHERE seller_id = ? ORDER BY created_at DESC').bind(currentUser.id).all()).results as Record<string, unknown>[]
-        const boosts = rows.map((r) => ({
-          id: r.id,
-          gigId: r.gig_id,
-          sellerId: r.seller_id,
-          placement: r.placement,
-          pricePi: r.price_pi,
-          impressions: r.impressions,
-          clicks: r.clicks,
-          startsAt: normalizeBoostTime(r.starts_at),
-          expiresAt: normalizeBoostTime(r.expires_at),
-          status: r.status,
-          createdAt: normalizeBoostTime(r.created_at),
-        }))
+        const boosts = rows.map(mapD1GigBoost)
         // Stored timestamps can mix SQLite and ISO formats; sort by the actual instant.
         boosts.sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))
         return json({ boosts })
