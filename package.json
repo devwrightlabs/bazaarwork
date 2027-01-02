@@ -13,6 +13,7 @@
     "seed:local": "tsx server/seed.ts",
     "test:browser-keyboard": "node test/mobile-keyboard.browser.mjs",
     "test:browser-delivery": "node test/delivery-score.browser.mjs",
+    "test:browser-browse-toolbar": "node test/browse-toolbar.browser.mjs",
     "test:browser-cross-tab": "node test/saved-searches-cross-tab.browser.mjs",
     "test:e2e": "NODE_ENV=test tsx --conditions=node test/e2e.ts",
     "check": "tsc -b",

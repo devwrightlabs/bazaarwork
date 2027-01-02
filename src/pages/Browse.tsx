@@ -477,13 +477,14 @@ export default function Browse() {
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'space-between',
-              marginBottom: 20,
-              gap: 12,
+              flexWrap: 'wrap',
+              marginBottom: 24,
+              gap: 8,
             }}
           >
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, maxWidth: '100%', minWidth: 0 }}>
               <span style={{ fontSize: 13, color: 'var(--text-muted)' }}>Sort by:</span>
-              <div style={{ position: 'relative' }}>
+              <div style={{ position: 'relative', maxWidth: '100%', minWidth: 0 }}>
                 <select
                   aria-label="Sort gigs"
                   value={sort}
@@ -493,7 +494,8 @@ export default function Browse() {
                     border: '1px solid var(--border)',
                     borderRadius: 6,
                     color: 'var(--text-primary)',
-                    padding: '6px 32px 6px 12px',
+                    padding: '8px 32px 8px 8px',
+                    maxWidth: '100%',
                     fontSize: 13,
                     cursor: 'pointer',
                     outline: 'none',
@@ -519,12 +521,12 @@ export default function Browse() {
               </div>
             </div>
 
-            <div style={{ display: 'flex', gap: 4 }}>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, maxWidth: '100%', minWidth: 0 }}>
               {user && (
                 <Link
                   to="/saved"
                   className="btn btn-ghost"
-                  style={{ minHeight: 44, minWidth: 44, justifyContent: 'center', padding: '6px 10px', fontSize: 12, display: 'inline-flex', alignItems: 'center', gap: 4, color: '#E0A458' }}
+                  style={{ minHeight: 44, minWidth: 44, justifyContent: 'center', padding: '8px', fontSize: 12, display: 'inline-flex', alignItems: 'center', gap: 8, color: '#E0A458' }}
                 >
                   <Bookmark size={14} /> Saved
                 </Link>
@@ -535,7 +537,7 @@ export default function Browse() {
                 aria-pressed={view === 'grid'}
                 onClick={() => setView('grid')}
                 className="btn btn-ghost"
-                style={{ padding: '6px 8px', minWidth: 44, minHeight: 44, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', color: view === 'grid' ? '#E0A458' : 'var(--text-muted)' }}
+                style={{ padding: '8px', minWidth: 44, minHeight: 44, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', color: view === 'grid' ? '#E0A458' : 'var(--text-muted)' }}
               >
                 <Grid size={16} />
               </button>
@@ -545,7 +547,7 @@ export default function Browse() {
                 aria-pressed={view === 'list'}
                 onClick={() => setView('list')}
                 className="btn btn-ghost"
-                style={{ padding: '6px 8px', minWidth: 44, minHeight: 44, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', color: view === 'list' ? '#E0A458' : 'var(--text-muted)' }}
+                style={{ padding: '8px', minWidth: 44, minHeight: 44, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', color: view === 'list' ? '#E0A458' : 'var(--text-muted)' }}
               >
                 <List size={16} />
               </button>
