@@ -865,7 +865,7 @@ import connectPgSimple from "connect-pg-simple";
 // server/storage.ts
 init_db();
 init_schema();
-import { and, asc, desc, eq, ilike, or, sql as sql2 } from "drizzle-orm";
+import { and, asc, desc, eq, gt, ilike, or, sql as sql2 } from "drizzle-orm";
 
 // shared/paymentRail.ts
 var PAYMENT_RAIL_UNCONFIGURED_ERROR = "Live Pi payment rail is not configured. Paid upgrades are unavailable until live billing is enabled.";
@@ -1369,7 +1369,7 @@ var storage = {
   },
   async incrementBoostMetric(boostId, field) {
     const col = field === "impressions" ? gigBoosts.impressions : gigBoosts.clicks;
-    const [row] = await db.update(gigBoosts).set(field === "impressions" ? { impressions: sql2`${col} + 1` } : { clicks: sql2`${col} + 1` }).where(eq(gigBoosts.id, boostId)).returning();
+    const [row] = await db.update(gigBoosts).set(field === "impressions" ? { impressions: sql2`${col} + 1` } : { clicks: sql2`${col} + 1` }).where(and(eq(gigBoosts.id, boostId), eq(gigBoosts.status, "active"), gt(gigBoosts.expiresAt, /* @__PURE__ */ new Date()))).returning({ id: gigBoosts.id });
     return row;
   },
   async createProSubscription(data) {
@@ -3889,16 +3889,16 @@ function createApiRouter() {
     "/boosts/gigs/:boostId/impression",
     h(async (req, res) => {
       const updated = await storage.incrementBoostMetric(String(req.params.boostId), "impressions");
-      if (!updated) return res.status(404).json({ error: "Boost not found." });
-      res.json({ boost: updated });
+      if (!updated) return res.status(404).json({ error: "Not found." });
+      res.json({ ok: true });
     })
   );
   router.post(
     "/boosts/gigs/:boostId/click",
     h(async (req, res) => {
       const updated = await storage.incrementBoostMetric(String(req.params.boostId), "clicks");
-      if (!updated) return res.status(404).json({ error: "Boost not found." });
-      res.json({ boost: updated });
+      if (!updated) return res.status(404).json({ error: "Not found." });
+      res.json({ ok: true });
     })
   );
   router.get(

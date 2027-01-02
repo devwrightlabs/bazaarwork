@@ -1371,8 +1371,8 @@ export function createApiRouter(): Router {
     '/boosts/gigs/:boostId/impression',
     h(async (req, res) => {
       const updated = await storage.incrementBoostMetric(String(req.params.boostId), 'impressions')
-      if (!updated) return res.status(404).json({ error: 'Boost not found.' })
-      res.json({ boost: updated })
+      if (!updated) return res.status(404).json({ error: 'Not found.' })
+      res.json({ ok: true })
     }),
   )
 
@@ -1380,8 +1380,8 @@ export function createApiRouter(): Router {
     '/boosts/gigs/:boostId/click',
     h(async (req, res) => {
       const updated = await storage.incrementBoostMetric(String(req.params.boostId), 'clicks')
-      if (!updated) return res.status(404).json({ error: 'Boost not found.' })
-      res.json({ boost: updated })
+      if (!updated) return res.status(404).json({ error: 'Not found.' })
+      res.json({ ok: true })
     }),
   )
 
