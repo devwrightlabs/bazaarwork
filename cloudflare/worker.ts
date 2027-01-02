@@ -714,7 +714,7 @@ function inquiryTablesMissing(err: unknown): boolean {
   return err instanceof Error && /no such table:\s*(inquiries|inquiry_messages)/i.test(err.message)
 }
 
-export default {
+const router = {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url)
     const path = url.pathname
@@ -2206,5 +2206,21 @@ export default {
       }
       return json({ error: UNEXPECTED_SERVER_ERROR }, 500, { 'Cache-Control': 'no-store' })
     }
+  },
+}
+
+export default {
+  async fetch(request: Request, env: Env): Promise<Response> {
+    if (request.method.toUpperCase() === 'HEAD' && new URL(request.url).pathname.startsWith('/api')) {
+      // API routes match GET explicitly; answer HEAD through the same handler.
+      const response = await router.fetch(new Request(request, { method: 'GET' }), env)
+      await response.body?.cancel()
+      return new Response(null, {
+        status: response.status,
+        statusText: response.statusText,
+        headers: response.headers,
+      })
+    }
+    return router.fetch(request, env)
   },
 }
