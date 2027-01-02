@@ -267,7 +267,7 @@ export default function Browse() {
       <div className="browse-heading" style={{ marginBottom: 16 }}>
         {query ? (
           <h1 style={{ fontSize: 24, marginBottom: 6 }}>
-            Results for "<span style={{ color: '#E0A458' }}>{query}</span>"
+            Results for “<span style={{ color: '#E0A458' }}>{query}</span>”
           </h1>
         ) : categoryData ? (
           <h1 style={{ fontSize: 24, marginBottom: 6 }}>

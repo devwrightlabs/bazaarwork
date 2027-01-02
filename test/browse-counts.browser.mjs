@@ -180,6 +180,7 @@ try {
 
   await page.goto(base + '/browse?q=nonexistent');
   s = await verify(0, 'no matching results');
+  assert.equal((await page.locator('.browse-heading h1').textContent()).trim(), 'Results for “nonexistent”');
   assert.deepEqual(s.chips, ['All (0)', 'Design (0)', 'Development (0)', 'Writing (0)']);
   await page.getByRole('heading', { name: 'No gigs match your filters' }).waitFor();
   const clear = page.getByRole('button', { name: 'Clear filters', exact: true });

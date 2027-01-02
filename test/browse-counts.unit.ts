@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { browseCategoryCounts, filterBrowseGigs } from '../src/lib/browseCounts'
 import type { Gig } from '../src/types'
 
@@ -26,3 +27,7 @@ for (const minRating of [0, 4]) {
   }
 }
 console.log('ok - browse category counts match results under combined filters')
+
+const browseSource = readFileSync(new URL('../src/pages/Browse.tsx', import.meta.url), 'utf8')
+assert.ok(browseSource.includes("Results for “<span style={{ color: '#E0A458' }}>{query}</span>”"), 'Search heading uses matching opening and closing curly quotes')
+console.log('ok - browse search heading uses matching curly quotes')
