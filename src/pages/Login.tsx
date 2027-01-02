@@ -80,6 +80,8 @@ export default function Login() {
           </div>
         )}
 
+        {/* One button: inline on desktop, fixed in the thumb zone on mobile. */}
+        <div className="mobile-thumb-cta page-mobile-thumb-cta login-thumb-cta">
         <button
           className="btn btn-primary"
           style={{ width: '100%', justifyContent: 'center', padding: '14px', fontSize: 15, fontWeight: 600 }}
@@ -88,6 +90,7 @@ export default function Login() {
         >
                     {busy ? 'Connecting to Pi Browser…' : 'Sign in with Pi'}
         </button>
+        </div>
 
         {busy && status && (
           <div

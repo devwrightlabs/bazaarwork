@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import { useParams, Link, useNavigate } from 'react-router-dom'
 import { Star, MapPin, Clock, CheckCircle, MessageCircle, Shield, Award, ShieldCheck, ExternalLink, X, Briefcase } from 'lucide-react'
 import GigCard from '../components/GigCard'
+import MobileThumbCta from '../components/MobileThumbCta'
+import { deliveryLabel } from '../lib/deliveryLabel'
 import InquiryChatDrawer from '../components/InquiryChatDrawer'
 import { DetailPageSkeleton, EmptyState, ErrorState } from '../components/ScreenStates'
 import { createSellerProfileLoader, initialSellerProfileState } from '../lib/sellerProfile'
@@ -40,7 +42,11 @@ export default function Profile() {
           title="Couldn't load freelancer profile"
           description="Check your connection and try again. Seller profiles and reviews are safe."
           onRetry={loadProfile}
+          retryClassName="desktop-inline-order-cta"
         />
+        <MobileThumbCta>
+          <button type="button" className="btn btn-primary" onClick={loadProfile}>Retry Loading Profile</button>
+        </MobileThumbCta>
       </div>
     )
   }
@@ -50,8 +56,11 @@ export default function Profile() {
         <EmptyState
           title="Profile not found"
           description="This freelancer profile may have moved or is no longer active."
-          action={<Link to="/browse" className="btn btn-primary">Browse Gigs</Link>}
+          action={<Link to="/browse" className="btn btn-primary desktop-inline-order-cta">Browse Gigs</Link>}
         />
+        <MobileThumbCta>
+          <Link to="/browse" className="btn btn-primary">Browse Gigs</Link>
+        </MobileThumbCta>
       </div>
     )
   }
@@ -91,7 +100,7 @@ export default function Profile() {
             <p style={{ color: 'var(--text-secondary)', fontSize: 14, lineHeight: 1.7, marginBottom: 20 }}>{user.bio}</p>
 
             {!isSelf && (
-              <button className="btn btn-primary" style={{ width: '100%', justifyContent: 'center', marginBottom: 10 }} onClick={handleContact}>
+              <button className="btn btn-primary desktop-inline-order-cta" style={{ width: '100%', justifyContent: 'center', marginBottom: 10 }} onClick={handleContact}>
                 <MessageCircle size={15} /> Contact {user.displayName.split(' ')[0]}
               </button>
             )}
@@ -159,7 +168,7 @@ export default function Profile() {
             <div style={{ display: 'flex', flexDirection: 'column', gap: 10, textAlign: 'left' }}>
               {[
                 { icon: Shield, text: 'Pi Network Verified Pioneer' },
-                { icon: CheckCircle, text: `${user.onTimeDeliveryScore ?? 98}% On-Time Delivery Score` },
+                { icon: (user.totalDeliveredOrders ?? 0) > 0 ? CheckCircle : Clock, text: deliveryLabel(user) },
                 { icon: Clock, text: `Responds within ${user.responseTime}` },
               ].map((item) => (
                 <div key={item.text} style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12, color: 'var(--text-secondary)' }}>
@@ -171,7 +180,7 @@ export default function Profile() {
           </div>
         </aside>
 
-        <main style={{ display: 'flex', flexDirection: 'column', gap: 40 }}>
+        <div className="profile-main-col" style={{ display: 'flex', flexDirection: 'column', gap: 40 }}>
           {/* Portfolio Gallery */}
           {portfolio.length > 0 && (
             <section>
@@ -219,7 +228,7 @@ export default function Profile() {
               <p style={{ color: 'var(--text-muted)', fontSize: 14 }}>No active services yet.</p>
             ) : (
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 260px), 1fr))', gap: 20 }}>
-                {gigs.map((gig) => <GigCard key={gig.id} gig={gig} />)}
+                {gigs.map((gig) => <GigCard key={gig.id} gig={gig} priceFirst />)}
               </div>
             )}
           </section>
@@ -262,8 +271,18 @@ export default function Profile() {
               </div>
             )}
           </section>
-        </main>
+        </div>
       </div>
+
+      <MobileThumbCta>
+        {isSelf ? (
+          <Link to="/dashboard" className="btn btn-primary">Open Dashboard</Link>
+        ) : (
+          <button type="button" className="btn btn-primary" onClick={handleContact}>
+            <MessageCircle size={15} /> <span>Contact {user.displayName.split(' ')[0]}</span>
+          </button>
+        )}
+      </MobileThumbCta>
 
       {/* Portfolio Lightbox */}
       {lightboxItem && (
