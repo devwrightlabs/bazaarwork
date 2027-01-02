@@ -581,7 +581,7 @@ export default function Browse() {
 
           {/* Empty state */}
           {!loading && !error && filtered.length === 0 && (
-            <div style={{ textAlign: 'center', padding: '80px 20px', color: 'var(--text-muted)' }}>
+            <div style={{ textAlign: 'center', padding: '80px 16px', color: 'var(--text-muted)' }}>
               <Search size={48} style={{ marginBottom: 16, opacity: 0.3 }} />
               <h2 style={{ fontSize: 18, marginBottom: 8, color: 'var(--text-secondary)' }}>No gigs found</h2>
               <p>Try adjusting your filters or search terms</p>
