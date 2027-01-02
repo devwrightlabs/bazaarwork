@@ -15,6 +15,11 @@ export async function fetchBoostAnalytics(
   }
 }
 
+function boostTypeLabel(placement: string): string {
+  const text = String(placement ?? '').split('_').join(' ')
+  return text.charAt(0).toUpperCase() + text.slice(1)
+}
+
 export default function BoostAnalytics({
   status,
   boosts,
@@ -50,11 +55,11 @@ export default function BoostAnalytics({
       ) : (
         <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 8 }}>
           {boosts.map((b) => {
-            const label = b.placement.replace('_', ' ') + ' · ' + b.pricePi + ' Pi'
+            const label = boostTypeLabel(b.placement) + ' · ' + b.pricePi + ' Pi'
             return (
               <div key={b.id} style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 8, fontSize: 13, padding: 8, borderRadius: 8, background: 'var(--bg-surface)', minWidth: 0 }}>
                 <span data-boost-label title={label} style={{ display: 'block', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{label}</span>
-                <span style={{ color: 'var(--text-secondary)', overflowWrap: 'anywhere' }}>{b.impressions} impressions · {b.clicks} clicks</span>
+                <span style={{ color: 'var(--text-secondary)', overflowWrap: 'anywhere' }}>{b.impressions?.toLocaleString('en-US')} impressions · {b.clicks?.toLocaleString('en-US')} clicks</span>
               </div>
             )
           })}

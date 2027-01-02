@@ -108,12 +108,36 @@ try {
   console.log('ok - malformed responses are errors and loading shows a shimmer skeleton')
 
   const success = render('success', [boost])
-  assert.ok(success.includes('title="homepage spotlight · 95 Pi"'))
+  assert.ok(success.includes('title="Homepage spotlight · 95 Pi"'))
   assert.ok(success.includes('text-overflow:ellipsis'))
-  assert.ok(success.indexOf('homepage spotlight · 95 Pi</span>') < success.indexOf('137 impressions'))
+  assert.ok(success.indexOf('Homepage spotlight · 95 Pi</span>') < success.indexOf('137 impressions'))
   assert.ok(success.includes('137 impressions'))
   assert.ok(!success.includes('No boost analytics yet'))
   console.log('ok - successful boost analytics truncate the label above the metrics')
+
+  const formatted = render('success', [{ ...boost, impressions: 123456789, clicks: 9876543 }])
+  const text = (html: string) => html.split('<!-- -->').join('')
+  assert.ok(text(formatted).includes('123,456,789 impressions · 9,876,543 clicks'))
+  assert.ok(!formatted.includes('123456789'))
+  assert.ok(!formatted.includes('9876543'))
+  const zero = render('success', [{ ...boost, impressions: 0, clicks: 0 }])
+  assert.ok(text(zero).includes('0 impressions · 0 clicks'))
+  const partial = render('success', [{ ...boost, impressions: undefined, clicks: undefined } as unknown as GigBoost])
+  assert.ok(text(partial).includes(' impressions ·  clicks'))
+  console.log('ok - boost analytics format impressions and clicks with digit grouping')
+
+  const category = render('success', [{ ...boost, placement: 'category_pin', pricePi: 38 }])
+  assert.ok(category.includes('title="Category pin · 38 Pi"'))
+  const legacyLabel = 'Extended homepage spotlight placement for testing long labels · 95 Pi'
+  const legacy = render('success', [{
+    ...boost,
+    placement: 'extended_homepage_spotlight_placement_for_testing_long_labels' as GigBoost['placement'],
+  }])
+  assert.ok(legacy.includes('title="' + legacyLabel + '"'))
+  assert.ok(legacy.includes('>' + legacyLabel + '</span>'))
+  assert.ok(!legacy.includes('homepage_spotlight'))
+  assert.ok(!legacy.includes('_placement'))
+  console.log('ok - boost analytics show readable boost types instead of raw keys')
 } finally {
   globalThis.fetch = originalFetch
 }
