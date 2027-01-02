@@ -1,51 +1,36 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useParams, Link, useNavigate } from 'react-router-dom'
 import { Star, MapPin, Clock, CheckCircle, MessageCircle, Shield, Award, ShieldCheck, ExternalLink, X, Briefcase } from 'lucide-react'
 import GigCard from '../components/GigCard'
 import InquiryChatDrawer from '../components/InquiryChatDrawer'
 import { DetailPageSkeleton, EmptyState, ErrorState } from '../components/ScreenStates'
-import { fetchSellerProfile } from '../lib/sellerProfile'
+import { createSellerProfileLoader, initialSellerProfileState } from '../lib/sellerProfile'
 import { useAuth } from '../context/AuthContext'
-import type { Gig, PortfolioItem, PublicUser, UserReview } from '../types'
+import type { PortfolioItem } from '../types'
 
 export default function Profile() {
   const { id } = useParams()
   const navigate = useNavigate()
   const { user: currentUser } = useAuth()
-  const [user, setUser] = useState<PublicUser | null>(null)
-  const [gigs, setGigs] = useState<Gig[]>([])
-  const [reviews, setReviews] = useState<UserReview[]>([])
-  const [loading, setLoading] = useState(true)
-  const [loadError, setLoadError] = useState(false)
+  const [profile, setProfile] = useState(initialSellerProfileState)
+  const loader = useRef<ReturnType<typeof createSellerProfileLoader> | null>(null)
+
   const [showInquiry, setShowInquiry] = useState(false)
   const [lightboxItem, setLightboxItem] = useState<PortfolioItem | null>(null)
 
   const loadProfile = () => {
     if (!id) return
-    setLoading(true)
-    setLoadError(false)
-    fetchSellerProfile(id)
-      .then((res) => {
-        if (!res) {
-          setUser(null)
-          setGigs([])
-          setReviews([])
-          return
-        }
-        setUser(res.user)
-        setGigs(res.gigs)
-        setReviews(res.reviews)
-      })
-      .catch(() => {
-        setUser(null)
-        setLoadError(true)
-      })
-      .finally(() => setLoading(false))
+    if (!loader.current) loader.current = createSellerProfileLoader(setProfile)
+    void loader.current.load(id)
   }
 
   useEffect(() => {
     loadProfile()
+    return () => loader.current?.cancel()
   }, [id])
+
+  // Never render the previous seller during the render before the effect for a new id runs.
+  const { user, gigs, reviews, loading, loadError } = profile.id === id ? profile : initialSellerProfileState
 
   if (loading) return <DetailPageSkeleton />
   if (loadError && !user) {
