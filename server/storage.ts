@@ -102,11 +102,11 @@ export const storage = {
     // Build ORDER BY directly to keep TypeScript happy with drizzle's ValueOrArray<AnyColumn | SQL>
     const getOrderBy = (): SQL | SQL[] => {
       switch (opts.sort) {
-        case 'budget_asc': return asc(basicPriceExpr)
-        case 'budget_desc': return desc(basicPriceExpr)
-        case 'rating': return desc(gigs.rating)
-        case 'newest': return desc(gigs.createdAt)
-        default: return [desc(gigs.featured), desc(gigs.createdAt)]
+        case 'budget_asc': return [asc(basicPriceExpr), desc(gigs.createdAt), asc(gigs.id)]
+        case 'budget_desc': return [desc(basicPriceExpr), desc(gigs.createdAt), asc(gigs.id)]
+        case 'rating': return [desc(gigs.rating), desc(gigs.createdAt), asc(gigs.id)]
+        case 'newest': return [desc(gigs.createdAt), asc(gigs.id)]
+        default: return [desc(gigs.featured), desc(gigs.createdAt), asc(gigs.id)]
       }
     }
 
