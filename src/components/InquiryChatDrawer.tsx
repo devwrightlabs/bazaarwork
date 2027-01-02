@@ -5,6 +5,7 @@ import { useAuth } from '../context/AuthContext'
 import ChatSafetyBanner from './ChatSafetyBanner'
 import type { InquiryAttachment, InquiryMessage } from '../types'
 import { findExistingInquiry } from '../lib/inquiryDraft'
+import { safeStoredInquiryAttachments } from '../../shared/inquiryAttachments'
 
 interface Props {
   sellerId: string
@@ -15,6 +16,12 @@ interface Props {
   existingInquiryId?: string
   initialMessage?: string
   onClose: () => void
+}
+
+// Second layer: even if a server response still carries an unsafe stored
+// attachment link, never render it as a tappable link.
+function withSafeMessageAttachments(m: InquiryMessage): InquiryMessage {
+  return { ...m, attachments: safeStoredInquiryAttachments(m.attachments) }
 }
 
 export default function InquiryChatDrawer({
@@ -59,7 +66,7 @@ export default function InquiryChatDrawer({
           return
         }
         const thread = await api.inquiryMessages(id)
-        if (active) setMessages(thread.messages)
+        if (active) setMessages(thread.messages.map(withSafeMessageAttachments))
       } catch (e) {
         if (active) setError(e instanceof ApiError ? e.message : 'Could not load conversation.')
       } finally {
@@ -136,7 +143,7 @@ export default function InquiryChatDrawer({
         contactRedacted = Boolean(sent.contactRedacted)
       }
         if (contactRedacted) setRedactedNotice(true)
-      if (message) setMessages((prev) => [...prev, message!])
+      if (message) setMessages((prev) => [...prev, withSafeMessageAttachments(message!)])
         if (contactRedacted) setRedactedNotice(true)
       setBody('')
       setAttachments([])
@@ -221,9 +228,9 @@ export default function InquiryChatDrawer({
                   }}
                 >
                   <div style={{ fontSize: 13, lineHeight: 1.5, whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>{m.body}</div>
-                  {m.attachments && m.attachments.length > 0 && (
+                  {safeStoredInquiryAttachments(m.attachments).length > 0 && (
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 8 }}>
-                      {m.attachments.map((att, idx) => (
+                      {safeStoredInquiryAttachments(m.attachments).map((att, idx) => (
                         <a
                           key={idx}
                           href={att.url}

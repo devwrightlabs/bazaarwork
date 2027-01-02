@@ -1504,6 +1504,105 @@ console.log('\n[pegpay] GET /api/pegpay/price and POST /api/pegpay/quote')
   resetPegPayCache()
 }
 
+// ── Follow-up: Express inquiry routes recheck attachment links ─────────────
+{
+  const { inquiryMessages } = await import('../shared/schema')
+  const bob = request.agent(app)
+  const sam = request.agent(app)
+  const bobLogin = await bob.post('/api/auth/pi').send({ accessToken: 'tok_buyerbob' })
+  const samLogin = await sam.post('/api/auth/pi').send({ accessToken: 'tok_sellersam' })
+  assert('Attachment follow-up: buyer and seller sign in', bobLogin.status === 200 && samLogin.status === 200)
+  const samId = samLogin.body?.user?.id as string
+  const started = await bob.post('/api/inquiries').send({ sellerId: samId, message: 'Attachment filter check' })
+  assertStatus('Attachment follow-up: start inquiry → 201', started, 201)
+  const threadId = started.body.inquiry.id as string
+
+  const unsafeSend = await bob.post(`/api/inquiries/${threadId}/messages`).send({
+    body: 'see this',
+    attachments: [{ name: 'evil.png', mimeType: 'image/png', size: 10, url: 'javascript:alert(1)' }],
+  })
+  assertStatus('Express rejects a javascript: attachment on send → 400', unsafeSend, 400)
+  const unsafeStart = await bob.post('/api/inquiries').send({
+    sellerId: samId,
+    message: 'start',
+    attachments: [{ name: 'page.html', mimeType: 'text/html', size: 10, url: 'data:text/html;base64,PHNjcmlwdD4=' }],
+  })
+  assertStatus('Express rejects a data:text/html attachment when starting → 400', unsafeStart, 400)
+  const safeSend = await bob.post(`/api/inquiries/${threadId}/messages`).send({
+    body: 'safe brief',
+    attachments: [{ name: 'brief.pdf', mimeType: 'application/pdf', size: 10, url: 'data:application/pdf;base64,JVBERi0=' }],
+  })
+  assertStatus('Express still accepts a supported PDF attachment → 201', safeSend, 201)
+
+  const legacyId = 'imsg_legacy_unsafe_express'
+  const stored = [
+    { name: 'brief.pdf', mimeType: 'application/pdf', size: 10, url: 'data:application/pdf;base64,JVBERi0=' },
+    { name: 'link.txt', mimeType: 'text/plain', size: 0, url: 'https://example.com/brief.txt' },
+    { name: 'evil.png', mimeType: 'image/png', size: 10, url: 'javascript:alert(1)' },
+    { name: 'plain.png', mimeType: 'image/png', size: 10, url: 'http://example.com/x.png' },
+  ]
+  await db.insert(inquiryMessages).values({
+    id: legacyId,
+    inquiryId: threadId,
+    senderId: samId,
+    body: 'legacy attachments',
+    attachments: stored,
+    createdAt: new Date(Date.now() + 60_000),
+  })
+  const read = await bob.get(`/api/inquiries/${threadId}/messages`)
+  const legacy = (read.body.messages as Array<{ id: string; attachments: Array<{ name: string }> }>).find((m) => m.id === legacyId)
+  assert('Express hides unsafe stored attachments when messages are displayed', !!legacy && legacy.attachments.map((a) => a.name).join(',') === 'brief.pdf,link.txt')
+  const list = await sam.get('/api/inquiries')
+  const thread = (list.body.inquiries as Array<{ id: string; lastMessage: { id: string; attachments: Array<{ name: string }> } | null }>).find((i) => i.id === threadId)
+  assert('Express hides unsafe stored attachments in the conversation list last message', !!thread && thread.lastMessage?.id === legacyId && thread.lastMessage.attachments.map((a) => a.name).join(',') === 'brief.pdf,link.txt')
+  const rows = await db.select().from(inquiryMessages).where(eq(inquiryMessages.id, legacyId))
+  assert('Stored legacy attachments are left unchanged', rows.length === 1 && rows[0].attachments.length === stored.length)
+}
+
+// ── Per-user saved searches with real server sessions ───────────────────────
+console.log('\n[saved searches] Per-user isolation across login and logout')
+{
+  const { DEFAULT_FILTERS, SAVED_SEARCHES_KEY, loadSavedSearches, saveSearch, savedSearchesKey } = await import('../src/lib/savedSearches')
+  const shared = request.agent(app)
+  const data = new Map<string, string>([
+    [SAVED_SEARCHES_KEY, JSON.stringify([{ id: 'legacy', query: 'legacy private search' }])],
+  ])
+  const storage = {
+    getItem: (k: string) => data.get(k) ?? null,
+    setItem: (k: string, v: string) => { data.set(k, v) },
+    removeItem: (k: string) => { data.delete(k) },
+  }
+  const currentUid = async (): Promise<string | null> => (await shared.get('/api/auth/me')).body?.user?.piUid ?? null
+  const filters = { ...DEFAULT_FILTERS, query: 'saved search isolation' }
+
+  const loginA = await shared.post('/api/auth/pi').send({ accessToken: 'tok_buyerbob' })
+  assertStatus('Saved searches: user A signs in', loginA, 200)
+  const uidA = await currentUid()
+  const savedA = saveSearch(uidA, filters, { name: 'Alice private search', storage })
+  assert('Saved searches: user A saves under the server-provided Pi uid', uidA === 'pi_uid_buyerbob' && savedA.ok && data.has(savedSearchesKey('pi_uid_buyerbob')!))
+  assert('Saved searches: legacy device-wide data is removed and not migrated', !data.has(SAVED_SEARCHES_KEY) && loadSavedSearches(uidA, storage).length === 1)
+
+  const logoutA = await shared.post('/api/auth/logout').send({})
+  assertStatus('Saved searches: user A signs out', logoutA, 200)
+  const signedOut = await currentUid()
+  assert('Saved searches: signed-out user sees no saved searches', signedOut === null && loadSavedSearches(signedOut, storage).length === 0)
+  const denied = saveSearch(signedOut, filters, { storage })
+  assert('Saved searches: signed-out user cannot save a search', !denied.ok && denied.reason === 'signed_out')
+
+  const loginB = await shared.post('/api/auth/pi').send({ accessToken: 'tok_sellersam' })
+  assertStatus('Saved searches: user B signs in', loginB, 200)
+  const uidB = await currentUid()
+  assert('Saved searches: user B does not see user A searches', uidB === 'pi_uid_sellersam' && loadSavedSearches(uidB, storage).length === 0)
+  const savedB = saveSearch(uidB, filters, { name: 'Bob private search', storage })
+  assert('Saved searches: user B can save the same filters independently', savedB.ok && !savedB.duplicate && loadSavedSearches(uidB, storage).map((s) => s.name).join() === 'Bob private search')
+  await shared.post('/api/auth/logout').send({})
+
+  const againA = await shared.post('/api/auth/pi').send({ accessToken: 'tok_buyerbob' })
+  assertStatus('Saved searches: user A signs back in', againA, 200)
+  assert('Saved searches: user A sees only their own searches after signing back in', loadSavedSearches(await currentUid(), storage).map((s) => s.name).join() === 'Alice private search')
+  await shared.post('/api/auth/logout').send({})
+}
+
 // ── Summary ──────────────────────────────────────────────────────────────────
 console.log(`\n${'─'.repeat(50)}`)
 console.log(`Results: ${passed} passed, ${failed} failed`)

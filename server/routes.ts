@@ -32,7 +32,8 @@ import {
   isValidFlagKey,
   requireFeature,
 } from '../shared/featureFlags'
-import { normalizeGigPackages, getPackageForTier, normalizeTierKey, computeOnTimeScore, type OnTimeStats, type PortfolioItem, type InquiryAttachment } from '../shared/marketplace'
+import { normalizeGigPackages, getPackageForTier, normalizeTierKey, computeOnTimeScore, type OnTimeStats, type PortfolioItem } from '../shared/marketplace'
+import { checkInquiryAttachments, safeStoredInquiryAttachments } from '../shared/inquiryAttachments'
 import { attachUser, requireAuth, requireApprovedFreelancer, signSessionToken } from './auth'
 import {
   insertGigSchema,
@@ -1046,11 +1047,13 @@ export function createApiRouter(): Router {
       if (data.message && data.message.trim()) {
         const red = redactContactInfo(data.message.trim())
         contactRedacted = red.redacted
+        const att = checkInquiryAttachments(data.attachments)
+        if (!att.ok) return res.status(400).json({ error: att.error })
         firstMessage = await storage.addInquiryMessage({
           inquiryId: inquiry.id,
           senderId: req.currentUser!.id,
           body: red.text,
-          attachments: data.attachments as InquiryAttachment[],
+          attachments: att.attachments,
         })
       }
       res.status(201).json({ inquiry, message: firstMessage, contactRedacted })
@@ -1076,7 +1079,9 @@ export function createApiRouter(): Router {
             buyer: buyer ? publicUser(buyer, undefined, rep) : undefined,
             seller: seller ? publicUser(seller, undefined, rep) : undefined,
             gig: gig ? { id: gig.id, title: gig.title, image: gig.image } : undefined,
-            lastMessage: msgs[msgs.length - 1] ?? null,
+            lastMessage: msgs.length
+              ? { ...msgs[msgs.length - 1], attachments: safeStoredInquiryAttachments(msgs[msgs.length - 1].attachments) }
+              : null,
             messageCount: msgs.length,
           }
         }),
@@ -1095,7 +1100,11 @@ export function createApiRouter(): Router {
         return res.status(403).json({ error: 'You do not have access to this conversation.' })
       }
       const messages = await storage.listInquiryMessages(inq.id)
-      res.json({ inquiry: inq, messages })
+      // Stored rows are left unchanged; only the displayed copy is filtered.
+      res.json({
+        inquiry: inq,
+        messages: messages.map((m) => ({ ...m, attachments: safeStoredInquiryAttachments(m.attachments) })),
+      })
     }),
   )
 
@@ -1113,12 +1122,14 @@ export function createApiRouter(): Router {
         attachments: z.array(attachmentSchema).max(3).default([]),
       })
       const data = schema.parse(req.body)
+      const att = checkInquiryAttachments(data.attachments)
+      if (!att.ok) return res.status(400).json({ error: att.error })
       const red = redactContactInfo(data.body.trim())
       const message = await storage.addInquiryMessage({
         inquiryId: inq.id,
         senderId: req.currentUser!.id,
         body: red.text,
-        attachments: data.attachments as InquiryAttachment[],
+        attachments: att.attachments,
       })
       res.status(201).json({ message, contactRedacted: red.redacted })
     }),

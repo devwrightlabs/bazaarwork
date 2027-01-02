@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, t
 import type { PiMode, SessionUser } from '../types'
 import { api } from '../lib/api'
 import { authenticateWithPi, isPiBrowserEnvironment } from '../lib/pi'
+import { clearLegacySavedSearches, SAVED_SEARCHES_KEY } from '../lib/savedSearches'
 
 interface AuthContextValue {
   user: SessionUser | null
@@ -16,6 +17,21 @@ interface AuthContextValue {
 const AuthContext = createContext<AuthContextValue | null>(null)
 
 export function AuthProvider({ children }: { children: ReactNode }) {
+  useEffect(() => {
+    clearLegacySavedSearches()
+    try {
+      if (sessionStorage.getItem(SAVED_SEARCHES_KEY) !== null) sessionStorage.removeItem(SAVED_SEARCHES_KEY)
+    } catch {
+      // Ignore unavailable storage in restricted WebViews.
+    }
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === SAVED_SEARCHES_KEY && e.newValue !== null) {
+        try { clearLegacySavedSearches(e.storageArea) } catch { /* ignore unavailable storage */ }
+      }
+    }
+    window.addEventListener('storage', onStorage)
+    return () => window.removeEventListener('storage', onStorage)
+  }, [])
   const [user, setUserState] = useState<SessionUser | null>(null)
   const [loading, setLoading] = useState(true)
   const [piMode, setPiMode] = useState<PiMode>('live')
@@ -61,8 +77,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [refresh, signIn])
 
   const signOut = useCallback(async () => {
-    await api.logout()
-    setUserState(null)
+    clearLegacySavedSearches()
+    try {
+      await api.logout()
+    } finally {
+      setUserState(null)
+    }
   }, [])
 
   const value = useMemo<AuthContextValue>(
