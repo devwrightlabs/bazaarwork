@@ -355,9 +355,6 @@ export function createApiRouter(): Router {
           seller: publicUser(g.seller, sellerOnTimeMap.get(g.seller.id), rep),
           isSponsored: Boolean(boost),
           sponsoredPlacement: boost?.placement ?? null,
-          boostId: boost?.id ?? null,
-          boostImpressions: boost?.impressions ?? 0,
-          boostClicks: boost?.clicks ?? 0,
         }
       })
       applySponsoredPlacement(mapped, params.sort, (g) => g.sponsoredPlacement, (g) => g.seller.onTimeDeliveryScore)

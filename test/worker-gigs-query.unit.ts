@@ -124,7 +124,7 @@ try {
     // The historical fixture has no boosts. Express and Worker now return the same sponsorship fields.
     const before: Record<string, Listing[]> = Object.fromEntries(Object.entries(original).map(([name, rows]) => [
       name,
-      rows.map(row => ({ ...row, isSponsored: false, sponsoredPlacement: null, boostId: null, boostImpressions: 0, boostClicks: 0 })),
+      rows.map(row => ({ ...row, isSponsored: false, sponsoredPlacement: null })),
     ]))
 
     function assertScoped(data: Listing[], sort?: string) {
@@ -162,7 +162,7 @@ try {
         const res = await get('/api/gigs' + (query ? '?' + query : ''))
         assert.equal(res.status, 200)
         assert.deepEqual(res.data, before[name])
-        for (const gig of res.data) assert.deepEqual(Object.keys(gig), ['id', 'sellerId', 'title', 'description', 'category', 'image', 'tags', 'pricingMode', 'packages', 'deliveryDays', 'active', 'featured', 'rating', 'reviewCount', 'createdAt', 'seller', 'isSponsored', 'sponsoredPlacement', 'boostId', 'boostImpressions', 'boostClicks'])
+        for (const gig of res.data) assert.deepEqual(Object.keys(gig), ['id', 'sellerId', 'title', 'description', 'category', 'image', 'tags', 'pricingMode', 'packages', 'deliveryDays', 'active', 'featured', 'rating', 'reviewCount', 'createdAt', 'seller', 'isSponsored', 'sponsoredPlacement'])
         assertScoped(res.data, new URLSearchParams(query).get('sort') ?? undefined)
       })
     }

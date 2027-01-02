@@ -280,16 +280,13 @@ async function loadSellerOnTimeD1(db: D1Database, sellerIds: string[]): Promise<
 }
 
 interface WorkerBoost {
-  id: string
   gigId: string
   placement: string
-  impressions: number
-  clicks: number
 }
 
 async function loadActiveBoostsD1(db: D1Database): Promise<Map<string, WorkerBoost>> {
   const rows = (await db.prepare(
-    "SELECT id, gig_id, placement, impressions, clicks, expires_at FROM gig_boosts WHERE status = 'active' ORDER BY created_at DESC",
+    "SELECT gig_id, placement, expires_at FROM gig_boosts WHERE status = 'active' ORDER BY created_at DESC",
   ).all()).results
   const now = Date.now()
   const active: WorkerBoost[] = []
@@ -299,11 +296,8 @@ async function loadActiveBoostsD1(db: D1Database): Promise<Map<string, WorkerBoo
     const expires = /^[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}/.test(raw) ? raw.replace(' ', 'T') + 'Z' : raw
     if (!(new Date(expires).getTime() > now)) continue
     active.push({
-      id: String(r.id),
       gigId: String(r.gig_id),
       placement: String(r.placement),
-      impressions: Number(r.impressions ?? 0),
-      clicks: Number(r.clicks ?? 0),
     })
   }
   return selectBoostsByGig(active)
@@ -1085,9 +1079,6 @@ export default {
             ...mapGig(originalRows.get(g.id)!, userMap.get(g.sellerId), sellerOnTime.get(g.sellerId), rep),
             isSponsored: Boolean(boost),
             sponsoredPlacement: boost?.placement ?? null,
-            boostId: boost?.id ?? null,
-            boostImpressions: boost?.impressions ?? 0,
-            boostClicks: boost?.clicks ?? 0,
           }
         }))
       }

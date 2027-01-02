@@ -23,8 +23,9 @@ export function selectBoostsByGig<T extends PlacedBoost>(boosts: T[]): Map<strin
 
 /**
  * Apply sponsored placement to an already sorted list, in place.
- * Default order: homepage spotlight, category pin, then other listings.
- * Explicit sorts keep their own order; on-time sorting uses placement only to break ties.
+ * Explicit sorts override sponsored placement; on_time uses sponsored placement only as a tiebreaker.
+ * Only the default sort applies spotlight, category pin, and featured placement.
+ * Monetization work must not change this without a CTO review.
  */
 export function applySponsoredPlacement<T>(
   list: T[],

@@ -48,9 +48,6 @@ type Row = {
   id: string
   isSponsored: boolean
   sponsoredPlacement: string | null
-  boostId: string | null
-  boostImpressions: number
-  boostClicks: number
 }
 
 let passed = 0
@@ -142,7 +139,6 @@ try {
   const ids = (rows: Row[]) => rows.map(r => r.id)
   const sponsorship = (rows: Row[]) => rows.map(r => ({
     id: r.id, isSponsored: r.isSponsored, sponsoredPlacement: r.sponsoredPlacement,
-    boostId: r.boostId, boostImpressions: r.boostImpressions, boostClicks: r.boostClicks,
   }))
 
   const expected: Array<[string, string[]]> = [
@@ -153,6 +149,50 @@ try {
     ['sort=rating', ['b', 'd', 'f', 'c', 'a', 'e']],
     ['sort=on_time', ['d', 'b', 'a', 'e', 'c', 'f']],
   ]
+
+  await test('Express and Worker public gig and seller responses never expose private boost fields', async () => {
+    const privateKeys = new Set(['boostImpressions', 'boostClicks', 'boostId'])
+    function walk(value: unknown, location: string): void {
+      if (Array.isArray(value)) {
+        value.forEach((item, i) => walk(item, location + '[' + i + ']'))
+      } else if (value !== null && typeof value === 'object') {
+        for (const [key, child] of Object.entries(value)) {
+          assert.equal(privateKeys.has(key), false, 'Private boost field at ' + location + '.' + key)
+          walk(child, location + '.' + key)
+        }
+      }
+    }
+
+    const paths = ['/api/gigs', '/api/gigs?limit=2', '/api/gigs?sort=newest', '/api/gigs?sort=on_time']
+    for (const f of fixture) {
+      paths.push('/api/gigs/' + f.id, '/api/sellers/u-' + f.id, '/api/users/u-' + f.id)
+    }
+    for (const path of paths) {
+      const ex = await request(app).get(path)
+      const wr = await worker.fetch(new Request('https://bazaarwork.test' + path), env)
+      assert.equal(ex.status, 200, 'Express ' + path)
+      assert.equal(wr.status, 200, 'Worker ' + path)
+      const responses: Array<[string, any]> = [['Express', ex.body], ['Worker', await wr.json()]]
+      for (const [backend, data] of responses) {
+        const location = backend + ' ' + path
+        if (path.startsWith('/api/gigs?') || path === '/api/gigs') {
+          assert.ok(Array.isArray(data) && data.length > 0, location)
+          for (const gig of data) {
+            const f = fixture.find(item => item.id === gig.id)!
+            const active = f.state === 'active'
+            assert.equal(gig.isSponsored, active, location)
+            assert.equal(gig.sponsoredPlacement, active ? f.placement : null, location)
+          }
+        } else if (path.startsWith('/api/gigs/')) {
+          assert.equal(data.id, path.split('/').pop(), location)
+        } else {
+          assert.equal(data.user.id, path.split('/').pop(), location)
+          assert.ok(data.gigs.length > 0, location)
+        }
+        walk(data, location)
+      }
+    }
+  })
 
   for (const [query, order] of expected) {
     await test('Express and Worker return the same order for ' + (query || 'the default sort'), async () => {
