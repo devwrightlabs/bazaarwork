@@ -79,7 +79,7 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
     headers: { ...headers, ...(options.headers as Record<string, string> | undefined) },
   })
   const text = await res.text()
-  let data: any = null
+  let data: unknown = null
   if (text) {
     try {
       data = JSON.parse(text)
@@ -90,7 +90,8 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   }
   if (!res.ok) {
     if (res.status === 401) setStoredSessionToken(null)
-    throw new ApiError(data?.error || `Request failed (${res.status})`, res.status)
+    const error = typeof data === 'object' && data !== null && 'error' in data ? data.error : undefined
+    throw new ApiError(typeof error === 'string' && error ? error : `Request failed (${res.status})`, res.status)
   }
   return data as T
 }

@@ -8,6 +8,23 @@ import { isValidAppRoute, applyNotFoundSeo } from '../shared/routes'
 
 const root = process.cwd()
 
+/** Read-only lookup for /seller/:id page requests. Transient DB errors keep serving the app shell. */
+async function isMissingSellerPage(pathname: string): Promise<boolean> {
+  const match = pathname.match(/^\/seller\/([^/]+)\/?$/)
+  if (!match) return false
+  let id = match[1]
+  try {
+    id = decodeURIComponent(id)
+  } catch {
+    /* use the raw id if the path is malformed */
+  }
+  try {
+    return !(await storage.getUser(id))
+  } catch {
+    return false
+  }
+}
+
 /** Dev: attach Vite as middleware so the SPA is transformed on the fly. */
 export async function setupVite(app: Express) {
   const { createServer } = await import('vite')
@@ -32,7 +49,7 @@ export async function setupVite(app: Express) {
           missingGig = false
         }
       }
-      const status = missingGig || !isValidAppRoute(req.path) ? 404 : 200
+      const status = missingGig || (await isMissingSellerPage(req.path)) || !isValidAppRoute(req.path) ? 404 : 200
       if (status === 404) {
         template = applyNotFoundSeo(template)
         res.setHeader('X-Robots-Tag', 'noindex, nofollow')
@@ -85,7 +102,7 @@ export function serveStatic(app: Express) {
         /* fall back to static index.html */
       }
     }
-    const status = isValidAppRoute(req.path) && !gigMatch ? 200 : 404
+    const status = isValidAppRoute(req.path) && !gigMatch && !(await isMissingSellerPage(req.path)) ? 200 : 404
     if (status === 404) {
       const html = applyNotFoundSeo(await fs.promises.readFile(indexPath, 'utf-8'))
       res.setHeader('X-Robots-Tag', 'noindex, nofollow')

@@ -742,9 +742,25 @@ export default {
           /* fall back to original asset response */
         }
       }
+      const sellerPageMatch = method === 'GET' ? path.match(/^\/seller\/([^/]+)\/?$/) : null
+      let sellerMissing = false
+      if (sellerPageMatch && assetRes.status === 200) {
+        let sellerId = sellerPageMatch[1]
+        try {
+          sellerId = decodeURIComponent(sellerId)
+        } catch {
+          /* use the raw id if the path is malformed */
+        }
+        try {
+          const seller = await env.DB.prepare('SELECT id FROM users WHERE id = ?').bind(sellerId).first()
+          sellerMissing = !seller
+        } catch {
+          /* transient DB error: keep serving the app shell */
+        }
+      }
       const responseCt = (headers.get('content-type') || '').toLowerCase()
       const isHtmlFallback = responseCt.includes('text/html')
-      const finalStatus = isHtmlFallback && (!isValidAppRoute(path) || gigMissing) ? 404 : assetRes.status
+      const finalStatus = isHtmlFallback && (!isValidAppRoute(path) || gigMissing || sellerMissing) ? 404 : assetRes.status
       if (isHtmlFallback && finalStatus === 404) {
         const html = applyNotFoundSeo(await assetRes.text())
         headers.set('content-type', 'text/html; charset=utf-8')

@@ -1439,6 +1439,23 @@ console.log('\n[z] Wave 7 404 robots/canonical')
     assert('GET valid /gig/:id → no X-Robots-Tag header', !validGig.headers.get('x-robots-tag'))
     assert('GET valid /gig/:id → has link rel=canonical', validGigHtml.includes('rel="canonical"'))
 
+    for (const missingId of ['does-not-exist', '1']) {
+      const page = await fetch(baseUrl + '/seller/' + missingId, { headers: { Accept: 'text/html' } })
+      const html = await page.text()
+      assert('GET /seller/' + missingId + ' HTML → HTTP 404', page.status === 404)
+      assert('GET /seller/' + missingId + ' HTML → X-Robots-Tag noindex, nofollow', page.headers.get('x-robots-tag') === 'noindex, nofollow')
+      assert('GET /seller/' + missingId + ' HTML → meta robots noindex, nofollow', html.includes('<meta name="robots" content="noindex, nofollow">'))
+      assert('GET /seller/' + missingId + ' HTML → no link rel=canonical', !html.includes('rel="canonical"'))
+    }
+    const sellerGig = await (await fetch(baseUrl + '/api/gigs/' + encodeURIComponent(gigId))).json() as { sellerId?: string }
+    const validSellerId = sellerGig.sellerId ?? ''
+    assert('valid seller id present for HTML check', Boolean(validSellerId))
+    const validSellerPage = await fetch(baseUrl + '/seller/' + encodeURIComponent(validSellerId), { headers: { Accept: 'text/html' } })
+    const validSellerHtml = await validSellerPage.text()
+    assert('GET valid /seller/:id HTML → HTTP 200', validSellerPage.status === 200)
+    assert('GET valid /seller/:id HTML → no X-Robots-Tag header', !validSellerPage.headers.get('x-robots-tag'))
+    assert('GET valid /seller/:id HTML → has link rel=canonical', validSellerHtml.includes('rel="canonical"'))
+
     const home = await fetch(baseUrl + '/')
     assert('GET / → 200', home.status === 200)
     const homeHtml = await home.text()

@@ -2403,6 +2403,88 @@ function injectGigMetaTags(html, gig, origin) {
   </head>`);
 }
 
+// shared/inquiryAttachments.ts
+var INQUIRY_ATTACHMENT_DATA_TYPES = /* @__PURE__ */ new Set([
+  "text/plain",
+  "text/markdown",
+  "text/x-markdown",
+  "application/pdf",
+  "image/png",
+  "image/jpeg",
+  "image/webp",
+  "application/json",
+  "text/csv",
+  "application/csv"
+]);
+var INQUIRY_ATTACHMENT_EXTENSIONS = /* @__PURE__ */ new Set(["txt", "md", "pdf", "png", "jpg", "jpeg", "webp", "json", "csv"]);
+var INQUIRY_ATTACHMENT_REJECTED = "Attachments must be an https link or a supported file (image, PDF, text, CSV, or JSON).";
+function inquiryAttachmentUrlAllowed(url, mimeType, name) {
+  if (/^https:\/\//i.test(url)) {
+    try {
+      const parsed = new URL(url);
+      return parsed.protocol === "https:" && !parsed.username && !parsed.password;
+    } catch {
+      return false;
+    }
+  }
+  const match = /^data:([^;,]*)((?:;[^;,=]+(?:=[^;,]*)?)*)(;base64)?,/i.exec(url);
+  if (!match) return false;
+  const dataType = match[1].trim().toLowerCase();
+  if (INQUIRY_ATTACHMENT_DATA_TYPES.has(dataType)) return true;
+  if (dataType === "" || dataType === "application/octet-stream") {
+    const ext = name.toLowerCase().split(".").pop() || "";
+    const declared = mimeType.toLowerCase().split(";")[0].trim();
+    return INQUIRY_ATTACHMENT_EXTENSIONS.has(ext) && (declared === "" || declared === "application/octet-stream" || INQUIRY_ATTACHMENT_DATA_TYPES.has(declared));
+  }
+  return false;
+}
+function checkInquiryAttachments(raw) {
+  if (raw == null) return { ok: true, attachments: [] };
+  if (!Array.isArray(raw)) return { ok: false, error: "Invalid attachment." };
+  if (raw.length > 3) return { ok: false, error: "You can attach up to 3 files." };
+  const out = [];
+  for (const item of raw) {
+    if (!item || typeof item !== "object") return { ok: false, error: "Invalid attachment." };
+    const a = item;
+    const name = typeof a.name === "string" ? a.name : "";
+    const mimeType = typeof a.mimeType === "string" ? a.mimeType : "";
+    const size = typeof a.size === "number" ? a.size : NaN;
+    const url = typeof a.url === "string" ? a.url : "";
+    if (!name || name.length > 160 || !mimeType || mimeType.length > 100) return { ok: false, error: "Invalid attachment." };
+    if (!Number.isInteger(size) || size < 0 || size > 5 * 1024 * 1024) return { ok: false, error: "Attachment is too large." };
+    if (!url || url.length > 2e5) return { ok: false, error: "Invalid attachment." };
+    if (!inquiryAttachmentUrlAllowed(url, mimeType, name)) {
+      return { ok: false, error: INQUIRY_ATTACHMENT_REJECTED };
+    }
+    out.push({ name, mimeType, size, url });
+  }
+  return { ok: true, attachments: out };
+}
+function safeStoredInquiryAttachments(raw) {
+  let parsed = raw;
+  if (typeof raw === "string") {
+    try {
+      parsed = JSON.parse(raw);
+    } catch {
+      return [];
+    }
+  }
+  if (!Array.isArray(parsed)) return [];
+  const out = [];
+  for (const item of parsed) {
+    if (!item || typeof item !== "object") continue;
+    const a = item;
+    const name = typeof a.name === "string" ? a.name : "";
+    const mimeType = typeof a.mimeType === "string" ? a.mimeType : "";
+    const size = typeof a.size === "number" && Number.isFinite(a.size) ? a.size : 0;
+    const url = typeof a.url === "string" ? a.url : "";
+    if (!name || !url || url.length > 2e5) continue;
+    if (!inquiryAttachmentUrlAllowed(url, mimeType, name)) continue;
+    out.push({ name, mimeType, size, url });
+  }
+  return out;
+}
+
 // server/routes.ts
 init_schema();
 
@@ -3341,11 +3423,13 @@ function createApiRouter() {
       if (data.message && data.message.trim()) {
         const red = redactContactInfo(data.message.trim());
         contactRedacted = red.redacted;
+        const att = checkInquiryAttachments(data.attachments);
+        if (!att.ok) return res.status(400).json({ error: att.error });
         firstMessage = await storage.addInquiryMessage({
           inquiryId: inquiry.id,
           senderId: req.currentUser.id,
           body: red.text,
-          attachments: data.attachments
+          attachments: att.attachments
         });
       }
       res.status(201).json({ inquiry, message: firstMessage, contactRedacted });
@@ -3370,7 +3454,7 @@ function createApiRouter() {
             buyer: buyer ? publicUser(buyer, void 0, rep) : void 0,
             seller: seller ? publicUser(seller, void 0, rep) : void 0,
             gig: gig ? { id: gig.id, title: gig.title, image: gig.image } : void 0,
-            lastMessage: msgs[msgs.length - 1] ?? null,
+            lastMessage: msgs.length ? { ...msgs[msgs.length - 1], attachments: safeStoredInquiryAttachments(msgs[msgs.length - 1].attachments) } : null,
             messageCount: msgs.length
           };
         })
@@ -3388,7 +3472,10 @@ function createApiRouter() {
         return res.status(403).json({ error: "You do not have access to this conversation." });
       }
       const messages = await storage.listInquiryMessages(inq.id);
-      res.json({ inquiry: inq, messages });
+      res.json({
+        inquiry: inq,
+        messages: messages.map((m) => ({ ...m, attachments: safeStoredInquiryAttachments(m.attachments) }))
+      });
     })
   );
   router.post(
@@ -3405,12 +3492,14 @@ function createApiRouter() {
         attachments: z2.array(attachmentSchema).max(3).default([])
       });
       const data = schema.parse(req.body);
+      const att = checkInquiryAttachments(data.attachments);
+      if (!att.ok) return res.status(400).json({ error: att.error });
       const red = redactContactInfo(data.body.trim());
       const message = await storage.addInquiryMessage({
         inquiryId: inq.id,
         senderId: req.currentUser.id,
         body: red.text,
-        attachments: data.attachments
+        attachments: att.attachments
       });
       res.status(201).json({ message, contactRedacted: red.redacted });
     })
@@ -4376,6 +4465,20 @@ function applyNotFoundSeo(html) {
 
 // server/vite.ts
 var root = process.cwd();
+async function isMissingSellerPage(pathname) {
+  const match = pathname.match(/^\/seller\/([^/]+)\/?$/);
+  if (!match) return false;
+  let id2 = match[1];
+  try {
+    id2 = decodeURIComponent(id2);
+  } catch {
+  }
+  try {
+    return !await storage.getUser(id2);
+  } catch {
+    return false;
+  }
+}
 async function setupVite(app) {
   const { createServer } = await import("vite");
   const vite = await createServer({
@@ -4399,7 +4502,7 @@ async function setupVite(app) {
           missingGig = false;
         }
       }
-      const status = missingGig || !isValidAppRoute(req.path) ? 404 : 200;
+      const status = missingGig || await isMissingSellerPage(req.path) || !isValidAppRoute(req.path) ? 404 : 200;
       if (status === 404) {
         template = applyNotFoundSeo(template);
         res.setHeader("X-Robots-Tag", "noindex, nofollow");
@@ -4449,7 +4552,7 @@ function serveStatic(app) {
       } catch {
       }
     }
-    const status = isValidAppRoute(req.path) && !gigMatch ? 200 : 404;
+    const status = isValidAppRoute(req.path) && !gigMatch && !await isMissingSellerPage(req.path) ? 200 : 404;
     if (status === 404) {
       const html = applyNotFoundSeo(await fs.promises.readFile(indexPath, "utf-8"));
       res.setHeader("X-Robots-Tag", "noindex, nofollow");

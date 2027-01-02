@@ -127,7 +127,7 @@ await test('first send creates the thread and stores the message (contact info r
   assert.ok(!threadId.startsWith('inqdraft_'))
   assert.equal(r.data.contactRedacted, true)
   assert.ok(!String(r.data.message.body).includes('buyer@example.com'))
-  const row = (await sqlite.call({ op: 'get', sql: 'SELECT buyer_id, seller_id, gig_id FROM inquiries' })).row as any
+  const row = (await sqlite.call({ op: 'get', sql: 'SELECT buyer_id, seller_id, gig_id FROM inquiries' })).row as Record<string, unknown>
   assert.deepEqual([row.buyer_id, row.seller_id, row.gig_id], ['buyer1', 'seller1', 'gig1'])
 })
 
@@ -453,6 +453,44 @@ await test('seller profile API returns a server error when the database fails', 
     assert.equal(r.status, 500)
   } finally {
     env.DB = original
+  }
+})
+
+await test('seller page HTML returns 404 with noindex for missing sellers and 200 for an existing seller', async () => {
+  const indexHtml = readFileSync(new URL('../index.html', import.meta.url), 'utf8')
+  const originalAssets = env.ASSETS
+  const originalDb = env.DB
+  const writes: string[] = []
+  env.ASSETS = { fetch: async () => new Response(indexHtml, { status: 200, headers: { 'content-type': 'text/html; charset=utf-8' } }) }
+  env.DB = {
+    prepare(sql: string) {
+      if (!/^\s*(SELECT|PRAGMA)\b/i.test(sql)) writes.push(sql)
+      return originalDb.prepare(sql)
+    },
+  }
+  const get = (path: string) => worker.fetch(new Request('https://bazaarwork.test' + path, { headers: { Accept: 'text/html' } }), env)
+  try {
+    for (const path of ['/seller/does-not-exist', '/seller/1', '/seller/does-not-exist/']) {
+      const res = await get(path)
+      const html = await res.text()
+      assert.equal(res.status, 404, path)
+      assert.equal(res.headers.get('x-robots-tag'), 'noindex, nofollow', path)
+      assert.ok(html.includes('<meta name="robots" content="noindex, nofollow">'), path)
+      assert.ok(!html.includes('rel="canonical"'), path)
+    }
+    const valid = await get('/seller/seller1')
+    assert.equal(valid.status, 200)
+    assert.equal(valid.headers.get('x-robots-tag'), null)
+    assert.ok((await valid.text()).includes('rel="canonical"'))
+    assert.deepEqual(writes, [])
+
+    env.DB = { prepare() { throw new Error('database unavailable') } }
+    const transient = await get('/seller/seller1')
+    assert.equal(transient.status, 200)
+    assert.equal(transient.headers.get('x-robots-tag'), null)
+  } finally {
+    env.ASSETS = originalAssets
+    env.DB = originalDb
   }
 })
 
