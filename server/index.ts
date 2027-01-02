@@ -5,6 +5,7 @@ import { apiErrorHandler } from './apiErrorHandler'
 import { initDb, db } from './db'
 import { sessionMiddleware } from './auth'
 import { createApiRouter } from './routes'
+import { headGuard } from './headGuard'
 import { isPaidRailConfigured } from '../shared/paymentRail'
 import { setupVite, serveStatic } from './vite'
 import { PI_MODE } from './pi'
@@ -57,6 +58,7 @@ export function buildApp(): Express {
     next()
   })
 
+  app.use(headGuard)
   app.use(sessionMiddleware())
   // Real non-Pi social card: always 200 image/png, never the SPA HTML shell.
   app.get('/og-image.png', (_req, res) => {

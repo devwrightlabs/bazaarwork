@@ -37,6 +37,7 @@ import { normalizeGigPackages, getPackageForTier, normalizeTierKey, computeOnTim
 import { parsePagination } from '../shared/pagination'
 import { applySponsoredPlacement, selectBoostsByGig } from '../shared/placement'
 import { boostDedupeKey, countOnceInMemory, MemoryBoostDedupe } from '../shared/boostTracking'
+import { headGuard } from './headGuard'
 import { checkInquiryAttachments, safeStoredInquiryAttachments } from '../shared/inquiryAttachments'
 import { attachUser, requireAuth, requireApprovedFreelancer, signSessionToken } from './auth'
 import {
@@ -129,6 +130,7 @@ async function loadReputation(): Promise<ReputationIndex> {
 
 export function createApiRouter(): Router {
   const router = Router()
+  router.use(headGuard)
   // Malformed percent-encoding never reaches :key decoding (which throws URIError / 500).
   router.use((req, res, next) => {
     if (req.method !== 'PATCH') return next()

@@ -58,6 +58,7 @@ import { buildReputationIndex, honestGigStats, honestUserStats, honestSellerLeve
 import { parsePagination } from '../shared/pagination'
 import { applySponsoredPlacement, selectBoostsByGig } from '../shared/placement'
 import { boostDedupeKey, countOnceInWorker } from '../shared/boostTracking'
+import { isPublicHeadAllowed } from '../shared/headRoutes'
 
 function mapD1FeatureFlag(r: Record<string, unknown>): FeatureFlagRow {
   return {
@@ -714,7 +715,7 @@ function inquiryTablesMissing(err: unknown): boolean {
   return err instanceof Error && /no such table:\s*(inquiries|inquiry_messages)/i.test(err.message)
 }
 
-export default {
+const router = {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url)
     const path = url.pathname
@@ -2206,5 +2207,28 @@ export default {
       }
       return json({ error: UNEXPECTED_SERVER_ERROR }, 500, { 'Cache-Control': 'no-store' })
     }
+  },
+}
+
+export default {
+  async fetch(request: Request, env: Env): Promise<Response> {
+    const path = new URL(request.url).pathname
+    if (request.method.toUpperCase() === 'HEAD' && path.startsWith('/api')) {
+      if (!isPublicHeadAllowed(path)) {
+        const headers = new Headers(json(null).headers)
+        headers.delete('Content-Type')
+        headers.set('Allow', 'GET')
+        return new Response(null, { status: 405, headers })
+      }
+      // API routes match GET explicitly; answer HEAD through the same handler.
+      const response = await router.fetch(new Request(request, { method: 'GET' }), env)
+      await response.body?.cancel()
+      return new Response(null, {
+        status: response.status,
+        statusText: response.statusText,
+        headers: response.headers,
+      })
+    }
+    return router.fetch(request, env)
   },
 }
