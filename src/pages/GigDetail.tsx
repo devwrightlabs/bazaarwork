@@ -1,3 +1,4 @@
+import { deliveryLabel, onTimeScore } from '../lib/deliveryLabel'
 import { useEffect, useState } from 'react'
 import { useParams, Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { Star, Clock, RefreshCw, Shield, ChevronRight, MessageCircle, Heart, Share2, CheckCircle, X, Award, ShieldCheck, Layers } from 'lucide-react'
@@ -394,11 +395,11 @@ export default function GigDetail() {
             <div style={{ fontSize: 13, color: 'var(--text-secondary)' }}>
               {gig.seller.completedOrders} {gig.seller.completedOrders === 1 ? 'order' : 'orders'} completed
             </div>
-            {gig.seller.onTimeDeliveryScore != null && (
+            {(gig.seller.onTimeDeliveryScore != null || gig.seller.totalDeliveredOrders != null) && (
               <>
                 <div className="divider" style={{ width: 1, height: 16 }} />
-                <div style={{ fontSize: 13, color: 'var(--success)', fontWeight: 600 }}>
-                  {(gig.seller.totalDeliveredOrders ?? 0) > 0 ? gig.seller.onTimeDeliveryScore + '% On-Time Delivery' : 'No deliveries yet'}
+                <div style={{ fontSize: 13, color: onTimeScore(gig.seller) !== null ? 'var(--success)' : 'var(--text-secondary)', fontWeight: 600 }}>
+                  {onTimeScore(gig.seller) !== null ? gig.seller.onTimeDeliveryScore + '% On-Time Delivery' : deliveryLabel(gig.seller)}
                 </div>
               </>
             )}

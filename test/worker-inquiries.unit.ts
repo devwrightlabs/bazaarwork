@@ -544,5 +544,56 @@ await test('seller page HTML returns 404 for missing sellers, 200 for existing s
   }
 })
 
+await test('Worker catalog, gig detail and seller JSON include delivery stats and preserve null scores', async () => {
+  const addOrder = async (id: string, funded: string, delivered: string) => {
+    await sqlite.call({
+      op: 'run',
+      sql: "INSERT INTO orders (id, gig_id, buyer_id, seller_id, package_tier, title, amount_pi, delivery_days, status, created_at, funded_at, delivered_at) VALUES (?, 'gig1', 'buyer1', 'seller1', 'basic', 'Logo design', 10, 2, 'completed', ?, ?, ?)",
+      params: [id, funded, funded, delivered],
+    })
+  }
+  const scores = async () => {
+    const catalog = await call(null, 'GET', '/api/gigs')
+    const detail = await call(null, 'GET', '/api/gigs/gig1')
+    const profile = await call(null, 'GET', '/api/sellers/seller1')
+    for (const r of [catalog, detail, profile]) assert.equal(r.status, 200)
+    return [
+      catalog.data.find((g: any) => g.id === 'gig1').seller,
+      detail.data.seller,
+      profile.data.user,
+      profile.data.gigs[0].seller,
+    ].map((u: any) => ({
+      score: u.onTimeDeliveryScore,
+      delivered: u.totalDeliveredOrders,
+    }))
+  }
+  const expectAll = async (score: number | null, delivered: number) => {
+    assert.deepEqual(await scores(), Array.from({ length: 4 }, () => ({ score, delivered })))
+  }
+  try {
+    await expectAll(null, 0)
+    await addOrder('delivery-unknown', 'invalid', '2026-12-02T00:00:00Z')
+    await expectAll(null, 1)
+    await sqlite.call({ op: 'run', sql: "DELETE FROM orders WHERE id = 'delivery-unknown'" })
+    await addOrder('delivery-late', '2026-12-01T00:00:00Z', '2026-12-05T00:00:00Z')
+    await expectAll(0, 1)
+    await addOrder('delivery-early', '2026-12-01T00:00:00Z', '2026-12-02T00:00:00Z')
+    await expectAll(50, 2)
+    const other = await call(null, 'GET', '/api/sellers/other1')
+    assert.equal(other.status, 200)
+    assert.equal(other.data.user.onTimeDeliveryScore, null)
+    assert.equal(other.data.user.totalDeliveredOrders, 0)
+    const sorted = await call(null, 'GET', '/api/gigs?sort=on_time')
+    assert.equal(sorted.status, 200)
+    assert.deepEqual(sorted.data.map((g: any) => g.id), ['gig1', 'gig2'])
+    await sqlite.call({ op: 'run', sql: "UPDATE orders SET delivered_at = '2026-12-05T00:00:00Z' WHERE id LIKE 'delivery-%'" })
+    const zero = await call(null, 'GET', '/api/gigs?sort=on_time')
+    assert.equal(zero.status, 200)
+    assert.deepEqual(zero.data.map((g: any) => [g.id, g.seller.onTimeDeliveryScore]), [['gig1', 0], ['gig2', null]])
+  } finally {
+    await sqlite.call({ op: 'run', sql: "DELETE FROM orders WHERE id LIKE 'delivery-%'" })
+  }
+})
+
 console.log(`\n${passed} worker inquiry tests passed`)
 sqlite.close()

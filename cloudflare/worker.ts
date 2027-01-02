@@ -53,7 +53,7 @@ async function consumeD1PiPayment(env: Env, piPaymentId: string, userId: string,
 }
 import { isValidAppRoute, applyNotFoundSeo } from '../shared/routes'
 import { getPegPayPrice, quotePegPayUsd } from '../shared/pegpay'
-import { normalizeGigPackages, getPackageForTier, normalizeTierKey, computeOnTimeScore, injectGigMetaTags, type OnTimeStats, type PortfolioItem, type InquiryAttachment } from '../shared/marketplace'
+import { normalizeGigPackages, getPackageForTier, normalizeTierKey, computeOnTimeScore, compareOnTimeScores, injectGigMetaTags, type OnTimeStats, type PortfolioItem, type InquiryAttachment } from '../shared/marketplace'
 import { buildReputationIndex, honestGigStats, honestUserStats, honestSellerLevel, type ReputationIndex } from '../shared/reputation'
 
 function mapD1FeatureFlag(r: Record<string, unknown>): FeatureFlagRow {
@@ -200,7 +200,7 @@ function publicUser(u: ReturnType<typeof mapUser>, onTime?: OnTimeStats, rep?: R
   return {
     ...pub,
     ...(honest ? { ...honest, level: honestSellerLevel(u.level, honest) } : {}),
-    onTimeDeliveryScore: stats.onTimeDeliveryScore,
+    onTimeDeliveryScore: stats.onTimeDeliveryScore ?? null,
     onTimeOrders: stats.onTimeOrders,
     totalDeliveredOrders: stats.totalDeliveredOrders,
   }
@@ -232,6 +232,24 @@ async function getSellerOnTime(db: D1Database, sellerId: string, completedOrders
     })),
     completedOrders,
   )
+}
+
+async function loadSellerOnTimeD1(db: D1Database): Promise<Map<string, OnTimeStats>> {
+  const rows = (
+    await db.prepare('SELECT seller_id, funded_at, delivered_at, delivery_days FROM orders WHERE delivered_at IS NOT NULL').all()
+  ).results
+  const bySeller = new Map<string, Parameters<typeof computeOnTimeScore>[0]>()
+  for (const r of rows) {
+    const id = String(r.seller_id)
+    const orders = bySeller.get(id) ?? []
+    orders.push({
+      fundedAt: r.funded_at ? String(r.funded_at) : null,
+      deliveredAt: r.delivered_at ? String(r.delivered_at) : null,
+      deliveryDays: Number(r.delivery_days ?? 3),
+    })
+    bySeller.set(id, orders)
+  }
+  return new Map(Array.from(bySeller, ([id, orders]) => [id, computeOnTimeScore(orders, 0)]))
 }
 
 function mapMilestone(r: Record<string, unknown>) {
@@ -946,7 +964,7 @@ export default {
         const minBudget = url.searchParams.get('minBudget') ? Number(url.searchParams.get('minBudget')) : undefined
         const maxBudget = url.searchParams.get('maxBudget') ? Number(url.searchParams.get('maxBudget')) : undefined
         const sort = url.searchParams.get('sort') ?? undefined
-        if (sort && !['newest', 'budget_asc', 'budget_desc', 'rating'].includes(sort)) {
+        if (sort && !['newest', 'budget_asc', 'budget_desc', 'rating', 'on_time'].includes(sort)) {
           return json({ error: 'Invalid sort parameter.' }, 400)
         }
 
@@ -955,7 +973,8 @@ export default {
         const userRows = (await env.DB.prepare('SELECT * FROM users').all()).results
         const userMap = new Map(userRows.map((u) => [String(u.id), mapUser(u)]))
 
-        let list = gigRows.map((g) => mapGig(g, userMap.get(String(g.seller_id)), undefined, rep))
+        const sellerOnTime = await loadSellerOnTimeD1(env.DB)
+        let list = gigRows.map((g) => mapGig(g, userMap.get(String(g.seller_id)), sellerOnTime.get(String(g.seller_id)), rep))
         if (category && category !== 'all') list = list.filter((g) => g.category === category)
         if (q) {
           list = list.filter(
@@ -975,6 +994,7 @@ export default {
         else if (sort === 'budget_desc') list.sort((a, b) => (b.packages?.basic?.price ?? 0) - (a.packages?.basic?.price ?? 0))
         else if (sort === 'rating') list.sort((a, b) => b.rating - a.rating)
         else if (sort === 'newest') list.sort((a, b) => +new Date(b.createdAt) - +new Date(a.createdAt))
+        else if (sort === 'on_time') list.sort((a, b) => compareOnTimeScores(a.seller?.onTimeDeliveryScore, b.seller?.onTimeDeliveryScore))
 
         return json(list)
       }
@@ -994,7 +1014,8 @@ export default {
           authorName: String(r.display_name ?? 'Pioneer'),
           authorAvatar: String(r.avatar ?? ''),
         }))
-        return json({ ...mapGig(gRow, sRow ? mapUser(sRow) : undefined, undefined, rep), reviews })
+        const onTime = sRow ? await getSellerOnTime(env.DB, String(sRow.id), 0) : undefined
+        return json({ ...mapGig(gRow, sRow ? mapUser(sRow) : undefined, onTime, rep), reviews })
       }
 
       // ---------- Users ----------
@@ -1007,9 +1028,10 @@ export default {
           const u = mapUser(uRow)
           const gRows = (await env.DB.prepare('SELECT * FROM gigs WHERE seller_id = ? AND active = 1').bind(u.id).all()).results
           const rRows = (await env.DB.prepare('SELECT r.*, a.display_name, a.avatar FROM reviews r LEFT JOIN users a ON r.author_id = a.id WHERE r.target_id = ? ORDER BY r.created_at DESC').bind(u.id).all()).results
+          const onTime = await getSellerOnTime(env.DB, u.id, 0)
           return json({
-            user: publicUser(u, undefined, rep),
-            gigs: gRows.map((g) => mapGig(g, u, undefined, rep)),
+            user: publicUser(u, onTime, rep),
+            gigs: gRows.map((g) => mapGig(g, u, onTime, rep)),
             reviews: rRows.map((r) => ({
               id: String(r.id),
               rating: Number(r.rating),

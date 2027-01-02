@@ -11,10 +11,12 @@
     "db:seed": "tsx server/seed.ts",
     "db:setup": "tsx --eval \"import { initDb, ensureSchema } from './server/db'; await initDb(); await ensureSchema(); process.exit(0);\"",
     "seed:local": "tsx server/seed.ts",
+    "test:browser-keyboard": "node test/mobile-keyboard.browser.mjs",
+    "test:browser-delivery": "node test/delivery-score.browser.mjs",
     "test:browser-cross-tab": "node test/saved-searches-cross-tab.browser.mjs",
     "test:e2e": "NODE_ENV=test tsx --conditions=node test/e2e.ts",
     "check": "tsc -b",
-    "test:unit": "NODE_ENV=test tsx --conditions=node test/monetization.unit.ts && NODE_ENV=test tsx --conditions=node test/proposal-gig-card.unit.ts && NODE_ENV=test tsx --conditions=node test/inquiry-draft.unit.ts && NODE_ENV=test tsx --conditions=node test/worker-inquiries.unit.ts && NODE_ENV=test tsx --conditions=node test/seller-profile.unit.ts && NODE_ENV=test tsx --conditions=node test/seller-profile-race.unit.ts && NODE_ENV=test tsx --conditions=node test/saved-searches.unit.ts && NODE_ENV=test tsx --conditions=node test/authsync-hardening.unit.ts && NODE_ENV=test tsx --conditions=node test/mobile-qa.unit.ts && NODE_ENV=test tsx --conditions=node test/seller-api-errors.unit.ts && NODE_ENV=test tsx --conditions=node test/client-error-messages.unit.ts && NODE_ENV=test tsx --conditions=node test/client-error-allowlist.unit.ts"
+    "test:unit": "NODE_ENV=test tsx --conditions=node test/monetization.unit.ts && NODE_ENV=test tsx --conditions=node test/proposal-gig-card.unit.ts && NODE_ENV=test tsx --conditions=node test/inquiry-draft.unit.ts && NODE_ENV=test tsx --conditions=node test/worker-inquiries.unit.ts && NODE_ENV=test tsx --conditions=node test/seller-profile.unit.ts && NODE_ENV=test tsx --conditions=node test/seller-profile-race.unit.ts && NODE_ENV=test tsx --conditions=node test/saved-searches.unit.ts && NODE_ENV=test tsx --conditions=node test/authsync-hardening.unit.ts && NODE_ENV=test tsx --conditions=node test/mobile-qa.unit.ts && NODE_ENV=test tsx --conditions=node test/seller-api-errors.unit.ts && NODE_ENV=test tsx --conditions=node test/client-error-messages.unit.ts && NODE_ENV=test tsx --conditions=node test/client-error-allowlist.unit.ts && NODE_ENV=test tsx --conditions=node test/mobile-polish.unit.ts"
   },
   "dependencies": {
     "clsx": "^2.1.1",

@@ -33,7 +33,7 @@ import {
   isValidFlagKey,
   requireFeature,
 } from '../shared/featureFlags'
-import { normalizeGigPackages, getPackageForTier, normalizeTierKey, computeOnTimeScore, type OnTimeStats, type PortfolioItem } from '../shared/marketplace'
+import { normalizeGigPackages, getPackageForTier, normalizeTierKey, computeOnTimeScore, compareOnTimeScores, type OnTimeStats, type PortfolioItem } from '../shared/marketplace'
 import { checkInquiryAttachments, safeStoredInquiryAttachments } from '../shared/inquiryAttachments'
 import { attachUser, requireAuth, requireApprovedFreelancer, signSessionToken } from './auth'
 import {
@@ -111,7 +111,7 @@ function publicUser(
     clientRating: honest ? honest.clientRating : u.clientRating,
     clientReviewCount: honest ? honest.clientReviewCount : u.clientReviewCount,
     completedOrders: honest ? honest.completedOrders : u.completedOrders,
-    onTimeDeliveryScore: stats.onTimeDeliveryScore,
+    onTimeDeliveryScore: stats.onTimeDeliveryScore ?? null,
     onTimeOrders: stats.onTimeOrders,
     totalDeliveredOrders: stats.totalDeliveredOrders,
   }
@@ -363,8 +363,17 @@ export function createApiRouter(): Router {
           boostClicks: boost?.clicks ?? 0,
         }
       })
+      if (params.sort === 'on_time') {
+        mapped.sort((a, b) => compareOnTimeScores(a.seller.onTimeDeliveryScore, b.seller.onTimeDeliveryScore))
+      }
       const placementRank = (p: string | null) => (p === 'homepage_spotlight' ? 2 : p === 'category_pin' ? 1 : 0)
-      mapped.sort((a, b) => placementRank(b.sponsoredPlacement) - placementRank(a.sponsoredPlacement))
+      mapped.sort((a, b) => {
+        if (params.sort === 'on_time') {
+          const deliveryOrder = compareOnTimeScores(a.seller.onTimeDeliveryScore, b.seller.onTimeDeliveryScore)
+          if (deliveryOrder !== 0) return deliveryOrder
+        }
+        return placementRank(b.sponsoredPlacement) - placementRank(a.sponsoredPlacement)
+      })
       res.json(mapped)
     }),
   )

@@ -921,10 +921,10 @@ textarea:focus-visible,
     text-align: center;
     overflow-wrap: anywhere;
   }
-  body:has(.page-mobile-thumb-cta) footer {
+  body:has(.page-mobile-thumb-cta:not(.keyboard-hidden)) footer {
     padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px)) !important;
   }
-  html:has(.page-mobile-thumb-cta) {
+  html:has(.page-mobile-thumb-cta:not(.keyboard-hidden)) {
     scroll-padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px));
   }
   body:has(#mobile-nav-menu) .home-hero-signin {
@@ -975,8 +975,10 @@ textarea:focus-visible,
   .home-hero-gig-meta {
     display: contents;
   }
-  .home-hero-gig-meta strong {
+  .home-hero-gig-price {
     order: 0;
+    color: var(--accent-light);
+    font-size: 14px;
     white-space: normal;
     overflow-wrap: anywhere;
   }
@@ -987,5 +989,68 @@ textarea:focus-visible,
     order: 2;
     font-size: 12px;
     color: var(--text-secondary);
+  }
+}
+
+@media (max-width: 640px) {
+  .mobile-thumb-cta.page-mobile-thumb-cta.keyboard-hidden {
+    display: none !important;
+  }
+}
+
+/* Wider screens retain the original visual layout while the DOM reads price first. */
+@media (min-width: 641px) {
+  .price-first-card .gig-card-link {
+    display: grid !important;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas:
+      "image"
+      "seller"
+      "title"
+      "rating"
+      "footer";
+    align-items: stretch;
+  }
+  .price-first-card .gig-card-image { grid-area: image; }
+  .price-first-card .gig-card-seller { grid-area: seller; }
+  .price-first-card .gig-card-title { grid-area: title; }
+  .price-first-card .gig-card-rating { grid-area: rating; }
+  .price-first-card .gig-card-footer {
+    grid-area: footer;
+    align-self: stretch;
+  }
+  .price-first-card .gig-card-price {
+    grid-area: footer;
+    justify-self: end;
+    align-self: center;
+    max-width: calc(100% - 28px);
+    margin: 23px 14px 12px;
+  }
+
+  .home-hero-gig {
+    flex-flow: row wrap;
+    justify-content: center;
+    align-content: space-between;
+    column-gap: 8px;
+    row-gap: 0;
+  }
+  .home-hero-gig-title {
+    order: 1;
+    align-self: center;
+  }
+  .home-hero-gig::before {
+    content: "";
+    order: 2;
+    flex: 0 0 100%;
+    height: 8px;
+  }
+  .home-hero-gig-meta {
+    order: 3;
+  }
+  .home-hero-gig-price {
+    order: 4;
+    color: var(--accent-light);
+    font-size: 14px;
+    white-space: nowrap;
   }
 }
