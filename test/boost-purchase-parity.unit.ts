@@ -169,10 +169,7 @@ try {
     for (const [backend, res] of [['Express', e], ['Worker', w]] as const) {
       const b = res.body.boost
       assert.equal(typeof b.id, 'string')
-      const { id, createdAt, ...fields } = b
-      // Express uses the database default for createdAt; Worker stores the purchase start time.
-      assert.match(createdAt, /^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}[.][0-9]{3}Z$/)
-      if (backend === 'Worker') assert.equal(createdAt, new Date(fixed).toISOString())
+      const { id, ...fields } = b
       assert.deepEqual(fields, {
         gigId: 'gig-owner',
         sellerId: 'owner',
@@ -183,11 +180,13 @@ try {
         startsAt: new Date(fixed).toISOString(),
         expiresAt: new Date(fixed + 7 * 86400000).toISOString(),
         status: 'active',
+        createdAt: new Date(fixed).toISOString(),
       }, backend)
       const listed = await get(backend, 'owner')
       assert.equal(listed.status, 200)
       assert.deepEqual(listed.body.boosts.find((row: any) => row.id === id), b)
     }
+    assert.equal(e.body.boost.createdAt, w.body.boost.createdAt, 'Express and Worker createdAt must match')
     console.log('ok - ' + item.name + ' returns matching boosts from Express, Worker, and the seller list')
   }
 
