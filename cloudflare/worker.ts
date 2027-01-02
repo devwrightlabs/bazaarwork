@@ -55,6 +55,7 @@ import { isValidAppRoute, applyNotFoundSeo } from '../shared/routes'
 import { getPegPayPrice, quotePegPayUsd } from '../shared/pegpay'
 import { normalizeGigPackages, getPackageForTier, normalizeTierKey, computeOnTimeScore, compareOnTimeScores, injectGigMetaTags, type OnTimeStats, type PortfolioItem, type InquiryAttachment } from '../shared/marketplace'
 import { buildReputationIndex, honestGigStats, honestUserStats, honestSellerLevel, type ReputationIndex } from '../shared/reputation'
+import { parsePagination } from '../shared/pagination'
 
 function mapD1FeatureFlag(r: Record<string, unknown>): FeatureFlagRow {
   return {
@@ -993,6 +994,7 @@ export default {
           return json({ error: 'Invalid sort parameter.' }, 400)
         }
 
+        const pagination = parsePagination(url.searchParams)
         const rep = await loadReputationD1(env.DB)
         const gigRows = (await env.DB.prepare('SELECT * FROM gigs WHERE active = 1 ORDER BY created_at DESC').all()).results
         const originalRows = new Map(gigRows.map((g) => [String(g.id), g]))
@@ -1025,19 +1027,10 @@ export default {
         }
 
         // Pagination is optional; requests without it still receive the full array.
-        const nonNegative = (name: string, minimum: number): number | undefined => {
-          const raw = url.searchParams.get(name)
-          if (raw === null || !/^\d+$/.test(raw)) return undefined
-          const value = Number(raw)
-          return Number.isSafeInteger(value) && value >= minimum ? value : undefined
-        }
-        const requestedLimit = nonNegative('limit', 0)
-        const requestedOffset = nonNegative('offset', 0)
-        const requestedPage = nonNegative('page', 1)
-        if (requestedLimit !== undefined || requestedOffset !== undefined || requestedPage !== undefined) {
-          const limit = requestedLimit ?? (requestedPage !== undefined ? 20 : undefined)
-          const offset = requestedOffset ?? (requestedPage !== undefined ? (requestedPage - 1) * (limit ?? 20) : 0)
-          list = limit === undefined ? list.slice(offset) : list.slice(offset, offset + limit)
+        if (pagination) {
+          list = pagination.limit === undefined
+            ? list.slice(pagination.offset)
+            : list.slice(pagination.offset, pagination.offset + pagination.limit)
         }
 
         const sellerIds = [...new Set(list.map((g) => g.sellerId))]

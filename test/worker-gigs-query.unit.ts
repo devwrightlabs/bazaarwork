@@ -3,6 +3,7 @@ import { spawn } from 'node:child_process'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { createInterface } from 'node:readline'
 import worker from '../cloudflare/worker'
+import { parsePagination } from '../shared/pagination'
 
 const proc = spawn('python3', [new URL('./sqlite-bridge.py', import.meta.url).pathname], { stdio: ['pipe', 'pipe', 'inherit'] })
 const lines = createInterface({ input: proc.stdout })[Symbol.asyncIterator]()
@@ -182,6 +183,57 @@ try {
       })
     }
 
+    await test('Worker rejects invalid pagination parameters with a fixed 400 response', async () => {
+      const bad = ['-1', '-10', 'NaN', '', '1.5', '1.0', '.5', 'Infinity', 'abc', ' 1', '+1', '1e2', '9007199254740992', '999999999999999999999']
+      const checkInvalid = async (query: string) => {
+        const res = await worker.fetch(new Request('https://bazaarwork.test/api/gigs?' + query), env)
+        assert.equal(res.status, 400, query)
+        assert.deepEqual(await res.json(), { error: 'Invalid pagination parameters.' }, query)
+      }
+      for (const name of ['limit', 'offset', 'page']) {
+        for (const value of bad) {
+          await checkInvalid(new URLSearchParams({ [name]: value }).toString())
+          assert.throws(() => parsePagination({ [name]: value }), { status: 400, message: 'Invalid pagination parameters.' })
+        }
+        await checkInvalid(name)
+        await checkInvalid(name + '=1&' + name + '=2')
+      }
+      await checkInvalid('limit=0')
+      await checkInvalid('limit=00')
+      await checkInvalid('page=0')
+      await checkInvalid('page=00')
+      await checkInvalid('page=1&offset=0')
+      await checkInvalid('page=2&offset=3&limit=2')
+      assert.throws(() => parsePagination({ page: '1', offset: '0' }), { status: 400, message: 'Invalid pagination parameters.' })
+    })
+
+    await test('Worker accepts minimum valid pagination values', async () => {
+      const all = before.default
+      const offset = await get('/api/gigs?offset=0')
+      assert.equal(offset.status, 200)
+      assert.deepEqual(offset.data, all)
+      const limit = await get('/api/gigs?limit=1')
+      assert.equal(limit.status, 200)
+      assert.deepEqual(limit.data, all.slice(0, 1))
+      const page = await get('/api/gigs?page=1')
+      assert.equal(page.status, 200)
+      assert.deepEqual(page.data, all.slice(0, 20))
+      const safe = await get('/api/gigs?offset=' + Number.MAX_SAFE_INTEGER)
+      assert.equal(safe.status, 200)
+      assert.deepEqual(safe.data, [])
+    })
+
+    await test('Worker unpaginated responses are byte-identical to the before fixture', async () => {
+      for (const [name, query] of cases) {
+        const raw = await worker.fetch(new Request('https://bazaarwork.test/api/gigs' + (query ? '?' + query : '')), env)
+        assert.equal(raw.status, 200)
+        const actualBytes = new Uint8Array(await raw.arrayBuffer())
+        const expectedBytes = new TextEncoder().encode(JSON.stringify(before[name]))
+        assert.equal(actualBytes.length, expectedBytes.length, name)
+        assert.ok(actualBytes.every((byte, i) => byte === expectedBytes[i]), name)
+      }
+    })
+
     await test('Worker gigs split seller queries to respect the D1 bind limit', async () => {
       const statements: string[] = []
       for (let i = 0; i < 185; i++) {
@@ -199,6 +251,27 @@ try {
       assert.deepEqual(paged.data, res.data.slice(90, 190))
       assertScoped(paged.data)
     })
+    await test('Worker caps pagination limits at 100 and leaves unpaginated results complete', async () => {
+      const full = await get('/api/gigs?category=bulk')
+      assert.equal(full.status, 200)
+      assert.equal(full.data.length, 185)
+      for (const limit of ['101', '1000', String(Number.MAX_SAFE_INTEGER)]) {
+        const res = await get('/api/gigs?category=bulk&limit=' + limit)
+        assert.equal(res.status, 200)
+        assert.equal(res.data.length, 100)
+        assert.deepEqual(res.data, full.data.slice(0, 100))
+        assertScoped(res.data)
+      }
+      const second = await get('/api/gigs?category=bulk&limit=1000&page=2')
+      assert.equal(second.status, 200)
+      assert.deepEqual(second.data, full.data.slice(100, 200))
+      const offset = await get('/api/gigs?category=bulk&limit=101&offset=10')
+      assert.deepEqual(offset.data, full.data.slice(10, 110))
+      const exact = await get('/api/gigs?category=bulk&limit=100')
+      assert.equal(exact.data.length, 100)
+
+    })
+
     console.log(passed + ' Worker gigs query tests passed')
   }
 } finally {

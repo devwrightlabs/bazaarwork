@@ -4,6 +4,7 @@ export const UNEXPECTED_SERVER_ERROR = 'Unexpected server error.'
 // Deliberate messages that application errors may return to clients.
 const PUBLIC_CLIENT_MESSAGES = new Set([
   'Pi authentication requires a valid accessToken.',
+  'Invalid pagination parameters.',
   'Pi authentication service is unreachable.',
   'Pi authentication failed.',
   'Pi authentication returned an invalid user identity.',
