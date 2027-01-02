@@ -2573,8 +2573,14 @@ function applySponsoredPlacement(list, sort, placementOf, onTimeOf) {
 
 // shared/boostTracking.ts
 var BOOST_DEDUPE_MS = 30 * 60 * 1e3;
+var warnedUnsaltedHash = false;
 async function boostDedupeKey(ip, boostId, type, secret) {
-  const input = JSON.stringify(["bazaarwork-boost-tracking", secret?.trim() ?? "", ip]);
+  const salt = secret?.trim() ?? "";
+  if (!salt && !warnedUnsaltedHash) {
+    warnedUnsaltedHash = true;
+    console.warn("[boost tracking] SESSION_SECRET is not set; IP addresses are hashed without a salt.");
+  }
+  const input = JSON.stringify(["bazaarwork-boost-tracking", salt, ip]);
   const digest = await globalThis.crypto.subtle.digest("SHA-256", new TextEncoder().encode(input));
   const hashedIp = Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
   return hashedIp + "/" + encodeURIComponent(boostId) + "/" + type;
@@ -2627,6 +2633,37 @@ async function countOnceInMemory(store, key, increment) {
   return "missing";
 }
 var workerMemory = new MemoryBoostDedupe();
+
+// shared/headRoutes.ts
+var PUBLIC_HEAD_ROUTES = /* @__PURE__ */ new Set([
+  "/api/health",
+  "/api/categories",
+  "/api/gigs",
+  "/api/features",
+  "/api/rates/pi-usd",
+  "/api/pegpay/price",
+  "/validation-key.txt"
+]);
+var PUBLIC_HEAD_PATTERNS = [
+  /^\/api\/gigs\/([^/]+)$/,
+  /^\/api\/(?:users|sellers)\/([^/]+)$/
+];
+function isPublicHeadAllowed(path3) {
+  return PUBLIC_HEAD_ROUTES.has(path3) || PUBLIC_HEAD_PATTERNS.some((pattern) => pattern.test(path3));
+}
+
+// server/headGuard.ts
+var headGuard = (req, res, next) => {
+  if (req.method === "HEAD") {
+    const path3 = new URL(req.originalUrl, "http://localhost").pathname;
+    const lower = path3.toLowerCase();
+    if ((lower === "/api" || lower.startsWith("/api/")) && !isPublicHeadAllowed(path3)) {
+      res.status(405).set("Allow", "GET").end();
+      return;
+    }
+  }
+  next();
+};
 
 // shared/inquiryAttachments.ts
 var INQUIRY_ATTACHMENT_DATA_TYPES = /* @__PURE__ */ new Set([
@@ -2815,6 +2852,7 @@ async function loadReputation() {
 }
 function createApiRouter() {
   const router = Router();
+  router.use(headGuard);
   router.use((req, res, next) => {
     if (req.method !== "PATCH") return next();
     const raw = String(req.originalUrl || req.url || "").split("?")[0];
@@ -4858,6 +4896,7 @@ function buildApp() {
     if (req.method === "OPTIONS") return res.sendStatus(204);
     next();
   });
+  app.use(headGuard);
   app.use(sessionMiddleware());
   app.get("/og-image.png", (_req, res) => {
     const candidates = [
