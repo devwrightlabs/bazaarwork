@@ -6,7 +6,7 @@ import { api } from '../lib/api'
 import { ErrorState } from '../components/ScreenStates'
 import { useAuth } from '../context/AuthContext'
 import type { Category, Gig, GigSort } from '../types'
-import { SavedSearchChips, SaveSearchButton } from '../components/SavedSearches'
+import { SavedSearchChips, SaveSearchButton, useSavedSearchUid } from '../components/SavedSearches'
 import { filtersFromSearchParams, markSavedSearchChecked, findSavedSearchFor, loadSavedSearches, type SearchFilters } from '../lib/savedSearches'
 
 const SORT_OPTIONS: { value: GigSort | 'relevance'; label: string }[] = [
@@ -26,7 +26,8 @@ export default function Browse() {
   const { category } = useParams()
   const [searchParams, setSearchParams] = useSearchParams()
   const query = searchParams.get('q') || ''
-  const { user } = useAuth()
+  const { user, loading: authLoading } = useAuth()
+  const savedSearchUid = useSavedSearchUid()
   const navigate = useNavigate()
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [searchDraft, setSearchDraft] = useState(query)
@@ -50,11 +51,12 @@ export default function Browse() {
   const [view, setView] = useState<'grid' | 'list'>('grid')
   const [reloadKey, setReloadKey] = useState(0)
   const [savedSearchVersion, setSavedSearchVersion] = useState(0)
-  const [openedSavedSearch, setOpenedSavedSearch] = useState<string | null>(null)
+  const [openedSavedSearch, setOpenedSavedSearch] = useState<{ name: string; uid: string } | null>(null)
 
   // A saved-search link carries its filters in the URL (?ss=1). Apply them once,
   // then drop the marker so later typing in the search box keeps working.
   useEffect(() => {
+    if (authLoading) return
     const fromLink = filtersFromSearchParams(searchParams, category)
     if (!fromLink) return
     setMinBudget(fromLink.minBudget)
@@ -62,16 +64,20 @@ export default function Browse() {
     setSort(fromLink.sort)
     setMinRating(fromLink.minRating)
     setDeliveryDays(fromLink.deliveryDays)
-    const match = findSavedSearchFor(fromLink, loadSavedSearches())
-    if (match) {
-      markSavedSearchChecked(match.id)
-      setOpenedSavedSearch(match.name)
+    const match = findSavedSearchFor(fromLink, loadSavedSearches(savedSearchUid))
+    if (match && savedSearchUid) {
+      markSavedSearchChecked(savedSearchUid, match.id)
+      setOpenedSavedSearch({ name: match.name, uid: savedSearchUid })
       setSavedSearchVersion((v) => v + 1)
     }
     const next = new URLSearchParams(searchParams)
     next.delete('ss')
     setSearchParams(next, { replace: true })
-  }, [searchParams, category, setSearchParams])
+  }, [searchParams, category, setSearchParams, authLoading, savedSearchUid])
+
+  useEffect(() => {
+    setOpenedSavedSearch((prev) => (prev && prev.uid !== savedSearchUid ? null : prev))
+  }, [savedSearchUid])
 
   useEffect(() => {
     api.categories().then(setCategories).catch(() => {})
@@ -246,9 +252,9 @@ export default function Browse() {
 
 
       <SavedSearchChips current={currentFilters} refreshKey={savedSearchVersion} />
-      {openedSavedSearch && (
+      {openedSavedSearch && openedSavedSearch.uid === savedSearchUid && (
         <p role="status" className="saved-search-opened">
-          Showing your saved search "{openedSavedSearch}".
+          Showing your saved search "{openedSavedSearch.name}".
           <button type="button" className="saved-search-link-btn" onClick={() => setOpenedSavedSearch(null)} aria-label="Dismiss saved search notice">Dismiss</button>
         </p>
       )}

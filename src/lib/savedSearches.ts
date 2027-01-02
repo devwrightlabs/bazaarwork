@@ -1,7 +1,7 @@
 // Saved searches for /browse (Idea Scout GS-BW-1).
 // Buyers re-type the same category, price, delivery, rating, and sort filters on
-// every visit. A saved search stores those filters on this device and can be
-// re-applied with one tap. No account or database is needed.
+// every visit. A saved search stores those filters on this device for the
+// signed-in Pi user and can be re-applied with one tap. No database is needed.
 
 export type SavedSearchSort = 'relevance' | 'rating' | 'budget_asc' | 'budget_desc' | 'newest'
 
@@ -23,6 +23,7 @@ export interface SavedSearch extends SearchFilters {
   lastCheckedAt: string
 }
 
+// Legacy device-wide storage. It has no owner, so it is discarded, never migrated.
 export const SAVED_SEARCHES_KEY = 'bazaarwork_saved_searches_v1'
 export const MAX_SAVED_SEARCHES = 10
 export const DEFAULT_FILTERS: SearchFilters = {
@@ -39,7 +40,17 @@ const SORTS: SavedSearchSort[] = ['relevance', 'rating', 'budget_asc', 'budget_d
 const RATINGS = [0, 3.5, 4, 4.5]
 const DAYS = [3, 7, 14, 30]
 
-type StorageLike = Pick<Storage, 'getItem' | 'setItem'>
+type StorageLike = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>
+type SavedSearchUid = string | null | undefined
+
+export function savedSearchesKey(uid: SavedSearchUid): string | null {
+  if (typeof uid !== 'string' || !uid.trim()) return null
+  try {
+    return 'bazaarwork_saved_searches_v2:' + encodeURIComponent(uid)
+  } catch {
+    return null
+  }
+}
 
 function deviceStorage(): StorageLike | null {
   try {
@@ -158,10 +169,24 @@ function parseSaved(raw: unknown): SavedSearch | null {
   }
 }
 
-export function loadSavedSearches(storage: StorageLike | null = deviceStorage()): SavedSearch[] {
-  if (!storage) return []
+// Remove only the old shared key. Preserve every user's scoped searches and
+// unrelated storage, including the authentication token.
+export function clearLegacySavedSearches(storage: StorageLike | null = deviceStorage()): void {
+  if (!storage) return
   try {
-    const text = storage.getItem(SAVED_SEARCHES_KEY)
+    if (storage.getItem(SAVED_SEARCHES_KEY) !== null) storage.removeItem(SAVED_SEARCHES_KEY)
+  } catch {
+    // Storage may be unavailable in restricted WebViews. Legacy data is never read.
+  }
+}
+
+export function loadSavedSearches(uid: SavedSearchUid, storage: StorageLike | null = deviceStorage()): SavedSearch[] {
+  if (!storage) return []
+  clearLegacySavedSearches(storage)
+  const key = savedSearchesKey(uid)
+  if (!key) return []
+  try {
+    const text = storage.getItem(key)
     if (!text) return []
     const parsed: unknown = JSON.parse(text)
     if (!Array.isArray(parsed)) return []
@@ -180,10 +205,13 @@ export function loadSavedSearches(storage: StorageLike | null = deviceStorage())
   }
 }
 
-export function writeSavedSearches(list: SavedSearch[], storage: StorageLike | null = deviceStorage()): boolean {
+export function writeSavedSearches(uid: SavedSearchUid, list: SavedSearch[], storage: StorageLike | null = deviceStorage()): boolean {
   if (!storage) return false
+  clearLegacySavedSearches(storage)
+  const key = savedSearchesKey(uid)
+  if (!key) return false
   try {
-    storage.setItem(SAVED_SEARCHES_KEY, JSON.stringify(list.slice(0, MAX_SAVED_SEARCHES)))
+    storage.setItem(key, JSON.stringify(list.slice(0, MAX_SAVED_SEARCHES)))
     return true
   } catch {
     return false
@@ -201,14 +229,16 @@ function newId(): string {
 
 export type SaveResult =
   | { ok: true; search: SavedSearch; list: SavedSearch[]; duplicate: boolean }
-  | { ok: false; reason: 'limit' | 'storage' | 'empty'; list: SavedSearch[] }
+  | { ok: false; reason: 'limit' | 'storage' | 'empty' | 'signed_out'; list: SavedSearch[] }
 
 export function saveSearch(
+  uid: SavedSearchUid,
   filters: SearchFilters,
   opts: { name?: string; categoryName?: string; now?: Date; storage?: StorageLike | null } = {},
 ): SaveResult {
   const storage = opts.storage === undefined ? deviceStorage() : opts.storage
-  const list = loadSavedSearches(storage)
+  const list = loadSavedSearches(uid, storage)
+  if (!savedSearchesKey(uid)) return { ok: false, reason: 'signed_out', list: [] }
   const f = normalizeFilters(filters)
   if (!hasActiveFilters(f)) return { ok: false, reason: 'empty', list }
   const key = filtersKey(f)
@@ -219,26 +249,29 @@ export function saveSearch(
   const name = opts.name?.trim().slice(0, 80) || defaultSearchName(f, opts.categoryName)
   const search: SavedSearch = { ...f, id: newId(), name, savedAt: now, lastCheckedAt: now }
   const next = [search, ...list]
-  if (!writeSavedSearches(next, storage)) return { ok: false, reason: 'storage', list }
+  if (!writeSavedSearches(uid, next, storage)) return { ok: false, reason: 'storage', list }
   return { ok: true, search, list: next, duplicate: false }
 }
 
-export function removeSavedSearch(id: string, storage: StorageLike | null = deviceStorage()): SavedSearch[] {
-  const next = loadSavedSearches(storage).filter((s) => s.id !== id)
-  writeSavedSearches(next, storage)
+export function removeSavedSearch(uid: SavedSearchUid, id: string, storage: StorageLike | null = deviceStorage()): SavedSearch[] {
+  if (!savedSearchesKey(uid)) return loadSavedSearches(null, storage)
+  const next = loadSavedSearches(uid, storage).filter((s) => s.id !== id)
+  writeSavedSearches(uid, next, storage)
   return next
 }
 
-export function renameSavedSearch(id: string, name: string, storage: StorageLike | null = deviceStorage()): SavedSearch[] {
+export function renameSavedSearch(uid: SavedSearchUid, id: string, name: string, storage: StorageLike | null = deviceStorage()): SavedSearch[] {
   const trimmed = name.trim().slice(0, 80)
-  const next = loadSavedSearches(storage).map((s) => (s.id === id && trimmed ? { ...s, name: trimmed } : s))
-  writeSavedSearches(next, storage)
+  if (!savedSearchesKey(uid)) return loadSavedSearches(null, storage)
+  const next = loadSavedSearches(uid, storage).map((s) => (s.id === id && trimmed ? { ...s, name: trimmed } : s))
+  writeSavedSearches(uid, next, storage)
   return next
 }
 
-export function markSavedSearchChecked(id: string, now: Date = new Date(), storage: StorageLike | null = deviceStorage()): SavedSearch[] {
-  const next = loadSavedSearches(storage).map((s) => (s.id === id ? { ...s, lastCheckedAt: now.toISOString() } : s))
-  writeSavedSearches(next, storage)
+export function markSavedSearchChecked(uid: SavedSearchUid, id: string, now: Date = new Date(), storage: StorageLike | null = deviceStorage()): SavedSearch[] {
+  if (!savedSearchesKey(uid)) return loadSavedSearches(null, storage)
+  const next = loadSavedSearches(uid, storage).map((s) => (s.id === id ? { ...s, lastCheckedAt: now.toISOString() } : s))
+  writeSavedSearches(uid, next, storage)
   return next
 }
 

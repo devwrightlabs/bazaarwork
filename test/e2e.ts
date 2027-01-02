@@ -1554,6 +1554,50 @@ console.log('\n[pegpay] GET /api/pegpay/price and POST /api/pegpay/quote')
   assert('Stored legacy attachments are left unchanged', rows.length === 1 && rows[0].attachments.length === stored.length)
 }
 
+// ── Per-user saved searches with real server sessions ───────────────────────
+console.log('\n[saved searches] Per-user isolation across login and logout')
+{
+  const { DEFAULT_FILTERS, SAVED_SEARCHES_KEY, loadSavedSearches, saveSearch, savedSearchesKey } = await import('../src/lib/savedSearches')
+  const shared = request.agent(app)
+  const data = new Map<string, string>([
+    [SAVED_SEARCHES_KEY, JSON.stringify([{ id: 'legacy', query: 'legacy private search' }])],
+  ])
+  const storage = {
+    getItem: (k: string) => data.get(k) ?? null,
+    setItem: (k: string, v: string) => { data.set(k, v) },
+    removeItem: (k: string) => { data.delete(k) },
+  }
+  const currentUid = async (): Promise<string | null> => (await shared.get('/api/auth/me')).body?.user?.piUid ?? null
+  const filters = { ...DEFAULT_FILTERS, query: 'saved search isolation' }
+
+  const loginA = await shared.post('/api/auth/pi').send({ accessToken: 'tok_buyerbob' })
+  assertStatus('Saved searches: user A signs in', loginA, 200)
+  const uidA = await currentUid()
+  const savedA = saveSearch(uidA, filters, { name: 'Alice private search', storage })
+  assert('Saved searches: user A saves under the server-provided Pi uid', uidA === 'pi_uid_buyerbob' && savedA.ok && data.has(savedSearchesKey('pi_uid_buyerbob')!))
+  assert('Saved searches: legacy device-wide data is removed and not migrated', !data.has(SAVED_SEARCHES_KEY) && loadSavedSearches(uidA, storage).length === 1)
+
+  const logoutA = await shared.post('/api/auth/logout').send({})
+  assertStatus('Saved searches: user A signs out', logoutA, 200)
+  const signedOut = await currentUid()
+  assert('Saved searches: signed-out user sees no saved searches', signedOut === null && loadSavedSearches(signedOut, storage).length === 0)
+  const denied = saveSearch(signedOut, filters, { storage })
+  assert('Saved searches: signed-out user cannot save a search', !denied.ok && denied.reason === 'signed_out')
+
+  const loginB = await shared.post('/api/auth/pi').send({ accessToken: 'tok_sellersam' })
+  assertStatus('Saved searches: user B signs in', loginB, 200)
+  const uidB = await currentUid()
+  assert('Saved searches: user B does not see user A searches', uidB === 'pi_uid_sellersam' && loadSavedSearches(uidB, storage).length === 0)
+  const savedB = saveSearch(uidB, filters, { name: 'Bob private search', storage })
+  assert('Saved searches: user B can save the same filters independently', savedB.ok && !savedB.duplicate && loadSavedSearches(uidB, storage).map((s) => s.name).join() === 'Bob private search')
+  await shared.post('/api/auth/logout').send({})
+
+  const againA = await shared.post('/api/auth/pi').send({ accessToken: 'tok_buyerbob' })
+  assertStatus('Saved searches: user A signs back in', againA, 200)
+  assert('Saved searches: user A sees only their own searches after signing back in', loadSavedSearches(await currentUid(), storage).map((s) => s.name).join() === 'Alice private search')
+  await shared.post('/api/auth/logout').send({})
+}
+
 // ── Summary ──────────────────────────────────────────────────────────────────
 console.log(`\n${'─'.repeat(50)}`)
 console.log(`Results: ${passed} passed, ${failed} failed`)

@@ -146,7 +146,7 @@ export const api = {
     request<{ saved: false; gigId: string }>(`/me/saved/${encodeURIComponent(gigId)}`, { method: 'DELETE' }),
 
   // users / sellers
-  user: (id: string) => request<{ user: PublicUser; gigs: Gig[]; reviews: UserReview[] }>(`/sellers/${id}`),
+  user: (id: string) => request<{ user: PublicUser; gigs: Gig[]; reviews: UserReview[] }>(`/sellers/${encodeURIComponent(id)}`),
 
   // orders
   orders: () => request<{ asBuyer: Order[]; asSeller: Order[] }>('/orders'),

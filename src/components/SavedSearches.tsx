@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
+import { useAuth } from '../context/AuthContext'
 import { BellRing, BookmarkPlus, Check, Pencil, RefreshCw, Search, Trash2, X } from 'lucide-react'
 import { api } from '../lib/api'
 import type { Category } from '../types'
@@ -17,6 +18,8 @@ import {
   saveSearch,
   savedSearchPath,
   SAVED_SEARCHES_KEY,
+  savedSearchesKey,
+  writeSavedSearches,
   type SavedSearch,
   type SearchFilters,
 } from '../lib/savedSearches'
@@ -29,15 +32,20 @@ type NewState =
 
 const tap: CSSProperties = { minHeight: 44, minWidth: 44 }
 
-function useSavedSearches() {
-  const [list, setList] = useState<SavedSearch[]>(() => loadSavedSearches())
+export function useSavedSearchUid(): string | null {
+  const { user, loading } = useAuth()
+  return !loading && user && savedSearchesKey(user.piUid) ? user.piUid : null
+}
+
+function useSavedSearches(uid: string) {
+  const [list, setList] = useState<SavedSearch[]>(() => loadSavedSearches(uid))
   useEffect(() => {
     const onStorage = (e: StorageEvent) => {
-      if (e.key === null || e.key === SAVED_SEARCHES_KEY) setList(loadSavedSearches())
+      if (e.key === null || e.key === savedSearchesKey(uid) || e.key === SAVED_SEARCHES_KEY) setList(loadSavedSearches(uid))
     }
     window.addEventListener('storage', onStorage)
     return () => window.removeEventListener('storage', onStorage)
-  }, [])
+  }, [uid])
   return [list, setList] as const
 }
 
@@ -90,11 +98,19 @@ function newLabel(count: number): string {
 }
 
 /** Compact chip rail shown at the top of /browse. */
-export function SavedSearchChips({ current, refreshKey }: { current: SearchFilters; refreshKey: number }) {
-  const [list, setList] = useSavedSearches()
+type ChipsProps = { current: SearchFilters; refreshKey: number }
+
+// Remount on account changes so lists, drafts, messages, and Undo never carry over.
+export function SavedSearchChips(props: ChipsProps) {
+  const uid = useSavedSearchUid()
+  return uid ? <SavedSearchChipsForUser key={uid} uid={uid} {...props} /> : null
+}
+
+function SavedSearchChipsForUser({ current, refreshKey, uid }: ChipsProps & { uid: string }) {
+  const [list, setList] = useSavedSearches(uid)
   const names = useCategoryNames()
   const { state } = useNewMatches(list)
-  useEffect(() => { setList(loadSavedSearches()) }, [refreshKey, setList])
+  useEffect(() => { setList(loadSavedSearches(uid)) }, [refreshKey, setList, uid])
   if (list.length === 0) return null
   const currentSaved = findSavedSearchFor(current, list)
   return (
@@ -124,26 +140,46 @@ export function SavedSearchChips({ current, refreshKey }: { current: SearchFilte
 }
 
 /** "Save this search" control for /browse, with inline naming and result states. */
-export function SaveSearchButton({
-  filters,
-  categoryName,
-  onChanged,
-}: {
+type SaveButtonProps = {
   filters: SearchFilters
   categoryName?: string
   onChanged: () => void
-}) {
+}
+
+export function SaveSearchButton(props: SaveButtonProps) {
+  const uid = useSavedSearchUid()
+  const { loading } = useAuth()
+  const navigate = useNavigate()
+  const location = useLocation()
+  if (uid) return <SaveSearchButtonForUser key={uid} uid={uid} {...props} />
+  return (
+    <div className="save-search">
+      <button
+        type="button"
+        className="save-search-btn"
+        style={tap}
+        disabled={loading}
+        onClick={() => navigate('/login', { state: { from: location.pathname + location.search } })}
+      >
+        <BookmarkPlus size={16} aria-hidden="true" /> Save this search
+      </button>
+      <span className="save-search-hint">Sign in with Pi to save searches.</span>
+    </div>
+  )
+}
+
+function SaveSearchButtonForUser({ filters, categoryName, onChanged, uid }: SaveButtonProps & { uid: string }) {
   const [open, setOpen] = useState(false)
   const [name, setName] = useState('')
   const [message, setMessage] = useState<{ kind: 'success' | 'error'; text: string } | null>(null)
-  const [saved, setSaved] = useState(() => Boolean(findSavedSearchFor(filters, loadSavedSearches())))
+  const [saved, setSaved] = useState(() => Boolean(findSavedSearchFor(filters, loadSavedSearches(uid))))
   const inputRef = useRef<HTMLInputElement | null>(null)
 
   useEffect(() => {
-    setSaved(Boolean(findSavedSearchFor(filters, loadSavedSearches())))
+    setSaved(Boolean(findSavedSearchFor(filters, loadSavedSearches(uid))))
     setMessage(null)
     setOpen(false)
-  }, [filters.category, filters.query, filters.minBudget, filters.maxBudget, filters.sort, filters.minRating, filters.deliveryDays])
+  }, [filters.category, filters.query, filters.minBudget, filters.maxBudget, filters.sort, filters.minRating, filters.deliveryDays, uid])
 
   useEffect(() => {
     if (open) inputRef.current?.focus()
@@ -159,7 +195,7 @@ export function SaveSearchButton({
 
   const confirm = (e: React.FormEvent) => {
     e.preventDefault()
-    const result = saveSearch(filters, { name, categoryName })
+    const result = saveSearch(uid, filters, { name, categoryName })
     if (result.ok) {
       setSaved(true)
       setOpen(false)
@@ -230,7 +266,22 @@ export function SaveSearchButton({
 
 /** Full "Saved searches" section for the Saved page. */
 export function SavedSearchesSection() {
-  const [list, setList] = useSavedSearches()
+  const uid = useSavedSearchUid()
+  if (uid) return <SavedSearchesSectionForUser key={uid} uid={uid} />
+  return (
+    <section className="saved-searches-section" aria-labelledby="saved-searches-heading">
+      <div className="saved-searches-head">
+        <div>
+          <h2 id="saved-searches-heading" style={{ fontSize: 20, fontWeight: 700 }}>Saved searches</h2>
+          <p className="saved-searches-lead">Sign in with Pi to see your saved searches.</p>
+        </div>
+      </div>
+    </section>
+  )
+}
+
+function SavedSearchesSectionForUser({ uid }: { uid: string }) {
+  const [list, setList] = useSavedSearches(uid)
   const names = useCategoryNames()
   const { state, recheck } = useNewMatches(list)
   const [editing, setEditing] = useState<string | null>(null)
@@ -241,23 +292,22 @@ export function SavedSearchesSection() {
   const totalNew = state.status === 'done' ? Object.values(state.counts).reduce((a, b) => a + b, 0) : 0
 
   const remove = (s: SavedSearch) => {
-    setList(removeSavedSearch(s.id))
+    setList(removeSavedSearch(uid, s.id))
     setRemoved(s)
     setNotice('Removed "' + s.name + '".')
   }
 
   const undoRemove = () => {
     if (!removed) return
-    const current = loadSavedSearches()
+    const current = loadSavedSearches(uid)
     if (current.length >= MAX_SAVED_SEARCHES) {
       setNotice('Could not restore "' + removed.name + '" because you already have ' + MAX_SAVED_SEARCHES + ' saved searches.')
       return
     }
-    try {
-      localStorage.setItem(SAVED_SEARCHES_KEY, JSON.stringify([removed, ...current.filter((s) => s.id !== removed.id)]))
-      setList(loadSavedSearches())
+    if (writeSavedSearches(uid, [removed, ...current.filter((s) => s.id !== removed.id)])) {
+      setList(loadSavedSearches(uid))
       setNotice('Restored "' + removed.name + '".')
-    } catch {
+    } else {
       setNotice('Could not restore "' + removed.name + '" on this device.')
     }
     setRemoved(null)
@@ -265,7 +315,7 @@ export function SavedSearchesSection() {
 
   const saveRename = (e: React.FormEvent, id: string) => {
     e.preventDefault()
-    setList(renameSavedSearch(id, draftName))
+    setList(renameSavedSearch(uid, id, draftName))
     setEditing(null)
   }
 
@@ -355,7 +405,7 @@ export function SavedSearchesSection() {
                         to={savedSearchPath(s)}
                         className="btn btn-primary"
                         style={{ ...tap, display: 'inline-flex', alignItems: 'center' }}
-                        onClick={() => markSavedSearchChecked(s.id)}
+                        onClick={() => markSavedSearchChecked(uid, s.id)}
                       >
                         {count > 0 ? 'See ' + newLabel(count) : 'Open search'}
                       </Link>
@@ -386,7 +436,7 @@ export function SavedSearchesSection() {
         </ul>
       )}
       {list.length > 0 && (
-        <p className="saved-searches-foot">{list.length} of {MAX_SAVED_SEARCHES} saved searches · stored on this device</p>
+        <p className="saved-searches-foot">{list.length} of {MAX_SAVED_SEARCHES} saved searches · stored on this device for your account</p>
       )}
     </section>
   )
