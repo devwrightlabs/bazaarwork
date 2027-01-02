@@ -894,3 +894,98 @@ textarea:focus-visible,
   .saved-search-card-actions { width: 100%; }
   .saved-search-card-actions .btn { flex: 1 1 auto; justify-content: center; }
 }
+
+/* Mobile QA: price-first cards and one primary thumb-zone action. */
+/* Login uses a single sign-in button at every viewport. */
+.login-thumb-cta {
+  display: block;
+}
+
+@media (max-width: 640px) {
+  .mobile-thumb-cta.page-mobile-thumb-cta {
+    display: flex;
+    box-sizing: border-box;
+    width: 100%;
+    padding: 8px 16px calc(8px + env(safe-area-inset-bottom, 0px));
+  }
+  .page-mobile-thumb-cta > .btn {
+    flex: 1;
+    width: 100%;
+    min-width: 44px;
+    min-height: 48px;
+    box-sizing: border-box;
+    justify-content: center;
+    padding: 8px 16px !important;
+    font-size: 15px;
+    font-weight: 700;
+    text-align: center;
+    overflow-wrap: anywhere;
+  }
+  body:has(.page-mobile-thumb-cta) footer {
+    padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px)) !important;
+  }
+  html:has(.page-mobile-thumb-cta) {
+    scroll-padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px));
+  }
+  body:has(#mobile-nav-menu) .home-hero-signin {
+    display: none !important;
+  }
+  .app-header:has(#mobile-nav-menu) {
+    z-index: 950 !important;
+  }
+}
+
+@media (max-width: 640px) {
+  .price-first-card .gig-card-link {
+    display: flex !important;
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .price-first-card .gig-card-footer {
+    display: contents !important;
+  }
+  .price-first-card .gig-card-price {
+    order: 0;
+    padding: 16px 16px 0;
+    margin: 0;
+    text-align: left !important;
+    overflow-wrap: anywhere;
+  }
+  .price-first-card .gig-card-seller {
+    order: 1;
+    padding: 8px 16px 0 !important;
+  }
+  .price-first-card .gig-card-title {
+    order: 2;
+    padding: 8px 16px !important;
+  }
+  .price-first-card .gig-card-rating {
+    order: 3;
+    padding: 0 16px !important;
+  }
+  .price-first-card .gig-card-delivery {
+    order: 4;
+    margin: 8px 16px 0;
+    padding: 8px 0 16px;
+    border-top: 1px solid var(--border);
+  }
+  .home-hero-gig {
+    align-items: stretch;
+  }
+  .home-hero-gig-meta {
+    display: contents;
+  }
+  .home-hero-gig-meta strong {
+    order: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .home-hero-gig-title {
+    order: 1;
+  }
+  .home-hero-gig-meta > span {
+    order: 2;
+    font-size: 12px;
+    color: var(--text-secondary);
+  }
+}
