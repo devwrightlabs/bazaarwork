@@ -1102,10 +1102,20 @@ export default {
       if (boostMetricMatch && method === 'POST') {
         const [, boostId, metric] = boostMetricMatch
         const col = metric === 'impression' ? 'impressions' : 'clicks'
-        await env.DB.prepare(`UPDATE gig_boosts SET ${col} = ${col} + 1 WHERE id = ?`).bind(boostId).run()
-        const updated = await env.DB.prepare('SELECT * FROM gig_boosts WHERE id = ?').bind(boostId).first()
-        if (!updated) return json({ error: 'Boost not found.' }, 404)
-        return json({ boost: updated })
+        const boost = await env.DB.prepare('SELECT status, expires_at FROM gig_boosts WHERE id = ?').bind(boostId).first()
+        const rawExpiry = boost ? String(boost.expires_at) : ''
+        // SQLite timestamps without a timezone suffix are UTC.
+        const expiry = /^[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}/.test(rawExpiry)
+          ? rawExpiry.replace(' ', 'T') + 'Z'
+          : rawExpiry
+        if (!boost || boost.status !== 'active' || !(new Date(expiry).getTime() > Date.now())) {
+          return json({ error: 'Not found.' }, 404)
+        }
+        const updated = await env.DB.prepare(
+          `UPDATE gig_boosts SET ${col} = ${col} + 1 WHERE id = ? AND status = 'active' AND expires_at = ? RETURNING 1 AS updated`,
+        ).bind(boostId, String(boost.expires_at)).first()
+        if (!updated) return json({ error: 'Not found.' }, 404)
+        return json({ ok: true })
       }
 
       // Public Job Briefs listing & detail (Feature 4)

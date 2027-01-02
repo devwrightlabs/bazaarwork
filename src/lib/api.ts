@@ -254,9 +254,9 @@ export const api = {
     request<{ boost: GigBoost; usedCredit: boolean }>('/boosts/gigs', { method: 'POST', body: JSON.stringify(data) }),
   myBoosts: () => request<{ boosts: GigBoost[] }>('/boosts/gigs/me'),
   recordBoostImpression: (boostId: string) =>
-    request<{ boost: GigBoost }>(`/boosts/gigs/${boostId}/impression`, { method: 'POST' }),
+    request<{ ok: true }>(`/boosts/gigs/${boostId}/impression`, { method: 'POST' }),
   recordBoostClick: (boostId: string) =>
-    request<{ boost: GigBoost }>(`/boosts/gigs/${boostId}/click`, { method: 'POST' }),
+    request<{ ok: true }>(`/boosts/gigs/${boostId}/click`, { method: 'POST' }),
   proSubscription: () =>
     request<{ active: boolean; subscription: ProSubscription | null; planPricePi: number; includedBoostCredits: number }>(
       '/subscriptions/pro/me',

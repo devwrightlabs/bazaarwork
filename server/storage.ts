@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, ilike, or, sql, type SQL } from 'drizzle-orm'
+import { and, asc, desc, eq, gt, ilike, or, sql, type SQL } from 'drizzle-orm'
 import { db } from './db'
 import {
   users,
@@ -462,8 +462,8 @@ export const storage = {
     const [row] = await db
       .update(gigBoosts)
       .set(field === 'impressions' ? { impressions: sql`${col} + 1` } : { clicks: sql`${col} + 1` })
-      .where(eq(gigBoosts.id, boostId))
-      .returning()
+      .where(and(eq(gigBoosts.id, boostId), eq(gigBoosts.status, 'active'), gt(gigBoosts.expiresAt, new Date())))
+      .returning({ id: gigBoosts.id })
     return row
   },
 
