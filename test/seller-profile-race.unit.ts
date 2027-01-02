@@ -6,9 +6,16 @@ import {
   type SellerProfileState,
 } from '../src/lib/sellerProfile'
 
-const g = globalThis as any
-g.localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} }
-g.sessionStorage = g.localStorage
+const storageMock: Storage = {
+  length: 0,
+  clear: () => {},
+  getItem: () => null,
+  key: () => null,
+  removeItem: () => {},
+  setItem: () => {},
+}
+Object.defineProperty(globalThis, 'localStorage', { value: storageMock, configurable: true, writable: true })
+Object.defineProperty(globalThis, 'sessionStorage', { value: storageMock, configurable: true, writable: true })
 const originalFetch = globalThis.fetch
 
 type Reply = { status: number; body: unknown } | { networkError: true }

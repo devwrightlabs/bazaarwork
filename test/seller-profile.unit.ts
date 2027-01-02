@@ -4,9 +4,16 @@ import { fetchSellerProfile, type SellerProfile } from '../src/lib/sellerProfile
 
 let passed = 0
 const originalFetch = globalThis.fetch
-const g = globalThis as any
-g.localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} }
-g.sessionStorage = g.localStorage
+const storageMock: Storage = {
+  length: 0,
+  clear: () => {},
+  getItem: () => null,
+  key: () => null,
+  removeItem: () => {},
+  setItem: () => {},
+}
+Object.defineProperty(globalThis, 'localStorage', { value: storageMock, configurable: true, writable: true })
+Object.defineProperty(globalThis, 'sessionStorage', { value: storageMock, configurable: true, writable: true })
 
 async function test(name: string, fn: () => Promise<void>) {
   try {
