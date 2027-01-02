@@ -432,5 +432,29 @@ await test('tampered inquiry draft ids are rejected', async () => {
   }
 })
 
+await test('seller profile API distinguishes an existing seller from a missing one', async () => {
+  for (const kind of ['sellers', 'users']) {
+    const ok = await call(null, 'GET', '/api/' + kind + '/seller1')
+    assert.equal(ok.status, 200)
+    assert.equal(ok.data.user.id, 'seller1')
+    for (const id of ['1', 'does-not-exist']) {
+      const missing = await call(null, 'GET', '/api/' + kind + '/' + id)
+      assert.equal(missing.status, 404)
+      assert.equal(missing.data.error, 'User not found.')
+    }
+  }
+})
+
+await test('seller profile API returns a server error when the database fails', async () => {
+  const original = env.DB
+  env.DB = { prepare() { throw new Error('database unavailable') } }
+  try {
+    const r = await call(null, 'GET', '/api/sellers/seller1')
+    assert.equal(r.status, 500)
+  } finally {
+    env.DB = original
+  }
+})
+
 console.log(`\n${passed} worker inquiry tests passed`)
 sqlite.close()
