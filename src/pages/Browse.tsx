@@ -7,6 +7,7 @@ import { BROWSE_LOAD_ERROR } from '../../shared/loadErrors'
 import { ErrorState } from '../components/ScreenStates'
 import { useAuth } from '../context/AuthContext'
 import type { Category, Gig, GigSort } from '../types'
+import { browseCategoryCounts, filterBrowseGigs } from '../lib/browseCounts'
 import { SavedSearchChips, SaveSearchButton, useSavedSearchUid } from '../components/SavedSearches'
 import { filtersFromSearchParams, markSavedSearchChecked, findSavedSearchFor, loadSavedSearches, type SearchFilters } from '../lib/savedSearches'
 
@@ -18,10 +19,7 @@ const SORT_OPTIONS: { value: GigSort | 'relevance'; label: string }[] = [
   { value: 'newest', label: 'Newest First' },
 ]
 
-function liveTotalLabel(categories: Category[]): string {
-  const total = categories.reduce((sum, c) => sum + (c.gigCount || 0), 0)
-  return total > 0 ? ' (' + total.toLocaleString() + ')' : ''
-}
+const EMPTY_GIGS: Gig[] = []
 
 export default function Browse() {
   const { category } = useParams()
@@ -36,6 +34,8 @@ export default function Browse() {
   const filtersBtnRef = useRef<HTMLButtonElement | null>(null)
 
   const [gigs, setGigs] = useState<Gig[]>([])
+  const [countData, setCountData] = useState<{ key: string; gigs: Gig[] } | null>(null)
+  const countCache = useRef<{ key: string; gigs: Gig[] } | null>(null)
   const [categories, setCategories] = useState<Category[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -138,24 +138,41 @@ export default function Browse() {
     api.savedGigIds().then((ids) => setSavedIds(new Set(ids))).catch(() => {})
   }, [user])
 
+  const countKey = JSON.stringify([query, minBudget, maxBudget, reloadKey])
+  const countGigs = countData?.gigs ?? EMPTY_GIGS
   useEffect(() => {
+    const controller = new AbortController()
     setLoading(true)
     setError(null)
     const serverSort = sort === 'relevance' ? undefined : sort
-    api.gigs({
-      category,
+    const filters = {
       q: query || undefined,
       minBudget: minBudget > 0 ? minBudget : undefined,
       maxBudget: maxBudget < 500 ? maxBudget : undefined,
-      sort: serverSort,
-    })
-      .then(setGigs)
+    }
+    // Without pagination parameters, /api/gigs returns every matching result.
+    const results = api.gigs({ ...filters, category, sort: serverSort }, controller.signal)
+    const cached = countCache.current?.key === countKey ? countCache.current.gigs : null
+    const acrossCategories = category
+      ? (cached ? Promise.resolve(cached) : api.gigs(filters, controller.signal))
+      : results
+    Promise.all([results, acrossCategories])
+      .then(([result, all]) => {
+        if (controller.signal.aborted) return
+        const nextCounts = { key: countKey, gigs: all }
+        countCache.current = nextCounts
+        setGigs(result)
+        setCountData(nextCounts)
+        setLoading(false)
+      })
       .catch(() => {
+        if (controller.signal.aborted) return
         setGigs([])
         setError(BROWSE_LOAD_ERROR)
+        setLoading(false)
       })
-      .finally(() => setLoading(false))
-  }, [category, query, sort, minBudget, maxBudget, reloadKey])
+    return () => controller.abort()
+  }, [category, query, sort, minBudget, maxBudget, reloadKey, countKey])
 
   const handleToggleSave = useCallback(async (gigId: string, newSaved: boolean) => {
     if (!user) return
@@ -181,11 +198,24 @@ export default function Browse() {
   }, [user])
 
   // Client-side secondary filters
-  const filtered = useMemo(() => {
-    return gigs.filter(
-      (g) => g.rating >= minRating && g.deliveryDays <= deliveryDays,
-    )
-  }, [gigs, minRating, deliveryDays])
+  const filtered = useMemo(
+    () => filterBrowseGigs(gigs, minRating, deliveryDays),
+    [gigs, minRating, deliveryDays],
+  )
+  const counts = useMemo(() => {
+    if (!loading) return browseCategoryCounts(countGigs, gigs, category, minRating, deliveryDays)
+    const categoryGigs = category ? countGigs.filter((g) => g.category === category) : countGigs
+    return browseCategoryCounts(countGigs, categoryGigs, category, minRating, deliveryDays)
+  }, [countGigs, gigs, category, minRating, deliveryDays, loading])
+  const countsReady = !error && countData?.key === countKey
+  const categoryCount = (slug: string) => (counts.byCategory.get(slug) ?? 0).toLocaleString()
+  const categoryPath = (slug?: string) => {
+    const path = slug ? '/browse/' + slug : '/browse'
+    return query ? path + '?' + new URLSearchParams({ q: query }).toString() : path
+  }
+  const hasResultFilters = Boolean(
+    category || query || minBudget > 0 || maxBudget < 500 || minRating > 0 || deliveryDays !== 30,
+  )
 
   const categoryData = categories.find((c) => c.slug === category)
 
@@ -302,18 +332,18 @@ export default function Browse() {
           )}
         </div>
         <div className="browse-chip-rail" role="list" aria-label="Categories">
-          <Link style={{ minHeight: 44, minWidth: 44, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }} role="listitem" to="/browse" className={'browse-chip' + (!category ? ' is-active' : '')} aria-current={!category ? 'page' : undefined}>
-            All{liveTotalLabel(categories)}
+          <Link style={{ minHeight: 44, minWidth: 44, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }} role="listitem" to={categoryPath()} className={'browse-chip' + (!category ? ' is-active' : '')} aria-current={!category ? 'page' : undefined}>
+            All{countsReady ? ' (' + counts.total.toLocaleString() + ')' : ''}
           </Link>
           {categories.map((c) => (
             <Link style={{ minHeight: 44, minWidth: 44, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}
               role="listitem"
               key={c.id}
-              to={'/browse/' + c.slug}
+              to={categoryPath(c.slug)}
               className={'browse-chip' + (category === c.slug ? ' is-active' : '')}
               aria-current={category === c.slug ? 'page' : undefined}
             >
-              {c.name} ({c.gigCount.toLocaleString()})
+              {c.name}{countsReady ? ' (' + categoryCount(c.slug) + ')' : ''}
             </Link>
           ))}
         </div>
@@ -340,7 +370,7 @@ export default function Browse() {
               <p style={{ fontSize: 13, fontWeight: 600, marginBottom: 10, color: 'var(--text-secondary)' }}>CATEGORY</p>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
                 <Link
-                  to="/browse"
+                  to={categoryPath()}
                   style={{ minHeight: 44, minWidth: 44, display: 'flex', alignItems: 'center', justifyContent: 'flex-start',
                     padding: '6px 10px',
                     borderRadius: 6,
@@ -354,7 +384,7 @@ export default function Browse() {
                 {categories.map((c) => (
                   <Link
                     key={c.id}
-                    to={`/browse/${c.slug}`}
+                    to={categoryPath(c.slug)}
                     style={{ minHeight: 44, minWidth: 44, alignItems: 'center',
                       padding: '6px 10px',
                       borderRadius: 6,
@@ -366,7 +396,7 @@ export default function Browse() {
                     }}
                   >
                     <span>{c.icon} {c.name}</span>
-                    <span style={{ color: 'var(--text-muted)', fontSize: 12 }}>{c.gigCount.toLocaleString()}</span>
+                    <span style={{ color: 'var(--text-muted)', fontSize: 12 }}>{countsReady ? categoryCount(c.slug) : ''}</span>
                   </Link>
                 ))}
               </div>
@@ -585,8 +615,25 @@ export default function Browse() {
           {!loading && !error && filtered.length === 0 && (
             <div style={{ textAlign: 'center', padding: '80px 16px', color: 'var(--text-muted)' }}>
               <Search size={48} style={{ marginBottom: 16, opacity: 0.3 }} />
-              <h2 style={{ fontSize: 18, marginBottom: 8, color: 'var(--text-secondary)' }}>No gigs found</h2>
-              <p>Try adjusting your filters or search terms</p>
+              {hasResultFilters ? (
+                <>
+                  <h2 style={{ fontSize: 18, marginBottom: 8, color: 'var(--text-secondary)' }}>No gigs match your filters</h2>
+                  <p style={{ marginBottom: 16 }}>Try changing your search or filters.</p>
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    onClick={resetFilters}
+                    style={{ minHeight: 44, minWidth: 44, padding: '8px 24px', gap: 8 }}
+                  >
+                    Clear filters
+                  </button>
+                </>
+              ) : (
+                <>
+                  <h2 style={{ fontSize: 18, marginBottom: 8, color: 'var(--text-secondary)' }}>No gigs found</h2>
+                  <p>Check back later for new services.</p>
+                </>
+              )}
             </div>
           )}
 
@@ -637,9 +684,9 @@ export default function Browse() {
             <div className="browse-drawer-body">
               <p className="browse-drawer-label">CATEGORY</p>
               <div className="browse-drawer-chips">
-                <Link style={{ minHeight: 44, minWidth: 44, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }} to="/browse" onClick={closeDrawer} className={'browse-chip' + (!category ? ' is-active' : '')}>All Categories</Link>
+                <Link style={{ minHeight: 44, minWidth: 44, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }} to={categoryPath()} onClick={closeDrawer} className={'browse-chip' + (!category ? ' is-active' : '')}>All Categories</Link>
                 {categories.map((c) => (
-                  <Link style={{ minHeight: 44, minWidth: 44, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }} key={c.id} to={'/browse/' + c.slug} onClick={closeDrawer} className={'browse-chip' + (category === c.slug ? ' is-active' : '')}>
+                  <Link style={{ minHeight: 44, minWidth: 44, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }} key={c.id} to={categoryPath(c.slug)} onClick={closeDrawer} className={'browse-chip' + (category === c.slug ? ' is-active' : '')}>
                     {c.name}
                   </Link>
                 ))}

@@ -113,9 +113,9 @@ try {
         const p = u.pathname;
         if (p === '/api/auth/me') return json({ user: signedIn ? user : null, piMode: 'live' });
         if (p === '/api/categories') return json([
-          { id: 'design', name: 'Design', icon: '', slug: 'design', gigCount: 3 },
-          { id: 'dev', name: 'Development', icon: '', slug: 'dev', gigCount: 2 },
-          { id: 'writing', name: 'Writing', icon: '', slug: 'writing', gigCount: 1 },
+          { id: 'design', name: 'Design', icon: '', slug: 'design', gigCount: 0 },
+          { id: 'dev', name: 'Development', icon: '', slug: 'dev', gigCount: 0 },
+          { id: 'writing', name: 'Writing', icon: '', slug: 'writing', gigCount: 0 },
         ]);
         if (['/api/gigs', '/api/me/saved', '/api/me/gigs', '/api/me/saved/ids'].includes(p)) return json([]);
         if (p.includes('saved-searches') || p.includes('savedSearches')) return json({ searches: [], savedSearches: [] });

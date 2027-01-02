@@ -39,7 +39,7 @@ assert.ok(retry.includes('padding:8px 24px;gap:8px;min-height:44px;min-width:44p
 
 for (const [file, start, end] of [
   ['src/pages/Saved.tsx', '{/* Error */}', '<SavedSearchesSection />'],
-  ['src/pages/Browse.tsx', '{/* Empty state */}', 'No gigs found'],
+  ['src/pages/Browse.tsx', '{/* Empty state */}', '{/* Gig grid */}'],
 ]) {
   const source = readFileSync(new URL('../' + file, import.meta.url), 'utf8')
   const a = source.indexOf(start)
