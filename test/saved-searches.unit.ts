@@ -335,14 +335,14 @@ test('attachments being sent are rejected when a link is unsafe', () => {
     for (const fn of listeners) fn({ key: 'unrelated', newValue: 'x', storageArea: storage });
     for (const fn of listeners) fn({ key: 'bw_session_token', newValue: null, storageArea: {} });
     test('session storage events report sign-out and account changes only for shared storage', () => {
-      assert.deepEqual(received, [{ type: 'signout' }, { type: 'signin', userId: 'user_b' }])
+      assert.deepEqual(received, [{ type: 'signout' }, { type: 'signin' }])
     });
 
     unsubscribe();
     received.length = 0;
     g.BroadcastChannel = undefined;
     unsubscribe = subscribeAuthChanges((change) => { received.push(change) });
-    publishAuthChange({ type: 'signin', userId: 'user_b', piUid: 'pi_b' });
+    publishAuthChange({ type: 'signin' });
     for (const fn of listeners) fn({ key: AUTH_SYNC_KEY, newValue: map.get(AUTH_SYNC_KEY), storageArea: storage });
     test('cross-tab account changes still work through storage without BroadcastChannel', () => {
       assert.equal(received.length, 1);

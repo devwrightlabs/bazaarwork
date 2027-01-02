@@ -8,10 +8,10 @@ import { isValidAppRoute, applyNotFoundSeo } from '../shared/routes'
 
 const root = process.cwd()
 
-/** Read-only lookup for /seller/:id page requests. Transient DB errors keep serving the app shell. */
-async function isMissingSellerPage(pathname: string): Promise<boolean> {
+/** Read-only lookup for /seller/:id page requests. */
+async function sellerPageStatus(pathname: string): Promise<200 | 404 | 503> {
   const match = pathname.match(/^\/seller\/([^/]+)\/?$/)
-  if (!match) return false
+  if (!match) return 200
   let id = match[1]
   try {
     id = decodeURIComponent(id)
@@ -19,9 +19,9 @@ async function isMissingSellerPage(pathname: string): Promise<boolean> {
     /* use the raw id if the path is malformed */
   }
   try {
-    return !(await storage.getUser(id))
+    return (await storage.getUser(id)) ? 200 : 404
   } catch {
-    return false
+    return 503
   }
 }
 
@@ -49,8 +49,14 @@ export async function setupVite(app: Express) {
           missingGig = false
         }
       }
-      const status = missingGig || (await isMissingSellerPage(req.path)) || !isValidAppRoute(req.path) ? 404 : 200
-      if (status === 404) {
+      const sellerStatus = await sellerPageStatus(req.path)
+      const status = missingGig || sellerStatus === 404 || !isValidAppRoute(req.path) ? 404 : sellerStatus
+      if (status === 503) {
+        template = applyNotFoundSeo(template)
+        res.setHeader('Retry-After', '30')
+        res.setHeader('X-Robots-Tag', 'noindex, nofollow')
+        res.setHeader('Cache-Control', 'no-store')
+      } else if (status === 404) {
         template = applyNotFoundSeo(template)
         res.setHeader('X-Robots-Tag', 'noindex, nofollow')
       }
@@ -102,7 +108,21 @@ export function serveStatic(app: Express) {
         /* fall back to static index.html */
       }
     }
-    const status = isValidAppRoute(req.path) && !gigMatch && !(await isMissingSellerPage(req.path)) ? 200 : 404
+    const sellerStatus = await sellerPageStatus(req.path)
+    if (sellerStatus === 503) {
+      let html: string
+      try {
+        html = applyNotFoundSeo(await fs.promises.readFile(indexPath, 'utf-8'))
+      } catch {
+        html = '<!doctype html><html><head><meta name="robots" content="noindex, nofollow"></head><body>Seller profile temporarily unavailable. Please try again later.</body></html>'
+      }
+      return res.status(503).type('text/html; charset=utf-8').set({
+        'Retry-After': '30',
+        'X-Robots-Tag': 'noindex, nofollow',
+        'Cache-Control': 'no-store',
+      }).send(html)
+    }
+    const status = isValidAppRoute(req.path) && !gigMatch && sellerStatus !== 404 ? 200 : 404
     if (status === 404) {
       const html = applyNotFoundSeo(await fs.promises.readFile(indexPath, 'utf-8'))
       res.setHeader('X-Robots-Tag', 'noindex, nofollow')

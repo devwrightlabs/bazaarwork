@@ -1456,6 +1456,25 @@ console.log('\n[z] Wave 7 404 robots/canonical')
     assert('GET valid /seller/:id HTML → no X-Robots-Tag header', !validSellerPage.headers.get('x-robots-tag'))
     assert('GET valid /seller/:id HTML → has link rel=canonical', validSellerHtml.includes('rel="canonical"'))
 
+    const { storage: sellerStorage } = await import('../server/storage')
+    const originalGetUser = sellerStorage.getUser
+    try {
+      sellerStorage.getUser = async () => { throw new Error('database unavailable') }
+      for (const path of ['/seller/' + encodeURIComponent(validSellerId), '/seller/' + encodeURIComponent(validSellerId) + '/']) {
+        const unavailable = await fetch(baseUrl + path, { headers: { Accept: 'text/html' } })
+        const html = await unavailable.text()
+        assert('Express ' + path + ' lookup error → HTTP 503', unavailable.status === 503)
+        assert('Express ' + path + ' 503 → Retry-After 30', unavailable.headers.get('retry-after') === '30')
+        assert('Express ' + path + ' 503 → noindex header and meta', unavailable.headers.get('x-robots-tag') === 'noindex, nofollow' && html.includes('<meta name="robots" content="noindex, nofollow">') && !html.includes('rel="canonical"'))
+        assert('Express ' + path + ' 503 → no-store', unavailable.headers.get('cache-control') === 'no-store')
+      }
+    } finally {
+      sellerStorage.getUser = originalGetUser
+    }
+    const recoveredSellerPage = await fetch(baseUrl + '/seller/' + encodeURIComponent(validSellerId))
+    assert('Express seller HTML recovers to 200', recoveredSellerPage.status === 200)
+    await recoveredSellerPage.text()
+
     const home = await fetch(baseUrl + '/')
     assert('GET / → 200', home.status === 200)
     const homeHtml = await home.text()

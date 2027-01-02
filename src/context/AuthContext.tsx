@@ -14,6 +14,7 @@ interface AuthContextValue {
   signOut: () => Promise<void>
   refresh: () => Promise<SessionUser | null>
   setUser: (user: SessionUser) => void
+  authSyncPending: boolean
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null)
@@ -40,6 +41,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const userRef = useRef<SessionUser | null>(null)
   const authVersion = useRef(0)
   const refreshSequence = useRef(0)
+  const [authSyncPending, setAuthSyncPending] = useState(false)
+  const remoteSignInPending = useRef(false)
 
   const setUser = useCallback((next: SessionUser | null) => {
     if ((userRef.current?.id ?? null) !== (next?.id ?? null) || (userRef.current?.piUid ?? null) !== (next?.piUid ?? null)) {
@@ -56,11 +59,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     try {
       const res = await api.me()
       if (!isCurrent()) return userRef.current
+      if (remoteSignInPending.current && (
+        userRef.current?.id !== res.user?.id || userRef.current?.piUid !== res.user?.piUid
+      )) {
+        clearTabSessionToken()
+      }
+      remoteSignInPending.current = false
+      setAuthSyncPending(false)
       setUser(res.user)
       setPiMode(res.piMode)
       return res.user
     } catch {
       if (!isCurrent()) return userRef.current
+      remoteSignInPending.current = false
+      setAuthSyncPending(false)
       setUser(null)
       return null
     }
@@ -70,20 +82,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return subscribeAuthChanges((change) => {
       if (change.type === 'signout') {
         authVersion.current++
+        remoteSignInPending.current = false
+        setAuthSyncPending(false)
         clearTabSessionToken()
         invalidateAuthSession()
         flushSync(() => setUser(null))
         return
       }
 
-      const current = userRef.current
-      const sameUser = current !== null && current.id === change.userId && (!change.piUid || current.piUid === change.piUid)
+      // The notification contains no identity. Hide private saved searches and
+      // stop their queries until /auth/me tells this tab which account is active.
       authVersion.current++
-      if (!sameUser) {
-        clearTabSessionToken()
-        invalidateAuthSession()
-        flushSync(() => setUser(null))
-      }
+      remoteSignInPending.current = true
+      invalidateAuthSession()
+      flushSync(() => setAuthSyncPending(true))
       void refresh()
     })
   }, [refresh, setUser])
@@ -92,9 +104,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const { accessToken } = await authenticateWithPi()
     const res = await api.loginPi(accessToken)
     authVersion.current++
+    remoteSignInPending.current = false
+    setAuthSyncPending(false)
     setUser(res.user)
     setPiMode(res.piMode)
-    publishAuthChange({ type: 'signin', userId: res.user.id, piUid: res.user.piUid })
+    publishAuthChange({ type: 'signin' })
     return res.user
   }, [setUser])
 
@@ -122,6 +136,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const signOut = useCallback(async () => {
     clearLegacySavedSearches()
     authVersion.current++
+    remoteSignInPending.current = false
+    setAuthSyncPending(false)
     const version = authVersion.current
     invalidateAuthSession()
     setUser(null)
@@ -135,8 +151,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [setUser])
 
   const value = useMemo<AuthContextValue>(
-    () => ({ user, loading, piMode, signIn, signOut, refresh, setUser }),
-    [user, loading, piMode, signIn, signOut, refresh, setUser],
+    () => ({ user, loading, piMode, signIn, signOut, refresh, setUser, authSyncPending }),
+    [user, loading, piMode, signIn, signOut, refresh, setUser, authSyncPending],
   )
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>

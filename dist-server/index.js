@@ -4465,18 +4465,18 @@ function applyNotFoundSeo(html) {
 
 // server/vite.ts
 var root = process.cwd();
-async function isMissingSellerPage(pathname) {
+async function sellerPageStatus(pathname) {
   const match = pathname.match(/^\/seller\/([^/]+)\/?$/);
-  if (!match) return false;
+  if (!match) return 200;
   let id2 = match[1];
   try {
     id2 = decodeURIComponent(id2);
   } catch {
   }
   try {
-    return !await storage.getUser(id2);
+    return await storage.getUser(id2) ? 200 : 404;
   } catch {
-    return false;
+    return 503;
   }
 }
 async function setupVite(app) {
@@ -4502,8 +4502,14 @@ async function setupVite(app) {
           missingGig = false;
         }
       }
-      const status = missingGig || await isMissingSellerPage(req.path) || !isValidAppRoute(req.path) ? 404 : 200;
-      if (status === 404) {
+      const sellerStatus = await sellerPageStatus(req.path);
+      const status = missingGig || sellerStatus === 404 || !isValidAppRoute(req.path) ? 404 : sellerStatus;
+      if (status === 503) {
+        template = applyNotFoundSeo(template);
+        res.setHeader("Retry-After", "30");
+        res.setHeader("X-Robots-Tag", "noindex, nofollow");
+        res.setHeader("Cache-Control", "no-store");
+      } else if (status === 404) {
         template = applyNotFoundSeo(template);
         res.setHeader("X-Robots-Tag", "noindex, nofollow");
       }
@@ -4552,7 +4558,21 @@ function serveStatic(app) {
       } catch {
       }
     }
-    const status = isValidAppRoute(req.path) && !gigMatch && !await isMissingSellerPage(req.path) ? 200 : 404;
+    const sellerStatus = await sellerPageStatus(req.path);
+    if (sellerStatus === 503) {
+      let html;
+      try {
+        html = applyNotFoundSeo(await fs.promises.readFile(indexPath, "utf-8"));
+      } catch {
+        html = '<!doctype html><html><head><meta name="robots" content="noindex, nofollow"></head><body>Seller profile temporarily unavailable. Please try again later.</body></html>';
+      }
+      return res.status(503).type("text/html; charset=utf-8").set({
+        "Retry-After": "30",
+        "X-Robots-Tag": "noindex, nofollow",
+        "Cache-Control": "no-store"
+      }).send(html);
+    }
+    const status = isValidAppRoute(req.path) && !gigMatch && sellerStatus !== 404 ? 200 : 404;
     if (status === 404) {
       const html = applyNotFoundSeo(await fs.promises.readFile(indexPath, "utf-8"));
       res.setHeader("X-Robots-Tag", "noindex, nofollow");

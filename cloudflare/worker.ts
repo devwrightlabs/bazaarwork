@@ -755,7 +755,18 @@ export default {
           const seller = await env.DB.prepare('SELECT id FROM users WHERE id = ?').bind(sellerId).first()
           sellerMissing = !seller
         } catch {
-          /* transient DB error: keep serving the app shell */
+          const html = applyNotFoundSeo(await assetRes.text())
+          headers.set('content-type', 'text/html; charset=utf-8')
+          headers.set('retry-after', '30')
+          headers.set('x-robots-tag', 'noindex, nofollow')
+          headers.set('cache-control', 'no-store')
+          headers.delete('content-length')
+          headers.delete('etag')
+          return new Response(html, {
+            status: 503,
+            statusText: 'Service Unavailable',
+            headers,
+          })
         }
       }
       const responseCt = (headers.get('content-type') || '').toLowerCase()
