@@ -1,4 +1,4 @@
-import { SERVICE_UNAVAILABLE, UNEXPECTED_SERVER_ERROR } from '../shared/apiErrors'
+import { SERVICE_UNAVAILABLE, UNEXPECTED_SERVER_ERROR, publicClientMessage } from '../shared/apiErrors'
 import { Router, type Request, type Response, type NextFunction } from 'express'
 import { z } from 'zod'
 import { storage } from './storage'
@@ -168,7 +168,10 @@ export function createApiRouter(): Router {
       const sessionToken = signSessionToken(user.id)
       return res.json({ user, sessionToken, piMode: 'live' })
     } catch (err) {
-      if (err instanceof PiAuthError) return res.status(err.status).json({ error: err.message })
+      if (err instanceof PiAuthError) {
+        const message = publicClientMessage(err, 'Pi authentication failed.')
+        return res.status(err.status).json({ error: message })
+      }
       console.error('[login error]', err)
       return res.status(500).json({ error: UNEXPECTED_SERVER_ERROR })
     }

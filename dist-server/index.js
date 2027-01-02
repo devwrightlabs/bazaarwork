@@ -769,17 +769,70 @@ import { ZodError } from "zod";
 // shared/apiErrors.ts
 var SERVICE_UNAVAILABLE = "Service temporarily unavailable";
 var UNEXPECTED_SERVER_ERROR = "Unexpected server error.";
+var PUBLIC_CLIENT_MESSAGES = /* @__PURE__ */ new Set([
+  "Pi authentication requires a valid accessToken.",
+  "Pi authentication service is unreachable.",
+  "Pi authentication failed.",
+  "Pi authentication returned an invalid user identity.",
+  "Pi sign-in requires a Pi accessToken from the Pi SDK."
+]);
+var FRAMEWORK_CLIENT_MESSAGES = /* @__PURE__ */ new Map([
+  ["entity.parse.failed", "Invalid JSON request body."],
+  ["entity.too.large", "Request body is too large."],
+  ["entity.verify.failed", "Invalid request body."],
+  ["charset.unsupported", "Unsupported request charset."],
+  ["encoding.unsupported", "Unsupported request encoding."],
+  ["parameters.too.many", "Too many request parameters."],
+  ["querystring.parse.rangeError", "Invalid request body."],
+  ["request.aborted", "Request was interrupted."],
+  ["request.size.invalid", "Invalid request body size."]
+]);
+var STATUS_CLIENT_MESSAGES = /* @__PURE__ */ new Map([
+  [401, "Authentication required."],
+  [403, "Forbidden."],
+  [404, "Not found."],
+  [405, "Method not allowed."],
+  [406, "Not acceptable."],
+  [409, "Request conflicts with the current state."],
+  [413, "Request body is too large."],
+  [415, "Unsupported media type."],
+  [429, "Too many requests. Please try again later."]
+]);
 function isSellerApiRequest(method, pathname) {
   return (method === "GET" || method === "HEAD") && /^\/api\/(?:users|sellers)\/[^/]+\/?$/i.test(pathname);
+}
+function publicClientMessage(err, fallback = "Invalid request.") {
+  if (!(err instanceof Error)) return fallback;
+  if (PUBLIC_CLIENT_MESSAGES.has(err.message)) return err.message;
+  const e = err;
+  console.warn("[client error]", {
+    status: e.status ?? e.statusCode,
+    name: e.name,
+    type: typeof e.type === "string" ? e.type : void 0,
+    code: typeof e.code === "string" || typeof e.code === "number" ? e.code : void 0,
+    message: e.message
+  });
+  return fallback;
 }
 function clientError(err) {
   if (!(err instanceof Error)) return null;
   const e = err;
   const status = e.status ?? e.statusCode;
   if (typeof status !== "number" || !Number.isInteger(status) || status < 400 || status > 499) return null;
-  if (e.expose === false) return { status, message: "Invalid request." };
-  if (e.type === "entity.parse.failed") return { status, message: "Invalid JSON request body." };
-  return { status, message: e.message || "Invalid request." };
+  const framework = typeof e.type === "string" ? FRAMEWORK_CLIENT_MESSAGES.get(e.type) : void 0;
+  const fallback = STATUS_CLIENT_MESSAGES.get(status) ?? "Invalid request.";
+  if (e.expose === false || e.name === "URIError" || framework) {
+    console.warn("[client error]", {
+      status,
+      name: e.name,
+      type: typeof e.type === "string" ? e.type : void 0,
+      code: typeof e.code === "string" || typeof e.code === "number" ? e.code : void 0
+    });
+    if (e.expose === false) return { status, message: "Invalid request." };
+    if (framework) return { status, message: framework };
+    return { status, message: "Invalid URL encoding." };
+  }
+  return { status, message: publicClientMessage(err, fallback) };
 }
 
 // server/apiErrorHandler.ts
@@ -1668,7 +1721,8 @@ async function exchangePiAccessToken(accessToken, meUrl = getPiPlatformMeUrl()) 
     throw new PiAuthError("Pi authentication service is unreachable.", 401);
   }
   if (res.status !== 200) {
-    throw new PiAuthError(`Pi authentication failed (${res.status}).`, 401);
+    console.warn("[pi auth] upstream authentication failed", { status: res.status });
+    throw new PiAuthError("Pi authentication failed.", 401);
   }
   const data = await res.json().catch(() => null);
   const uid = typeof data?.uid === "string" ? data.uid.trim() : "";
@@ -2658,7 +2712,10 @@ function createApiRouter() {
       const sessionToken = signSessionToken(user.id);
       return res.json({ user, sessionToken, piMode: "live" });
     } catch (err) {
-      if (err instanceof PiAuthError) return res.status(err.status).json({ error: err.message });
+      if (err instanceof PiAuthError) {
+        const message = publicClientMessage(err, "Pi authentication failed.");
+        return res.status(err.status).json({ error: message });
+      }
       console.error("[login error]", err);
       return res.status(500).json({ error: UNEXPECTED_SERVER_ERROR });
     }

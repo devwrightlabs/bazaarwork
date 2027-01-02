@@ -39,16 +39,19 @@ app.use('/api', apiErrorHandler)
 const raw = 'raw internal database detail: relation private_users does not exist'
 const failureError = new Error(raw)
 const originalError = console.error
+const originalWarn = console.warn
 let logs: unknown[][] = []
 let passed = 0
 
 async function test(name: string, fn: () => Promise<void>) {
   logs = []
   console.error = (...args: unknown[]) => { logs.push(args) }
+  console.warn = (...args: unknown[]) => { logs.push(args) }
   try {
     await fn()
   } finally {
     console.error = originalError
+    console.warn = originalWarn
   }
   passed++
   console.log('ok - ' + name)
@@ -142,7 +145,8 @@ try {
   await test('Express general handler preserves client validation errors', async () => {
     const client = await request(app).get('/api/test-error/client')
     assert.equal(client.status, 422)
-    assert.equal(client.body.error, 'Please provide a valid value.')
+    assert.equal(client.body.error, 'Invalid request.')
+    assert.ok(logs.some((args) => args[0] === '[client error]'))
     const auth = await request(app).get('/api/test-error/auth')
     assert.equal(auth.status, 401)
     assert.equal(auth.body.error, 'Pi authentication requires a valid accessToken.')

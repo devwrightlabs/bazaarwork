@@ -39,7 +39,8 @@ export async function exchangePiAccessToken(
   }
 
   if (res.status !== 200) {
-    throw new PiAuthError(`Pi authentication failed (${res.status}).`, 401)
+    console.warn('[pi auth] upstream authentication failed', { status: res.status })
+    throw new PiAuthError('Pi authentication failed.', 401)
   }
 
   const data = (await res.json().catch(() => null)) as {
