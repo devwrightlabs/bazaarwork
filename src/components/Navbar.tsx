@@ -76,7 +76,7 @@ export default function Navbar() {
   ]
 
   return (
-    <header style={{
+    <header className="app-header" style={{
       background: 'rgba(18, 20, 18, 0.95)',
       backdropFilter: 'blur(20px)',
       borderBottom: '1px solid rgba(255,255,255,0.07)',
@@ -362,7 +362,7 @@ export default function Navbar() {
                 <LogOut size={15} /> Sign Out
               </button>
             </>
-          ) : (
+          ) : loginActive ? null : (
             <Link to="/login" className="btn btn-primary" style={{ justifyContent: 'center', fontSize: 14 }} onClick={() => setMenuOpen(false)} aria-current={current(loginActive)}>
               Sign In with Pi
             </Link>

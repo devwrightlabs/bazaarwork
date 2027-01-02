@@ -398,7 +398,7 @@ export default function GigDetail() {
               <>
                 <div className="divider" style={{ width: 1, height: 16 }} />
                 <div style={{ fontSize: 13, color: 'var(--success)', fontWeight: 600 }}>
-                  {gig.seller.onTimeDeliveryScore}% On-Time Delivery
+                  {(gig.seller.totalDeliveredOrders ?? 0) > 0 ? gig.seller.onTimeDeliveryScore + '% On-Time Delivery' : 'No deliveries yet'}
                 </div>
               </>
             )}

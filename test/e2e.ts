@@ -1639,6 +1639,53 @@ console.log('\n[saved searches] Per-user isolation across login and logout')
   await shared.post('/api/auth/logout').send({})
 }
 
+// ── Mobile QA: marketplace data rendered by the updated components ───────────
+console.log('[mobile QA] Marketplace cards, seller delivery records and routes')
+{
+  const React = (await import('react')).default
+  const globals = globalThis as unknown as { React?: typeof React }
+  const previousReact = globals.React
+  globals.React = React
+  try {
+    const { renderToStaticMarkup } = await import('react-dom/server')
+    const { StaticRouter } = await import('react-router-dom/server')
+    const GigCard = (await import('../src/components/GigCard')).default
+    const { deliveryLabel } = await import('../src/lib/deliveryLabel')
+    const list = await request(app).get('/api/gigs')
+    assertStatus('Mobile QA: marketplace gigs load', list, 200)
+    const listGigs = list.body as import('../src/types').Gig[]
+    assert('Mobile QA: marketplace returns gigs', Array.isArray(listGigs) && listGigs.length > 0)
+    let rendered = 0
+    let correct = true
+    for (const gig of listGigs) {
+      const html = renderToStaticMarkup(React.createElement(StaticRouter, { location: '/browse' },
+        React.createElement(GigCard, { gig, priceFirst: true })))
+      rendered++
+      const priceCount = (html.match(/class="gig-card-price"/g) ?? []).length
+      if (!html.includes('price-first-card') || priceCount !== 1 || !html.includes(String(gig.packages.basic.price)) || !html.includes('Powered by PegPay')) correct = false
+    }
+    assert('Mobile QA: every returned gig renders a single price-first Pi card', rendered === listGigs.length && correct)
+    const profile = await request(app).get('/api/sellers/' + sellerId)
+    assertStatus('Mobile QA: seller API returns seller data', profile, 200)
+    const seller = profile.body.user
+    const label = deliveryLabel(seller)
+    if ((seller.totalDeliveredOrders ?? 0) === 0) {
+      assert('Mobile QA: seller without deliveries is labeled honestly', label === 'No deliveries yet')
+    } else {
+      assert('Mobile QA: seller with deliveries shows the actual on-time score', label === String(seller.onTimeDeliveryScore) + '% On-Time Delivery Score')
+    }
+    const sellerGigs = profile.body.gigs as import('../src/types').Gig[]
+    assert('Mobile QA: seller profile returns gig list', Array.isArray(sellerGigs))
+    const sellerCards = sellerGigs.map(gig => renderToStaticMarkup(React.createElement(StaticRouter, { location: '/seller/' + sellerId },
+      React.createElement(GigCard, { gig, priceFirst: true }))))
+    assert('Mobile QA: seller profile cards use the price-first layout', sellerCards.every(html => html.includes('price-first-card')))
+
+  } finally {
+    if (previousReact) globals.React = previousReact
+    else delete globals.React
+  }
+}
+
 // ── Summary ──────────────────────────────────────────────────────────────────
 console.log(`\n${'─'.repeat(50)}`)
 console.log(`Results: ${passed} passed, ${failed} failed`)

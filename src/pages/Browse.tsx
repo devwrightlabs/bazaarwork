@@ -3,6 +3,7 @@ import { useParams, useSearchParams, Link, useNavigate } from 'react-router-dom'
 import { SlidersHorizontal, Grid, List, ChevronDown, Search, Bookmark, X, RotateCcw } from 'lucide-react'
 import GigCard from '../components/GigCard'
 import { api } from '../lib/api'
+import { BROWSE_LOAD_ERROR } from '../../shared/loadErrors'
 import { ErrorState } from '../components/ScreenStates'
 import { useAuth } from '../context/AuthContext'
 import type { Category, Gig, GigSort } from '../types'
@@ -149,9 +150,9 @@ export default function Browse() {
       sort: serverSort,
     })
       .then(setGigs)
-      .catch((err: unknown) => {
+      .catch(() => {
         setGigs([])
-        setError(err instanceof Error ? err.message : 'Failed to load gigs')
+        setError(BROWSE_LOAD_ERROR)
       })
       .finally(() => setLoading(false))
   }, [category, query, sort, minBudget, maxBudget, reloadKey])
@@ -245,9 +246,11 @@ export default function Browse() {
         ) : (
           <h1 style={{ fontSize: 24, marginBottom: 6 }}>All Gigs</h1>
         )}
-        <p style={{ color: 'var(--text-secondary)', fontSize: 14 }}>
-          {loading ? 'Loading…' : `${filtered.length} ${filtered.length === 1 ? 'service' : 'services'} available`}
-        </p>
+        {(!error || loading) && (
+          <p style={{ color: 'var(--text-secondary)', fontSize: 14 }}>
+            {loading ? 'Loading…' : `${filtered.length} ${filtered.length === 1 ? 'service' : 'services'} available`}
+          </p>
+        )}
       </div>
 
 
@@ -553,7 +556,7 @@ export default function Browse() {
           {error && !loading && (
             <ErrorState
               title="Couldn't load gigs"
-              description={error}
+              description={BROWSE_LOAD_ERROR}
               onRetry={() => setReloadKey((k) => k + 1)}
             />
           )}
@@ -598,6 +601,7 @@ export default function Browse() {
                 <GigCard
                   key={gig.id}
                   gig={gig}
+                  priceFirst
                   isSaved={savedIds.has(gig.id)}
                   onToggleSave={user ? handleToggleSave : undefined}
                 />
