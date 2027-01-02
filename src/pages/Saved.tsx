@@ -68,8 +68,8 @@ export default function Saved() {
             background: 'rgba(239,68,68,0.1)',
             border: '1px solid rgba(239,68,68,0.3)',
             borderRadius: 8,
-            padding: '16px 20px',
-            marginBottom: 20,
+            padding: '16px',
+            marginBottom: 16,
             color: 'var(--error)',
             fontSize: 14,
           }}
@@ -104,13 +104,13 @@ export default function Saved() {
 
       {/* Empty state */}
       {!loading && !error && gigs.length === 0 && (
-        <div style={{ textAlign: 'center', padding: '80px 20px', color: 'var(--text-muted)' }}>
+        <div style={{ textAlign: 'center', padding: '80px 16px', color: 'var(--text-muted)' }}>
           <Search size={48} style={{ marginBottom: 16, opacity: 0.3 }} />
           <h3 style={{ fontSize: 18, marginBottom: 8, color: 'var(--text-secondary)' }}>No saved gigs yet</h3>
-          <p style={{ marginBottom: 20 }}>
+          <p style={{ marginBottom: 16 }}>
             Bookmark gigs you like so you can find them easily later.
           </p>
-          <Link to="/browse" className="btn btn-primary" style={{ display: 'inline-flex', gap: 6 }}>
+          <Link to="/browse" className="btn btn-primary" style={{ display: 'inline-flex', gap: 8, padding: '8px 24px' }}>
             <Search size={15} /> Browse Gigs
           </Link>
         </div>

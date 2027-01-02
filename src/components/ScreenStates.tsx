@@ -120,7 +120,7 @@ export function EmptyState({
         background: 'var(--bg-card)',
         border: '1px solid var(--border)',
         borderRadius: 'var(--radius-lg)',
-        padding: '36px 24px',
+        padding: '32px 24px',
         textAlign: 'center',
         maxWidth: 480,
         margin: '0 auto',
@@ -150,7 +150,7 @@ export function EmptyState({
       ) : (
         <h3 style={{ fontSize: 18, fontWeight: 700, marginBottom: 8 }}>{title}</h3>
       )}
-      <p style={{ color: 'var(--text-secondary)', fontSize: 14, lineHeight: 1.6, marginBottom: action ? 20 : 0 }}>
+      <p style={{ color: 'var(--text-secondary)', fontSize: 14, lineHeight: 1.6, marginBottom: action ? 16 : 0 }}>
         {description}
       </p>
       {action && <div style={{ display: 'flex', justifyContent: 'center' }}>{action}</div>}
@@ -177,7 +177,7 @@ export function ErrorState({
         background: 'var(--bg-card)',
         border: '1px solid rgba(239, 68, 68, 0.28)',
         borderRadius: 'var(--radius-lg)',
-        padding: '36px 24px',
+        padding: '32px 24px',
         textAlign: 'center',
         maxWidth: 480,
         margin: '0 auto',
@@ -201,11 +201,11 @@ export function ErrorState({
         <AlertCircle size={26} />
       </div>
       <h3 style={{ fontSize: 18, fontWeight: 700, marginBottom: 8 }}>{title}</h3>
-      <p style={{ color: 'var(--text-secondary)', fontSize: 14, lineHeight: 1.6, marginBottom: onRetry ? 20 : 0 }}>
+      <p style={{ color: 'var(--text-secondary)', fontSize: 14, lineHeight: 1.6, marginBottom: onRetry ? 16 : 0 }}>
         {description}
       </p>
       {onRetry && (
-        <button type="button" className={('btn btn-primary ' + retryClassName).trim()} onClick={onRetry} style={{ padding: '10px 22px' }}>
+        <button type="button" className={('btn btn-primary ' + retryClassName).trim()} onClick={onRetry} style={{ padding: '8px 24px', gap: 8, minHeight: 44, minWidth: 44 }}>
           <RefreshCw size={15} /> Try again
         </button>
       )}

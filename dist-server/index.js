@@ -475,15 +475,34 @@ var init_schema = __esm({
 });
 
 // server/db.ts
-import { sql } from "drizzle-orm";
+import { getTableColumns, isTable, sql } from "drizzle-orm";
 import { mkdir, readdir, readFile } from "node:fs/promises";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
+function useUtcTimestampDefaults() {
+  for (const table of Object.values(schema_exports)) {
+    if (!isTable(table)) continue;
+    for (const column of Object.values(getTableColumns(table))) {
+      const timestamp2 = column;
+      if (column.columnType === "PgTimestamp" && !timestamp2.withTimezone && column.hasDefault && column.defaultFn === void 0) {
+        const defaultFn = () => sql.raw("(now() AT TIME ZONE 'UTC')");
+        column.defaultFn = defaultFn;
+      }
+    }
+  }
+}
 async function initDb() {
+  useUtcTimestampDefaults();
   if (dbKind === "pg") {
     const { default: pg } = await import("pg");
     const { drizzle } = await import("drizzle-orm/node-postgres");
-    const p = new pg.Pool({ connectionString: _url });
+    const p = new pg.Pool({
+      connectionString: _url,
+      // Session-level UTC also covers raw SQL that uses database defaults.
+      onConnect: async (client) => {
+        await client.query("SET TIME ZONE 'UTC'");
+      }
+    });
     pool = p;
     db = drizzle(p, { schema: schema_exports });
     await ensureSchema();
@@ -505,6 +524,7 @@ async function initDb() {
     }
     const client = new PGlite(dataDir);
     pool = null;
+    await client.exec("SET TIME ZONE 'UTC'");
     db = drizzle(client, { schema: schema_exports });
     await ensureSchema();
   }

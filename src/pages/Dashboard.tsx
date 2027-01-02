@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { TrendingUp, ShoppingBag, Star, Plus, Eye, ArrowRight, Briefcase, MessageSquare, Shield, RotateCcw, Share2, Trash2, CheckCircle } from 'lucide-react'
+import BoostAnalytics, { fetchBoostAnalytics, type BoostAnalyticsStatus } from '../components/BoostAnalytics'
 import ShareGigModal from '../components/ShareGigModal'
 import InquiryChatDrawer from '../components/InquiryChatDrawer'
 import { DashboardSkeleton, EmptyState, ErrorState, SuccessToast } from '../components/ScreenStates'
@@ -52,6 +53,29 @@ export default function Dashboard() {
   const [savingProfile, setSavingProfile] = useState(false)
   const [profileSaved, setProfileSaved] = useState(false)
   const [myBoosts, setMyBoosts] = useState<GigBoost[]>([])
+  const [boostStatus, setBoostStatus] = useState<BoostAnalyticsStatus>('loading')
+  const boostRequest = useRef(0)
+
+  const loadBoosts = async () => {
+    const request = ++boostRequest.current
+    setBoostStatus('loading')
+    const result = await fetchBoostAnalytics(() => api.myBoosts())
+    if (request !== boostRequest.current) return
+    if (result.status === 'success') {
+      setMyBoosts(result.boosts)
+      setBoostStatus('success')
+    } else {
+      setBoostStatus('error')
+    }
+  }
+
+  const addPurchasedBoost = (boost: GigBoost) => {
+    if (boostStatus === 'success') {
+      setMyBoosts((prev) => [boost, ...prev])
+    } else {
+      void loadBoosts()
+    }
+  }
   const [proSub, setProSub] = useState<ProSubscription | null>(null)
   const [briefs, setBriefs] = useState<JobBrief[]>([])
   const [retainers, setRetainers] = useState<Retainer[]>([])
@@ -72,7 +96,7 @@ export default function Dashboard() {
       api.orders().then((res) => { setAsBuyer(res.asBuyer); setAsSeller(res.asSeller) }),
       isApprovedSeller ? api.myGigs().then(setMyGigs).catch(() => {}) : Promise.resolve(),
       api.inquiries().then((res) => setInquiries(res.inquiries)).catch(() => {}),
-      api.myBoosts().then((res) => setMyBoosts(res.boosts)).catch(() => {}),
+      loadBoosts(),
       api.proSubscription().then((res) => setProSub(res.subscription)).catch(() => {}),
       api.briefs().then((res) => setBriefs(res.briefs)).catch(() => {}),
       api.platformRevenue().then(setRevenue).catch(() => {}),
@@ -545,7 +569,7 @@ export default function Dashboard() {
                 {promoMsg && <p style={{ fontSize: 13, color: 'var(--success)', marginTop: 10 }}>{promoMsg}</p>}
               </div>
 
-              <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 'var(--radius-md)', padding: 20 }}>
+              <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 'var(--radius-md)', padding: 20, minWidth: 0 }}>
                 <h3 style={{ fontSize: 16, marginBottom: 12 }}>Boost Your Gigs (7-Day Sponsored Placement)</h3>
                 {myGigs.length === 0 ? (
                   <p style={{ fontSize: 13, color: 'var(--text-muted)' }}>Create an active gig first to purchase a 38 Pi Category Top Pin or 95 Pi Homepage Spotlight.</p>
@@ -557,12 +581,12 @@ export default function Dashboard() {
                         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                           <button type="button" className="btn btn-outline" style={{ fontSize: 12, padding: '6px 10px' }} onClick={async () => {
                             const r = await api.boostGig({ gigId: g.id, placement: 'category_pin' })
-                            setMyBoosts((prev) => [r.boost, ...prev])
+                            addPurchasedBoost(r.boost)
                             setPromoMsg(`Boosted "${g.title}" with 7-day Category Top Pin (38 Pi)!`); setToast('Boost activated')
                           }}>Category Pin (38 Pi)</button>
                           <button type="button" className="btn btn-primary" style={{ fontSize: 12, padding: '6px 10px' }} onClick={async () => {
                             const r = await api.boostGig({ gigId: g.id, placement: 'homepage_spotlight' })
-                            setMyBoosts((prev) => [r.boost, ...prev])
+                            addPurchasedBoost(r.boost)
                             setPromoMsg(`Boosted "${g.title}" with 7-day Homepage Spotlight (95 Pi)!`); setToast('Boost activated')
                           }}>Homepage Spotlight (95 Pi)</button>
                         </div>
@@ -570,19 +594,7 @@ export default function Dashboard() {
                     ))}
                   </div>
                 )}
-                {myBoosts.length > 0 && (
-                  <div style={{ marginTop: 16 }}>
-                    <h4 style={{ fontSize: 14, marginBottom: 8 }}>Active &amp; Past Boost Analytics</h4>
-                    <div style={{ display: 'grid', gap: 8 }}>
-                      {myBoosts.map((b) => (
-                        <div key={b.id} style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13, padding: '8px 12px', borderRadius: 8, background: 'var(--bg-surface)' }}>
-                          <span>{b.placement.replace('_', ' ')} · {b.pricePi} Pi</span>
-                          <span style={{ color: 'var(--text-secondary)' }}>{b.impressions} impressions · {b.clicks} clicks</span>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                )}
+                <BoostAnalytics status={boostStatus} boosts={myBoosts} onRetry={() => { void loadBoosts() }} />
               </div>
             </div>
           )}
