@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { flushSync } from 'react-dom'
 import type { PiMode, SessionUser } from '../types'
 import { api, ApiError, clearTabSessionToken, getStoredSessionToken } from '../lib/api'
-import { authenticateWithPi, isPiBrowserEnvironment } from '../lib/pi'
+import { authenticateWithPi, isPiBrowserEnvironment, logPiDetection } from '../lib/pi'
 import { clearLegacySavedSearches, SAVED_SEARCHES_KEY } from '../lib/savedSearches'
 import { invalidateAuthSession, publishAuthChange, subscribeAuthChanges, type AuthTransport } from '../lib/authSync'
 
@@ -262,6 +262,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [setUser])
 
   useEffect(() => {
+    // Log on every page load, including signed-in and deliberately signed-out loads.
+    logPiDetection()
     let cancelled = false
     ;(async () => {
       const version = authVersion.current

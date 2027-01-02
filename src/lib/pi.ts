@@ -21,19 +21,34 @@ function isPiUrl(value: string | undefined): boolean {
   }
 }
 
-// The Pi SDK is loaded for every visitor, so window.Pi alone does not identify Pi.
-export function isPiBrowserEnvironment(): boolean {
-  if (typeof window === 'undefined') return false
+export type PiDetectionSignal = 'ua' | 'referrer' | 'ancestor' | 'host' | 'none'
+
+// Returns the first matching signal, in a fixed priority order.
+export function getPiDetectionSignal(): PiDetectionSignal {
+  if (typeof window === 'undefined') return 'none'
   const ua = navigator.userAgent || ''
+  if (/PiBrowser/i.test(ua)) return 'ua'
+  if (isPiUrl(document.referrer)) return 'referrer'
   const ancestors = Array.from(
     (window.location as unknown as { ancestorOrigins?: ArrayLike<string> }).ancestorOrigins ?? [],
   )
-  return hasPiSdk() && (
-    /PiBrowser/i.test(ua) ||
-    isPiUrl(document.referrer) ||
-    ancestors.some((origin) => isPiUrl(String(origin))) ||
-    isPiUrl(window.location.href)
-  )
+  if (ancestors.some((origin) => isPiUrl(String(origin)))) return 'ancestor'
+  if (isPiUrl(window.location.href)) return 'host'
+  return 'none'
+}
+
+// The Pi SDK is loaded for every visitor, so window.Pi alone does not identify Pi.
+export function isPiBrowserEnvironment(): boolean {
+  return hasPiSdk() && getPiDetectionSignal() !== 'none'
+}
+
+// Module state keeps this breadcrumb to once per page load, including remounts.
+let piDetectionLogged = false
+
+export function logPiDetection(): void {
+  if (piDetectionLogged || typeof window === 'undefined') return
+  piDetectionLogged = true
+  console.info(`[pi-detect] signal=${getPiDetectionSignal()} sdk=${hasPiSdk()}`)
 }
 
 /**
