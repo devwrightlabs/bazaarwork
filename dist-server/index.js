@@ -1133,15 +1133,15 @@ var storage = {
     const getOrderBy = () => {
       switch (opts.sort) {
         case "budget_asc":
-          return asc(basicPriceExpr);
+          return [asc(basicPriceExpr), desc(gigs.createdAt), asc(gigs.id)];
         case "budget_desc":
-          return desc(basicPriceExpr);
+          return [desc(basicPriceExpr), desc(gigs.createdAt), asc(gigs.id)];
         case "rating":
-          return desc(gigs.rating);
+          return [desc(gigs.rating), desc(gigs.createdAt), asc(gigs.id)];
         case "newest":
-          return desc(gigs.createdAt);
+          return [desc(gigs.createdAt), asc(gigs.id)];
         default:
-          return [desc(gigs.featured), desc(gigs.createdAt)];
+          return [desc(gigs.featured), desc(gigs.createdAt), asc(gigs.id)];
       }
     };
     return db.query.gigs.findMany({
@@ -2506,6 +2506,67 @@ function injectGigMetaTags(html, gig, origin) {
   </head>`);
 }
 
+// shared/pagination.ts
+var MAX_PAGE_LIMIT = 100;
+function invalid() {
+  throw Object.assign(new Error("Invalid pagination parameters."), { status: 400 });
+}
+function parsePagination(query) {
+  const read = (name, minimum) => {
+    let raw;
+    if (typeof query.getAll === "function") {
+      const values = query.getAll(name);
+      if (values.length === 0) return void 0;
+      if (values.length !== 1) return invalid();
+      raw = values[0];
+    } else {
+      const record = query;
+      if (!Object.prototype.hasOwnProperty.call(record, name) || record[name] === void 0) return void 0;
+      raw = record[name];
+    }
+    if (typeof raw !== "string" || !/^[0-9]+$/.test(raw)) return invalid();
+    const value = Number(raw);
+    if (!Number.isSafeInteger(value) || value < minimum) return invalid();
+    return value;
+  };
+  const requestedLimit = read("limit", 1);
+  const offset = read("offset", 0);
+  const page = read("page", 1);
+  if (offset !== void 0 && page !== void 0) return invalid();
+  if (requestedLimit === void 0 && offset === void 0 && page === void 0) return null;
+  const limit = requestedLimit !== void 0 ? Math.min(requestedLimit, MAX_PAGE_LIMIT) : 20;
+  return {
+    offset: offset ?? (page !== void 0 ? (page - 1) * limit : 0),
+    limit
+  };
+}
+
+// shared/placement.ts
+function placementRank(placement) {
+  return placement === "homepage_spotlight" ? 2 : placement === "category_pin" ? 1 : 0;
+}
+function selectBoostsByGig(boosts) {
+  const byGig = /* @__PURE__ */ new Map();
+  for (const boost of boosts) {
+    const previous = byGig.get(boost.gigId);
+    if (!previous || boost.placement === "homepage_spotlight" && previous.placement !== "homepage_spotlight") {
+      byGig.set(boost.gigId, boost);
+    }
+  }
+  return byGig;
+}
+function applySponsoredPlacement(list, sort, placementOf, onTimeOf) {
+  if (!sort) {
+    return list.sort((a, b) => placementRank(placementOf(b)) - placementRank(placementOf(a)));
+  }
+  if (sort === "on_time") {
+    return list.sort(
+      (a, b) => compareOnTimeScores(onTimeOf(a), onTimeOf(b)) || placementRank(placementOf(b)) - placementRank(placementOf(a))
+    );
+  }
+  return list;
+}
+
 // shared/inquiryAttachments.ts
 var INQUIRY_ATTACHMENT_DATA_TYPES = /* @__PURE__ */ new Set([
   "text/plain",
@@ -2859,6 +2920,7 @@ function createApiRouter() {
   router.get(
     "/gigs",
     h(async (req, res) => {
+      const pagination = parsePagination(req.query);
       const params = gigsQuerySchema.parse({
         category: req.query.category,
         q: req.query.q,
@@ -2870,13 +2932,7 @@ function createApiRouter() {
         storage.listGigs(params),
         storage.listActiveGigBoosts()
       ]);
-      const boostByGig = /* @__PURE__ */ new Map();
-      for (const b of activeBoosts) {
-        const prev = boostByGig.get(b.gigId);
-        if (!prev || b.placement === "homepage_spotlight" && prev.placement !== "homepage_spotlight") {
-          boostByGig.set(b.gigId, b);
-        }
-      }
+      const boostByGig = selectBoostsByGig(activeBoosts);
       const sellerOnTimeMap = /* @__PURE__ */ new Map();
       const rep = await loadReputation();
       const uniqueSellers = new Map(gigs2.map((g) => [g.seller.id, g.seller]));
@@ -2900,17 +2956,11 @@ function createApiRouter() {
           boostClicks: boost?.clicks ?? 0
         };
       });
-      if (params.sort === "on_time") {
-        mapped.sort((a, b) => compareOnTimeScores(a.seller.onTimeDeliveryScore, b.seller.onTimeDeliveryScore));
+      applySponsoredPlacement(mapped, params.sort, (g) => g.sponsoredPlacement, (g) => g.seller.onTimeDeliveryScore);
+      if (pagination) {
+        res.json(mapped.slice(pagination.offset, pagination.offset + pagination.limit));
+        return;
       }
-      const placementRank = (p) => p === "homepage_spotlight" ? 2 : p === "category_pin" ? 1 : 0;
-      mapped.sort((a, b) => {
-        if (params.sort === "on_time") {
-          const deliveryOrder = compareOnTimeScores(a.seller.onTimeDeliveryScore, b.seller.onTimeDeliveryScore);
-          if (deliveryOrder !== 0) return deliveryOrder;
-        }
-        return placementRank(b.sponsoredPlacement) - placementRank(a.sponsoredPlacement);
-      });
       res.json(mapped);
     })
   );

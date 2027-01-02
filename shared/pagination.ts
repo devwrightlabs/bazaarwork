@@ -2,7 +2,7 @@ export const MAX_PAGE_LIMIT = 100
 
 export interface Pagination {
   offset: number
-  limit?: number
+  limit: number
 }
 
 type SearchParams = {
@@ -40,12 +40,10 @@ export function parsePagination(query: SearchParams | Record<string, unknown>): 
   if (offset !== undefined && page !== undefined) return invalid()
   if (requestedLimit === undefined && offset === undefined && page === undefined) return null
 
-  const limit = requestedLimit !== undefined
-    ? Math.min(requestedLimit, MAX_PAGE_LIMIT)
-    : page !== undefined ? 20 : undefined
+  const limit = requestedLimit !== undefined ? Math.min(requestedLimit, MAX_PAGE_LIMIT) : 20
 
   return {
-    offset: offset ?? (page !== undefined ? (page - 1) * (limit ?? 20) : 0),
-    ...(limit !== undefined ? { limit } : {}),
+    offset: offset ?? (page !== undefined ? (page - 1) * limit : 0),
+    limit,
   }
 }

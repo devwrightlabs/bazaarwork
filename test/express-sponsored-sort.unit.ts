@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import express from 'express'
+import { eq } from 'drizzle-orm'
 import request from 'supertest'
 
 process.env.NODE_ENV = 'test'
@@ -65,12 +66,27 @@ try {
   passed++
   console.log('ok - Express default sort puts sponsored listings ahead of sellers with higher on-time scores')
 
-  for (const sort of ['newest', 'budget_asc', 'budget_desc', 'rating']) {
+  const order = ['best', 'unknown', 'pinned', 'spotlight']
+  const original = await db.select().from(gigs)
+  for (const [i, id] of order.entries()) {
+    const pack = { name: 'Basic', description: '', price: 10 * (i + 1), deliveryDays: 2, revisions: 1, features: [] }
+    await db.update(gigs).set({
+      packages: { basic: pack, standard: pack, pro: pack },
+      createdAt: new Date(Date.UTC(2026, 11, 10 - i)),
+    }).where(eq(gigs.id, 'gig-' + id))
+  }
+  for (const sort of ['newest', 'budget_asc', 'budget_desc']) {
     const rows = await list('?sort=' + sort)
-    assert.deepEqual(rows.slice(0, 2).map(r => r.sellerId), ['spotlight', 'pinned'])
+    assert.deepEqual(rows.map(r => r.sellerId), sort === 'budget_desc' ? [...order].reverse() : order, sort)
+    assert.equal(rows.find(r => r.sellerId === 'spotlight')?.isSponsored, true)
+  }
+  const rated = await list('?sort=rating')
+  assert.deepEqual(rated.map(r => r.sellerId), order)
+  for (const g of original) {
+    await db.update(gigs).set({ packages: g.packages, createdAt: g.createdAt }).where(eq(gigs.id, g.id))
   }
   passed++
-  console.log('ok - Express keeps sponsored listings first for other sorts')
+  console.log('ok - Express explicit sorts override sponsored placement and keep sponsored labels')
 
   const ranked = await list('?sort=on_time')
   assert.deepEqual(ranked.map(r => r.sellerId), ['best', 'pinned', 'spotlight', 'unknown'])
@@ -81,7 +97,7 @@ try {
   const restored = await list('')
   assert.deepEqual(restored.map(r => r.sellerId), ['spotlight', 'pinned', 'best', 'unknown'])
   passed++
-  console.log('ok - Express returns to sponsored-first ordering when on-time sorting is not requested')
+  console.log('ok - Express returns to sponsored-first ordering when no sort is requested')
 } finally {
   if (pool) await pool.end()
 }
