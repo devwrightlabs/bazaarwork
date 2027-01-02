@@ -283,7 +283,7 @@ export default function Support() {
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               placeholder={kind === 'bug' ? 'What broke and where?' : kind === 'ticket' ? 'Order ID or account issue summary' : 'What should BazaarWork build next?'}
-              style={{ width: '100%', padding: '10px 12px', borderRadius: 8, border: '1px solid var(--border)', background: 'var(--bg-surface)', color: 'var(--text-primary)', fontSize: 14 }}
+              style={{ width: '100%', minHeight: 44, boxSizing: 'border-box', padding: '10px 12px', borderRadius: 8, border: '1px solid var(--border)', background: 'var(--bg-surface)', color: 'var(--text-primary)', fontSize: 14 }}
             />
           </div>
 
@@ -294,7 +294,7 @@ export default function Support() {
               onChange={(e) => setDescription(e.target.value)}
               rows={4}
               placeholder="Include steps, gig/order reference, or expected behavior…"
-              style={{ width: '100%', padding: '10px 12px', borderRadius: 8, border: '1px solid var(--border)', background: 'var(--bg-surface)', color: 'var(--text-primary)', fontSize: 14, resize: 'vertical' }}
+              style={{ width: '100%', minHeight: 44, boxSizing: 'border-box', padding: '10px 12px', borderRadius: 8, border: '1px solid var(--border)', background: 'var(--bg-surface)', color: 'var(--text-primary)', fontSize: 14, resize: 'vertical' }}
             />
           </div>
 
@@ -304,7 +304,7 @@ export default function Support() {
               <select
                 value={category}
                 onChange={(e) => setCategory(e.target.value)}
-                style={{ width: '100%', padding: '10px 12px', borderRadius: 8, border: '1px solid var(--border)', background: 'var(--bg-surface)', color: 'var(--text-primary)', fontSize: 14 }}
+                style={{ width: '100%', minHeight: 44, boxSizing: 'border-box', padding: '10px 12px', borderRadius: 8, border: '1px solid var(--border)', background: 'var(--bg-surface)', color: 'var(--text-primary)', fontSize: 14 }}
               >
                 <option value="marketplace">Marketplace &amp; Gigs</option>
                 <option value="escrow">Escrow &amp; Pi Payments</option>
@@ -320,7 +320,7 @@ export default function Support() {
                 value={contactEmail}
                 onChange={(e) => setContactEmail(e.target.value)}
                 placeholder="you@example.com"
-                style={{ width: '100%', padding: '10px 12px', borderRadius: 8, border: '1px solid var(--border)', background: 'var(--bg-surface)', color: 'var(--text-primary)', fontSize: 14 }}
+                style={{ width: '100%', minHeight: 44, boxSizing: 'border-box', padding: '10px 12px', borderRadius: 8, border: '1px solid var(--border)', background: 'var(--bg-surface)', color: 'var(--text-primary)', fontSize: 14 }}
               />
             </div>
           </div>

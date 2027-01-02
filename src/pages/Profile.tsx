@@ -4,7 +4,7 @@ import { Star, MapPin, Clock, CheckCircle, MessageCircle, Shield, Award, ShieldC
 import GigCard from '../components/GigCard'
 import InquiryChatDrawer from '../components/InquiryChatDrawer'
 import { DetailPageSkeleton, EmptyState, ErrorState } from '../components/ScreenStates'
-import { api } from '../lib/api'
+import { fetchSellerProfile } from '../lib/sellerProfile'
 import { useAuth } from '../context/AuthContext'
 import type { Gig, PortfolioItem, PublicUser, UserReview } from '../types'
 
@@ -24,8 +24,14 @@ export default function Profile() {
     if (!id) return
     setLoading(true)
     setLoadError(false)
-    api.user(id)
+    fetchSellerProfile(id)
       .then((res) => {
+        if (!res) {
+          setUser(null)
+          setGigs([])
+          setReviews([])
+          return
+        }
         setUser(res.user)
         setGigs(res.gigs)
         setReviews(res.reviews)
