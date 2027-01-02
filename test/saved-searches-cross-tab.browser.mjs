@@ -1,5 +1,6 @@
 // Two-tab browser test against a local production build with an in-memory database.
 // Usage: npm run build && node test/saved-searches-cross-tab.browser.mjs
+// Optional: CROSS_TAB_MODE=both|storage|broadcast runs only that mode.
 // Optional: PLAYWRIGHT_MODULE=/path/to/playwright-core CHROME_PATH=/usr/bin/google-chrome
 import assert from 'node:assert/strict';
 import http from 'node:http';
@@ -343,7 +344,10 @@ try {
     ...(executablePath ? { executablePath } : {}),
     args: ['--no-sandbox', '--disable-gpu', '--disable-dev-shm-usage'],
   });
-  for (const mode of ['both', 'storage', 'broadcast']) await scenario(mode);
+  const allModes = ['both', 'storage', 'broadcast'];
+  const selected = process.env.CROSS_TAB_MODE;
+  if (selected) assert.ok(allModes.includes(selected), 'Unknown CROSS_TAB_MODE: ' + selected);
+  for (const mode of selected ? [selected] : allModes) await scenario(mode);
   assert.deepEqual(errors, []);
   console.log(passed + ' cross-tab browser checks passed; ' + layouts + ' layouts at 390x844; ' + errors.length + ' console errors');
 } catch (error) {
